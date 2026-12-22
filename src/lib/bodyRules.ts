@@ -3,6 +3,8 @@ import { splitSentences, unwrapMobile } from "./mobileFormat";
 
 /** 사진 1장 아래에 쓸 수 있는 최대 문장 수. 2문단 × 2문장 */
 export const PHOTO_SENTENCE_MAX = 4;
+/** 긴 문장은 모바일 줄바꿈에서 따로 떨어지므로 2문단보다 1개 여유를 둔다. */
+const PHOTO_PARAGRAPH_MAX = 3;
 
 export type Phase = { heading: string; from: number; to: number };
 
@@ -62,9 +64,22 @@ export function unconfirmedTerms(body: string, input: GenerateInput): string[] {
 export const EXAGGERATION =
   /확실(?:하게|히)|전혀|완전히(?!\s*(?:마르|마른|말라|말린|굳|건조|경화|양생))|완전하게|절대로?\s*(?:생기|발생|재발|없)|영구적(?:으로)?|100\s*%/g;
 
+/** 뜻이 바뀔 일이 없어 자동으로 바꾸는 오타. AI 출력에 바로 적용하고, 직접 고친 글에서는 경고한다. */
+export const TYPOS: { pattern: RegExp; to: string }[] = [
+  { pattern: /바닥\s*지문/g, to: "바닥 지면" },
+  { pattern: /바닥 면(?=[은이을에의과도\s,.]|$)/gm, to: "바닥면" },
+  { pattern: /맞추어(?=집니다|졌|져|지)/g, to: "맞춰" },
+  { pattern: /물려두/g, to: "물려 두" },
+  { pattern: /깨끗히/g, to: "깨끗이" },
+  { pattern: /진행후/g, to: "진행 후" },
+];
+
 export const AWKWARD: { pattern: RegExp; fix: string }[] = [
-  { pattern: /대충\s*덮지\s*않고/g, fix: "그 표현을 빼거나 실제로 한 작업으로 바꾸기" },
-  { pattern: /맞추어\s*(?:집니다|졌습니다|져요|졌어요)/g, fix: "'맞췄습니다'처럼 작업한 사람이 주어인 과거형으로 바꾸기" },
+  { pattern: /대충\s*덮지/g, fix: "그 표현을 빼거나 실제로 한 작업으로 바꾸기" },
+  { pattern: /깨져\s*나가면서/g, fix: "'깨지면서'로 바꾸기" },
+  { pattern: /마음\s*놓이고/g, fix: "그 표현을 빼고 담백하게 쓰기" },
+  { pattern: /실\s*때,\s*편하실\s*때/g, fix: "'~실 때'를 한 번만 남기기" },
+  { pattern: /,\s*그리고\s[^.!?\n]*입니다/g, fix: "'~에서 ~까지 방문해 시공합니다'처럼 서술형으로 바꾸기" },
   {
     pattern: /줄눈\s*가루(?=[^.!?\n]{0,25}(?:닦|훔|스펀지))|(?<=(?:닦|훔|스펀지)[^.!?\n]{0,25})줄눈\s*가루/g,
     fix: "'줄눈 잔여물'로 바꾸기",
@@ -108,7 +123,9 @@ export function findRepeats(plainBody: string): string[] {
   return repeats;
 }
 
-type PhotoSection = { no: number; heading: string; sentences: number };
+export const isLongSection = (s: PhotoSection) => s.sentences > PHOTO_SENTENCE_MAX || s.paragraphs > PHOTO_PARAGRAPH_MAX;
+
+type PhotoSection = { no: number; heading: string; sentences: number; paragraphs: number };
 
 /** 사진별로 어느 소제목 아래에 있고 설명이 몇 문장인지 센다. */
 export function photoSections(body: string, headings: string[] = []): PhotoSection[] {
@@ -118,7 +135,7 @@ export function photoSections(body: string, headings: string[] = []): PhotoSecti
   for (const block of unwrapMobile(body).split("\n\n")) {
     const tag = block.match(/^\[사진\s*(\d+)/);
     if (tag) {
-      current = { no: Number(tag[1]), heading, sentences: 0 };
+      current = { no: Number(tag[1]), heading, sentences: 0, paragraphs: 0 };
       sections.push(current);
       continue;
     }
@@ -129,7 +146,10 @@ export function photoSections(body: string, headings: string[] = []): PhotoSecti
       current = null;
       continue;
     }
-    if (current) current.sentences += splitSentences(text).length;
+    if (current) {
+      current.sentences += splitSentences(text).length;
+      current.paragraphs += 1;
+    }
   }
   return sections;
 }

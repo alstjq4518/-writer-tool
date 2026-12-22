@@ -50,11 +50,7 @@ function siteRules(input: FieldInput): string {
   const perPhoto = Math.round(((min + max) / 2 - 400) / input.photoCount / 10) * 10;
   return `[사진과 작업 단계]
 - 사진 순서는 작업 단계와 맞춥니다: ${phases.map((p) => `${p.heading} 단계 사진${p.from}~${p.to}`).join(" / ")}.
-- ${
-    input.slots.b === "B1"
-      ? `소제목은 ${phases.map((p) => `"${p.heading}"`).join(", ")} 3개를 이 순서로 쓰고, 각 단계의 첫 사진 앞에 둡니다.`
-      : "소제목을 쓴다면 이 단계 구분과 어긋나지 않게 합니다."
-  }
+- 소제목은 ${phases.map((p) => `"${p.heading}"`).join(", ")} 3개만 이 순서로 쓰고, 각 단계의 첫 사진 앞에 둡니다.
 - 입력에 작업 인원과 시간이 있으면 ${process} 단계에서 한 번만 적습니다.
 - 사진 하나 아래에는 최대 2문단, 모두 합쳐 2~3문장만 씁니다. 한 문장은 40자 안팎, 사진 하나당 ${perPhoto}자 정도입니다.
 - 같은 뜻을 말만 바꿔 다시 쓰지 않습니다. 바탕 정리와 접착의 관계, 줄눈이 물기를 막는 역할, 단차 없이 평평하다는 설명은 글 전체에서 각각 한 번이면 충분합니다.
@@ -152,7 +148,7 @@ function appealRules(input: FieldInput, brand: Brand): string {
 - 도입부 업체 소개는 1~2문장입니다. ${brand.introGuide}. "안녕하세요"는 쓰지 않습니다.
 - 업체명 "${brand.name}"은 도입 소개와 맨 끝 방문 안내에 한 번씩 쓰고, 더 쓰더라도 한 번까지만 더합니다.
 - 고객의 요청이나 불편은 현장 정보에 적힌 것만 사실대로 씁니다. "다른 업체는 다 거절했다", "사장님밖에 없다" 같은 고객 대화, 후기, 비교를 지어내지 않습니다. 고객 질문으로 시작하는 구성인데 적힌 질문이 없으면, 독자가 궁금해할 질문으로 쓰고 실제 고객이 한 말처럼 쓰지 않습니다.
-- 현장 정보에 부분 교체, 비파괴 해결, 당일 작업 같은 장점이 적혀 있으면 도입이나 중간 소제목에서 고객 부담이 줄어드는 점으로 짚습니다. 적혀 있지 않으면 언급하지 않습니다.
+- 현장 정보에 부분 교체, 비파괴 해결, 당일 작업 같은 장점이 적혀 있으면 도입이나 중간 문단에서 고객 부담이 줄어드는 점으로 짚습니다. 적혀 있지 않으면 언급하지 않습니다.
 - 취급 품목은 ${brand.items.map((i) => i.label).join(", ")}뿐입니다. 다음은 할 수 있는 것처럼 쓰지도, 언급하지도 않습니다: ${brand.bannedWork.list}.
 - 도입부 직후나 마무리 바로 앞 중 어울리는 한 곳에 [전후 비교 사진]을 단독 줄로 1번만 넣습니다. 번호를 붙이지 않고, [사진N] 개수에 넣지 않습니다.
 ${areaRules}
@@ -279,36 +275,54 @@ ${inputSummary(input)}`;
   return { system, user: redactPhoneNumbers(user) };
 }
 
-export function buildFixPrompt(input: GenerateInput, draft: Draft, issues: Issue[]): Prompt {
+/** scope가 full이면 원고 전체를 기준에 맞춰 검수하고, issues면 걸린 항목만 보완한다. */
+export function buildReviewPrompt(input: GenerateInput, draft: Draft, issues: Issue[], scope: "full" | "issues"): Prompt {
   const brand = requireBrand(input);
   const range = BODY_RANGE[input.mode];
   const chars = countBodyChars(draft.body, input.mode);
   const photos =
     input.mode === "info" ? `${LIMITS.infoPhotoMin}~${LIMITS.infoPhotoMax}개` : `${input.photoCount}개`;
-  const keep = `사진 태그는 ${photos}를 유지합니다.${
+  const length =
+    chars < range.min
+      ? `${range.min}자보다 짧습니다. 독자가 판단할 때 쓰는 일반 기준(예: 부분 교체가 가능한 경우와 범위를 넓혀야 하는 경우)을 도입부나 설명이 적은 곳에 보태 ${range.min}~${range.max}자로 맞춥니다. 이 현장에서 있었던 일처럼 꾸미지 않고, 이미 한 말을 되풀이하지 않습니다.`
+      : chars > range.max
+        ? `${range.max}자를 넘습니다. 되풀이한 설명부터 지워 ${range.min}~${range.max}자로 줄입니다.`
+        : `기준 안에 있습니다. ${range.min}자 밑으로 줄이거나 지금보다 늘리지 않습니다.`;
+
+  const task =
+    scope === "full"
+      ? `[검수 순서] 원고 처음부터 끝까지 한 문장씩 아래를 모두 확인하고, 어긋난 곳을 고칩니다.
+1. 오타, 맞춤법, 띄어쓰기, 비문. 예: 바닥 지문 → 바닥 지면, 물려두는 → 물려 두는, 맞추어집니다 → 맞춰집니다. "바닥면"처럼 같은 말은 한 가지로 통일합니다.
+2. ${input.mode === "field" ? "이 현장에서 한 작업은 과거형인지. 일반 기준과 관리 방법만 현재형으로 둡니다." : "실제 다녀온 현장처럼 쓴 문장이 없는지."}
+3. 구어, 방어적 표현, 과장. 예: "대충 덮지 않고", "마음 놓이고 편안한", "~실 때, 편하실 때"처럼 겹친 말, "확실하게 방지", "전혀 생기지 않도록".
+4. 입력에 없는 도구, 장비, 공법, 수치, 고객 대화, 후기. 있으면 지웁니다.
+5. 같은 뜻을 되풀이한 문장. 처음 한 번만 남깁니다.
+6. 소제목, 사진 순서, 마무리 순서가 아래 규칙과 맞는지.
+7. 아래 "걸린 항목"을 모두 해결했는지.`
+      : `[보완 범위] 이미 검수를 마친 원고입니다. 아래 "걸린 항목"만 고치고 나머지 문장은 그대로 둡니다.`;
+
+  const system = `당신은 블로그 원고 편집자입니다. 원고를 새로 쓰지 않고 기준에 맞게 다듬습니다.
+
+${task}
+
+[편집 원칙]
+- 문제가 없는 문장은 그대로 둡니다. 문장 중간에서 줄을 바꾸지 않습니다.
+- 본문은 ${countBasis(input)} 현재 ${chars}자로, ${length}
+- 사진 태그는 ${photos}와 번호 순서를 유지합니다.${
     input.keyword ? ` 핵심 키워드의 단어(${input.keyword.split(/\s+/).join(", ")})는 여러 문단에 남겨 둡니다.` : ""
-  }`;
-
-  const system = `당신은 블로그 원고 교정자입니다. 지적된 항목을 최소한으로 고치고, 어투와 맞춤법을 다듬습니다. 글을 늘리거나 새로 쓰는 일은 하지 않습니다.
-
-[교정 원칙]
-- 지적되지 않은 문장은 맞춤법과 띄어쓰기 오류만 고치고 그대로 둡니다.
-- 글의 순서, 문단 나눔, 사진 태그는 지적된 경우에만 손댑니다. 문장 중간에서 줄을 바꾸지 않습니다.
-- 새 문장은 "없음", "부족함"으로 지적된 안내를 채울 때만, 항목마다 한 문장까지 씁니다. 설명, 이유, 관리 방법을 덧붙여 문단을 늘리지 않습니다.
-- 본문은 ${countBasis(input)} ${range.max}자를 넘기지 않습니다. 현재 ${chars}자이며, ${
-    chars > range.max ? "되풀이한 설명부터 지워 줄입니다." : "지금보다 길어지지 않게 합니다. 짧더라도 분량을 채우려고 늘리지 않습니다."
   }
-- 고치면서 다른 규칙을 새로 어기지 않습니다. ${keep}
+- 입력에 적힌 사실, 위치, 규격은 바꾸지 않습니다. 제목과 입력이 서로 달라 보여도 추측으로 맞추지 않습니다.
+- 문단은 1~2문장마다 빈 줄로 나눕니다.
 
 ${brandSection(brand)}${input.warmup ? "" : `\n- 링크 유도 지침: ${brand.ctaGuide}`}
 
 ${input.mode === "field" ? `${siteRules(input)}\n\n${appealRules(input, brand)}\n\n` : ""}${commonRules(input)}`;
 
-  const list = issues.map((i, n) => `${n + 1}. [${i.field}] ${i.message} → ${i.fix}`).join("\n");
-  const user = `고칠 항목:
+  const list = issues.map((i, n) => `${n + 1}. [${i.field}] ${i.message} → ${i.fix}`).join("\n") || "없음";
+  const user = `걸린 항목:
 ${list}
 
-참고용 입력 정보:
+입력 정보:
 ${redactPhoneNumbers(inputSummary(input))}
 
 원고 JSON:

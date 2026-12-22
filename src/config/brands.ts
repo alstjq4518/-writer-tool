@@ -105,7 +105,7 @@ export const BRANDS: Brand[] = [
       "느낌표 남발",
     ],
     ctaGuide:
-      "본문 끝의 따뜻한 안심 한마디 바로 뒤에 이어지는 부담 없는 1줄 초대 멘트. 예: 비슷한 불편으로 고민 중이실 때, 편하실 때 아래 안내글에서 사진 남기는 방법만 가볍게 확인해 보세요",
+      "본문 끝의 따뜻한 안심 한마디 바로 뒤에 이어지는 부담 없는 1줄 초대 멘트. 예: 비슷한 불편으로 고민 중이시라면 아래 안내글에서 사진 남기는 방법만 가볍게 확인해 보세요",
     items: HOME_REPAIR_ITEMS,
     styleRules: [
       {
@@ -282,7 +282,7 @@ export const SLOTS = {
     A3: { label: "방치 시 불편", guide: "그대로 두면 흔히 겪는 불편을 한 줄로 적으며 시작" },
   },
   B: {
-    B1: { label: "3단 소제목", guide: "소제목 3개로 전개. 소제목 이름과 순서는 아래 [사진과 작업 단계]를 따름" },
+    B1: { label: "단계별 설명", guide: "소제목 구간마다 판단 기준을 먼저 적고 그다음 작업을 설명하는 방식으로 전개" },
     B2: { label: "작업 중 Q&A", guide: "작업 중 나온 Q&A 2개(Q. / A. 형식)와 사진 설명으로 전개" },
     B3: { label: "시간 순 메모", guide: "시간 순서대로 짧은 현장 메모처럼 전개" },
   },
@@ -311,12 +311,12 @@ export type FactKey = (typeof FACT_FIELDS)[number]["key"];
 export type Facts = Record<FactKey, string>;
 
 /**
- * 본문 글자 수 기준. min~max가 목표이고 warnMin 미만이나 hardMax 초과일 때만 WARNING을 띄운다.
+ * 본문 글자 수 기준. min 미만이나 hardMax 초과면 WARNING을 띄운다.
  * 현장 글은 공백을 포함해서, 정보성 글은 공백을 빼고 센다.
  */
 export const BODY_RANGE = {
-  field: { warnMin: 1250, min: 1350, max: 1750, hardMax: 1750 },
-  info: { warnMin: 1200, min: 1200, max: 1600, hardMax: 1800 },
+  field: { min: 1350, max: 1750, hardMax: 1750 },
+  info: { min: 1200, max: 1600, hardMax: 1800 },
 };
 
 export const LIMITS = {

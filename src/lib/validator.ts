@@ -17,10 +17,11 @@ import { unwrapMobile } from "./mobileFormat";
 import {
   AWKWARD,
   EXAGGERATION,
-  PHOTO_SENTENCE_MAX,
   PRESENT_WORK,
+  TYPOS,
   farewell,
   findRepeats,
+  isLongSection,
   photoPhases,
   photoSections,
   titleSpaces,
@@ -227,7 +228,7 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
   const range = BODY_RANGE[ctx.mode];
   const target = `${range.min}~${range.max}자`;
   if (chars < range.min) {
-    add(chars < range.warnMin ? "WARNING" : "INFO", "body", `글자 수 ${chars}자 (기준 ${target})`, "메모에 작업 내용을 더 적고 새로 생성하기", true);
+    add("WARNING", "body", `글자 수 ${chars}자 (기준 ${target})`, `이미 한 말을 되풀이하지 말고, 부분 교체가 가능한 경우처럼 독자가 판단할 때 쓰는 일반 기준을 보태 ${range.min}자 이상으로 맞추기`);
   } else if (chars > range.max) {
     add(chars > range.hardMax ? "WARNING" : "INFO", "body", `글자 수 ${chars}자 (기준 ${target})`, `되풀이한 설명과 군더더기 문장을 지워 ${range.max}자 이내로 줄이기`);
   }
@@ -255,7 +256,9 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
   // 6. 핵심 키워드: 붙은 문구의 횟수가 아니라 주요 단어가 본문에 흩어져 있는지 본다.
   // 제목에 지역명이 없는 현장 글은 지역명이 빠지거나 달라도 경고하지 않는다.
   const wide = ctx.mode === "field" && !ctx.area;
-  const spaces = titleSpaces(ctx);
+  // 결과 화면에서 고친 제목을 기준으로 본다.
+  const title = draft.title.trim() || (ctx.mode === "field" ? ctx.title : "");
+  const spaces = titleSpaces(ctx.mode === "field" ? { ...ctx, title } : ctx);
   const words = ctx.keyword
     .split(/\s+/)
     .filter((w) => w.length >= 2 && !(wide && isRegionWord(w)) && !spaces.unknown.includes(w));
@@ -321,15 +324,22 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
     if (exaggerated.length) {
       add("WARNING", field, `과장·절대 표현: ${quoteList(exaggerated)}`, "그 표현을 빼고 한 작업만 담백하게 적기");
     }
+    for (const { pattern, to } of TYPOS) {
+      const found = findAll(texts[field], pattern);
+      if (found.length) add("WARNING", field, `오타: ${quoteList(found)}`, `"${to}"(으)로 바꾸기`);
+    }
+    for (const { pattern, fix } of AWKWARD) {
+      const found = findAll(field === "body" ? plainBody : texts[field], pattern);
+      if (found.length) add("WARNING", field, `어색한 표현: ${quoteList(found)}`, fix);
+    }
+    if (/(?:^|\s)#[^\s#]/.test(texts[field])) {
+      add("WARNING", field, "해시태그가 맨 아래가 아닌 곳에 있음", "해시태그를 지우고 hashtags에만 두기");
+    }
   }
   if (ctx.mode === "field") {
     const invented = unconfirmedTerms(draft.body, ctx);
     if (invented.length) {
       add("WARNING", "body", `메모에 없는 도구·공법: ${invented.join(", ")}`, "그 명칭을 빼고 메모에 적힌 작업 표현(예: 연삭, 갈아내기)으로만 쓰기");
-    }
-    for (const { pattern, fix } of AWKWARD) {
-      const found = findAll(plainBody, pattern);
-      if (found.length) add("WARNING", "body", `어색한 표현: ${quoteList(found)}`, fix);
     }
     const present = Array.from(narrationOnly(draft.body).matchAll(PRESENT_WORK), (m) => m[0].trim());
     if (present.length >= 2) {
@@ -343,24 +353,22 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
     const phases = photoPhases(ctx);
     const sections = photoSections(draft.body, phases.map((p) => p.heading));
     // 마지막 사진 뒤에는 마무리 문단이 이어지므로 세지 않는다.
-    const long = sections.slice(0, -1).filter((s) => s.sentences > PHOTO_SENTENCE_MAX);
+    const long = sections.slice(0, -1).filter(isLongSection);
     if (long.length) {
-      add("WARNING", "body", `설명이 긴 사진: ${long.map((s) => `사진${s.no}(${s.sentences}문장)`).join(", ")}`, "사진마다 2문단, 2~3문장으로 줄이기");
+      add("WARNING", "body", `설명이 긴 사진: ${long.map((s) => `사진${s.no}(${s.paragraphs}문단 ${s.sentences}문장)`).join(", ")}`, "사진마다 2문단, 2~3문장으로 줄이기");
     }
-    if (ctx.slots.b === "B1") {
-      const absent = phases.filter((p) => !new RegExp(`^${p.heading}$`, "m").test(draft.body)).map((p) => p.heading);
-      const misplaced = sections.filter((s) => phases.some((p) => p.heading === s.heading && (s.no < p.from || s.no > p.to)));
-      const layout = phases.map((p) => `${p.heading}(사진${p.from}~${p.to})`).join(" → ");
-      if (absent.length) add("WARNING", "body", `없는 소제목: ${absent.join(", ")}`, `소제목을 ${layout} 순서로 두기`);
-      else if (misplaced.length) {
-        add("WARNING", "body", `소제목과 맞지 않는 사진: ${misplaced.map((s) => `사진${s.no}`).join(", ")}`, `문장은 그대로 두고 소제목 위치를 ${layout}에 맞추기`);
-      }
+    const absent = phases.filter((p) => !new RegExp(`^${p.heading}$`, "m").test(draft.body)).map((p) => p.heading);
+    const misplaced = sections.filter((s) => phases.some((p) => p.heading === s.heading && (s.no < p.from || s.no > p.to)));
+    const layout = phases.map((p) => `${p.heading}(사진${p.from}~${p.to})`).join(" → ");
+    if (absent.length) add("WARNING", "body", `없는 소제목: ${absent.join(", ")}`, `소제목을 ${layout} 순서로 두기`);
+    else if (misplaced.length) {
+      add("WARNING", "body", `소제목과 맞지 않는 사진: ${misplaced.map((s) => `사진${s.no}`).join(", ")}`, `문장은 그대로 두고 소제목 위치를 ${layout}에 맞추기`);
     }
 
     if (spaces.unknown.length) {
       add("WARNING", "title", `제목의 공간이 메모 작업 내용에 없음: ${spaces.unknown.join(", ")}. 실제 작업 범위인지 확인하세요`, "제목이나 메모를 직접 고치기", true);
     }
-    const unmentioned = spaces.worked.filter((p) => !p.test(plainBody)).map((p) => ctx.title.match(p)?.[0]);
+    const unmentioned = spaces.worked.filter((p) => !p.test(plainBody)).map((p) => title.match(p)?.[0]);
     if (unmentioned.length) {
       add("WARNING", "body", `작업한 공간이 본문에 없음: ${unmentioned.join(", ")}`, "작업 공간을 소개하는 문장에 함께 적기");
     }
@@ -410,13 +418,17 @@ const FIX_GROWTH_MAX = 150;
 /** 교정본이 원고보다 나빠졌으면 이유를 돌려준다. */
 export function findRegression(before: string, after: string, ctx: GenerateInput): string | null {
   const [from, to] = [before, after].map((b) => countBodyChars(b, ctx.mode));
-  if (to > from + FIX_GROWTH_MAX || (to > BODY_RANGE[ctx.mode].max && to > from)) return `본문이 ${from}자에서 ${to}자로 늘어남`;
+  const { min, max } = BODY_RANGE[ctx.mode];
+  // 분량이 모자란 원고는 기준 안에서 늘어나도 된다.
+  const limit = Math.max(from < min ? min + FIX_GROWTH_MAX : 0, from + FIX_GROWTH_MAX);
+  if (to > from && to > Math.min(limit, max)) return `본문이 ${from}자에서 ${to}자로 늘어남`;
+  if (to < min && to < from * 0.75) return `본문이 ${from}자에서 ${to}자로 크게 줄어듦`;
   const known = unconfirmedTerms(before, ctx);
   const invented = unconfirmedTerms(after, ctx).filter((t) => !known.includes(t));
   if (invented.length) return `메모에 없는 도구·공법이 추가됨(${invented.join(", ")})`;
   if (ctx.mode === "field") {
     const longCount = (body: string) =>
-      photoSections(body).slice(0, -1).filter((s) => s.sentences > PHOTO_SENTENCE_MAX).length;
+      photoSections(body).slice(0, -1).filter(isLongSection).length;
     if (longCount(after) > longCount(before)) return "사진 설명이 길어짐";
   }
   return null;

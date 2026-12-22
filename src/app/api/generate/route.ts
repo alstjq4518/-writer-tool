@@ -14,9 +14,9 @@ import {
 import { MEMO_MAX, sanitizeText } from "@/lib/memoParser";
 import { resolveServiceArea } from "@/lib/serviceArea";
 import { formatForMobile } from "@/lib/mobileFormat";
-import { buildDraftPrompt, buildFixPrompt, type Prompt } from "@/lib/promptBuilder";
+import { buildDraftPrompt, buildReviewPrompt, type Prompt } from "@/lib/promptBuilder";
 import { resolveThumbnail, thumbnailSchema } from "@/lib/thumbnail";
-import { stripTail } from "@/lib/bodyRules";
+import { TYPOS, stripTail } from "@/lib/bodyRules";
 import { findRegression, fixableIssues, validateDraft } from "@/lib/validator";
 
 export const maxDuration = 60;
@@ -24,14 +24,26 @@ export const maxDuration = 60;
 const DEFAULT_MODEL = "gemini-3.8-flash";
 const DEFAULT_FALLBACK_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash-lite"];
 
-/** 호출 순서대로 정리한 모델 목록. 환경변수 GEMINI_MODEL, GEMINI_FALLBACK_MODELS(쉼표 구분)가 우선한다. */
-function resolveModels(): string[] {
+const DEFAULT_REVIEW_MODEL = "gemini-flash-latest";
+const DEFAULT_REVIEW_FALLBACK_MODELS = ["gemini-flash-lite-latest"];
+
+type Stage = "draft" | "review";
+
+/**
+ * 호출 순서대로 정리한 모델 목록. 환경변수가 기본값보다 우선한다.
+ * 초안: GEMINI_MODEL / 검수: GEMINI_REVIEW_MODEL, GEMINI_MODEL / 예비: GEMINI_FALLBACK_MODELS(쉼표 구분)
+ */
+function resolveModels(stage: Stage): string[] {
   const parse = (value: string | undefined) =>
     (value ?? "").split(",").map((m) => m.trim().replace(/^models\//, "")).filter(Boolean);
-  const [primary = DEFAULT_MODEL] = parse(process.env.GEMINI_MODEL);
+  const isReview = stage === "review";
+  const [primary = isReview ? DEFAULT_REVIEW_MODEL : DEFAULT_MODEL] = [
+    ...(isReview ? parse(process.env.GEMINI_REVIEW_MODEL).slice(0, 1) : []),
+    ...parse(process.env.GEMINI_MODEL),
+  ];
   const configured = parse(process.env.GEMINI_FALLBACK_MODELS);
-  const fallbacks = configured.length ? configured : DEFAULT_FALLBACK_MODELS;
-  return Array.from(new Set([primary, ...fallbacks]));
+  const defaults = isReview ? DEFAULT_REVIEW_FALLBACK_MODELS : DEFAULT_FALLBACK_MODELS;
+  return Array.from(new Set([primary, ...(configured.length ? configured : defaults)]));
 }
 
 function verifyAccessCode(code: string): { valid: boolean; role: string } {
@@ -95,8 +107,7 @@ const TEXT_FIXES: [RegExp, string][] = [
   [/수명\s*연주/g, "수명 연장"],
   [/이상징후/g, "이상 징후"],
   [/찌거기/g, "찌꺼기"],
-  [/깨끗히/g, "깨끗이"],
-  [/진행후/g, "진행 후"],
+  ...TYPOS.map(({ pattern, to }): [RegExp, string] => [pattern, to]),
   // 제외 표현이 섞여 나와도 순화된 말로 바꾼다.
   [/철거/g, "분리"],
 ];
@@ -186,7 +197,11 @@ type GeminiResult = { draft: Draft; thumbnail: unknown } | { error: string; stat
 
 // maxDuration(60초) 안에서 예비 모델까지 쓸 수 있도록 시간을 나눈다.
 const TOTAL_BUDGET = 56000;
-const ATTEMPT_TIMEOUT = 34000;
+/** 단계별 설정. 추론 단계가 높을수록 지시를 잘 지키지만 느리므로, 규칙을 전수 확인하는 검수에만 MEDIUM을 쓴다. */
+const STAGES: Record<Stage, { thinkingLevel: "LOW" | "MEDIUM"; attemptTimeout: number; maxOutputTokens: number }> = {
+  draft: { thinkingLevel: "LOW", attemptTimeout: 34000, maxOutputTokens: 8192 },
+  review: { thinkingLevel: "MEDIUM", attemptTimeout: 42000, maxOutputTokens: 16384 },
+};
 /** 뒤에 남은 예비 모델마다 남겨 둘 시간 (최대 2개분) */
 const FALLBACK_RESERVE = 13000;
 const MIN_ATTEMPT = 5000;
@@ -247,8 +262,8 @@ async function requestDraft(
   apiKey: string,
   model: string,
   timeout: number,
+  stage: Stage,
   prompt: Prompt,
-  temperature: number,
   responseSchema: object
 ): Promise<{ draft: Draft; thumbnail: unknown } | Failure> {
   try {
@@ -260,12 +275,10 @@ async function requestDraft(
         systemInstruction: { parts: [{ text: prompt.system }] },
         contents: [{ role: "user", parts: [{ text: prompt.user }] }],
         generationConfig: {
-          temperature,
-          maxOutputTokens: 8192,
+          maxOutputTokens: STAGES[stage].maxOutputTokens,
           responseMimeType: "application/json",
           responseSchema,
-          // 단계가 높을수록 응답이 느려져 시간 초과가 나기 쉽다.
-          thinkingConfig: { thinkingLevel: "LOW" },
+          thinkingConfig: { thinkingLevel: STAGES[stage].thinkingLevel },
         },
       }),
     });
@@ -311,12 +324,12 @@ async function requestDraft(
 /** 모델마다 한 번씩만 순서대로 호출한다. 같은 모델은 재시도하지 않는다. */
 async function callGemini(
   apiKey: string,
+  stage: Stage,
   prompt: Prompt,
-  temperature: number,
   responseSchema: object
 ): Promise<GeminiResult> {
   const deadline = Date.now() + TOTAL_BUDGET;
-  const models = resolveModels();
+  const models = resolveModels(stage);
   const tried: { model: string; label: string }[] = [];
   let failure: Failure | null = null;
 
@@ -324,8 +337,8 @@ async function callGemini(
     const remaining = deadline - Date.now();
     if (remaining < MIN_ATTEMPT) break;
     const reserve = FALLBACK_RESERVE * Math.min(2, models.length - 1 - index);
-    const timeout = Math.max(MIN_ATTEMPT, Math.min(ATTEMPT_TIMEOUT, remaining - reserve));
-    const result = await requestDraft(apiKey, model, timeout, prompt, temperature, responseSchema);
+    const timeout = Math.max(MIN_ATTEMPT, Math.min(STAGES[stage].attemptTimeout, remaining - reserve));
+    const result = await requestDraft(apiKey, model, timeout, stage, prompt, responseSchema);
     if (!("error" in result)) return result;
     failure = result;
     tried.push({ model, label: result.label });
@@ -342,7 +355,7 @@ const fail = (error: string, status: number, detail?: string) => NextResponse.js
 
 export async function POST(req: NextRequest) {
   try {
-    const { accessCode, action, input: rawInput, draft: rawDraft } = await req.json();
+    const { accessCode, action, scope: rawScope, input: rawInput, draft: rawDraft } = await req.json();
 
     const auth = verifyAccessCode(accessCode);
     if (!auth.valid) {
@@ -368,17 +381,19 @@ export async function POST(req: NextRequest) {
     const apiKey = (process.env.GEMINI_API_KEY || "").trim();
     if (!apiKey) return fail("GEMINI_API_KEY가 설정되지 않았습니다.", 500);
 
-    if (action === "fix") {
+    // "fix"는 배포 전에 열어 둔 화면이 보내는 이전 이름이다.
+    if (action === "review" || action === "fix") {
+      const scope = rawScope === "full" ? "full" : "issues";
       const draft = toDraft(rawDraft);
-      if (!draft) return fail("교정할 원고가 없습니다.", 400);
+      if (!draft) return fail("검수할 원고가 없습니다.", 400);
       const issues = fixableIssues(validateDraft(draft, input));
-      if (!issues.length) return NextResponse.json({ draft });
+      if (scope === "issues" && !issues.length) return NextResponse.json({ draft });
 
-      const result = await callGemini(apiKey, buildFixPrompt(input, draft, issues), 0.2, DRAFT_SCHEMA);
+      const result = await callGemini(apiKey, "review", buildReviewPrompt(input, draft, issues, scope), DRAFT_SCHEMA);
       if ("error" in result) return fail(result.error, result.status, result.detail);
 
-      // 지적되지 않은 필드는 AI가 바꿨더라도 원본을 유지한다.
-      const touched = new Set(issues.map((i) => i.field));
+      // 걸린 항목만 보완할 때는 지적되지 않은 필드를 AI가 바꿨더라도 원본을 유지한다.
+      const touched = new Set<keyof Draft>(scope === "full" ? ["body", "ctaLine", "hashtags"] : issues.map((i) => i.field));
       const fixed = result.draft;
       // 교정하면서 본문이 불어나거나 없던 사실이 붙으면 원래 본문을 지킨다.
       const regression = touched.has("body") ? findRegression(draft.body, fixed.body, input) : null;
@@ -386,15 +401,15 @@ export async function POST(req: NextRequest) {
         title: draft.title,
         body: touched.has("body") && !regression ? fixed.body : draft.body,
         ctaLine: input.warmup ? "" : touched.has("ctaLine") ? fixed.ctaLine : draft.ctaLine,
-        hashtags: touched.has("hashtags") ? fixed.hashtags : draft.hashtags,
+        hashtags: touched.has("hashtags") && fixed.hashtags.length ? fixed.hashtags : draft.hashtags,
       };
       return NextResponse.json({
         draft: merged,
-        notice: regression ? `본문은 교정하지 않고 그대로 두었습니다. 다시 누르거나 직접 고쳐 주세요.\n[교정본 제외 사유: ${regression}]` : undefined,
+        notice: regression ? `검수본의 본문은 적용하지 않고 이전 본문을 그대로 두었습니다. AI 다시 검수를 누르거나 직접 고쳐 주세요.\n[검수본 제외 사유: ${regression}]` : undefined,
       });
     }
 
-    const result = await callGemini(apiKey, buildDraftPrompt(input), 0.7, withThumbnail(input.brandId));
+    const result = await callGemini(apiKey, "draft", buildDraftPrompt(input), withThumbnail(input.brandId));
     if ("error" in result) return fail(result.error, result.status, result.detail);
     const draft: Draft = { ...result.draft, title: input.mode === "info" ? input.topic : input.title };
     return NextResponse.json({

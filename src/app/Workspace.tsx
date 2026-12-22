@@ -29,7 +29,8 @@ import {
 } from "@/lib/slotRotation";
 import { hidesBrandName, type Thumbnail } from "@/lib/thumbnail";
 import { farewell } from "@/lib/bodyRules";
-import { countBodyChars, fixableIssues, hasError, validateDraft, type Severity } from "@/lib/validator";
+import { autoReview, reviewOnce, type Call } from "@/lib/pipeline";
+import { countBodyChars, hasError, validateDraft, type Severity } from "@/lib/validator";
 import ThumbnailMaker from "./ThumbnailMaker";
 
 const WARMUP_KEY = "writer_warmup_brands";
@@ -64,6 +65,15 @@ const FIELD_LABEL: Record<keyof Draft, string> = {
 const inputClass = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
 const cardClass = "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
 
+type Busy = "" | "draft" | "review" | "final" | "recheck";
+
+const BUSY_LABEL: Record<Exclude<Busy, "">, string> = {
+  draft: "1/3 초안 작성 중...",
+  review: "2/3 자동 검수·교정 중...",
+  final: "3/3 최종 검증·보완 중...",
+  recheck: "AI 검수 중...",
+};
+
 const newResultId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
 /** 생성 당시의 입력을 함께 보관해 이후 폼을 바꿔도 검수 기준이 흔들리지 않게 한다. */
@@ -74,6 +84,8 @@ type Result = {
   thumbnail: Thumbnail;
   /** 중복 비교용 단지명·건물명 */
   buildings: string[];
+  /** 검수 완료 배지 문구. 아직 끝나지 않았으면 빈 문자열 */
+  review: string;
 };
 
 function loadWarmup(): Partial<Record<BrandId, boolean>> {
@@ -127,7 +139,8 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
   const [tip, setTip] = useState("");
 
   const [result, setResult] = useState<Result | null>(null);
-  const [busy, setBusy] = useState<"" | "generate" | "fix">("");
+  const [busy, setBusy] = useState<Busy>("");
+  const [checkNote, setCheckNote] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
   const [mobileView, setMobileView] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -157,7 +170,9 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
       : parsedMemo.cleaned !== "" || facts.symptom.trim() !== "";
   const issues = result ? validateDraft(result.draft, result.input) : [];
   const blocked = hasError(issues);
-  const fixable = fixableIssues(issues);
+  // 현장 사실은 AI가 고치지 못하게 하고, 사용자에게 확인만 받는다.
+  const factChecks = issues.filter((i) => i.manual);
+  const listed = issues.filter((i) => !i.manual);
 
   const selectBrand = (next: Brand) => {
     if (next.id === brand.id) return;
@@ -181,8 +196,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     localStorage.setItem(WARMUP_KEY, JSON.stringify(next));
   };
 
-  const request = async (payload: object): Promise<{ draft: Draft; thumbnail: Thumbnail; notice?: string } | null> => {
-    setErrorMsg("");
+  const request: Call = async (payload) => {
     try {
       const res = await fetch("/api/generate", {
         method: "POST",
@@ -190,14 +204,12 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
         body: JSON.stringify({ accessCode, ...payload }),
       });
       const data = await res.json().catch(() => null);
-      if (res.ok && data?.draft) return data;
-      const message = data?.error || `서버가 응답을 끝내지 못했습니다(${res.status}). 잠시 후 다시 시도해 주세요.`;
-      // 둘째 줄부터는 화면에 작게 표시한다.
-      setErrorMsg([message, data?.detail].filter(Boolean).join("\n"));
+      if (res.ok && data?.draft) return { ok: true, ...data };
+      const error = data?.error || `서버가 응답을 끝내지 못했습니다(${res.status}). 잠시 후 다시 시도해 주세요.`;
+      return { ok: false, error, detail: data?.detail };
     } catch {
-      setErrorMsg("네트워크 오류가 발생했습니다.");
+      return { ok: false, error: "네트워크 오류가 발생했습니다." };
     }
-    return null;
   };
 
   const handleGenerate = async () => {
@@ -219,31 +231,55 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
         photoCount, slots, warmup,
       };
     }
-    setBusy("generate");
-    const data = await request({ action: "generate", input });
-    if (data) {
-      setResult({ id: newResultId(), input, draft: data.draft, thumbnail: data.thumbnail, buildings: resolved.buildings });
-      setCopied(false);
+    setErrorMsg("");
+    setCheckNote("");
+    setBusy("draft");
+    const reply = await request({ action: "generate", input });
+    if (!reply.ok || !reply.thumbnail) {
+      // 둘째 줄부터는 화면에 작게 표시한다.
+      setErrorMsg(reply.ok ? "AI 응답을 글로 읽지 못했습니다. 다시 시도해 주세요." : [reply.error, reply.detail].filter(Boolean).join("\n"));
+      setBusy("");
+      return;
     }
+    // 뒤 단계가 실패해도 초안이 남도록 먼저 화면에 띄운다.
+    const base: Result = {
+      id: newResultId(), input, draft: reply.draft, thumbnail: reply.thumbnail, buildings: resolved.buildings, review: "",
+    };
+    setResult(base);
+    setCopied(false);
+    setBusy("review");
+    const reviewed = await autoReview(request, input, reply.draft, (draft) => {
+      setResult({ ...base, draft });
+      setBusy("final");
+    });
+    setResult({ ...base, draft: reviewed.draft, review: reviewed.ok ? `자동 검수 완료(재보완 ${reviewed.retries}회)` : "" });
+    setErrorMsg(reviewed.message);
     setBusy("");
   };
 
-  const handleFix = async () => {
+  const handleReview = async () => {
     if (!result) return;
-    setBusy("fix");
-    const data = await request({ action: "fix", input: result.input, draft: result.draft });
-    if (data) {
-      const { draft, notice } = data;
-      setResult({ ...result, draft });
-      if (notice) setErrorMsg(notice);
-      setCopied(false);
-    }
+    setErrorMsg("");
+    setCheckNote("");
+    setBusy("recheck");
+    const { draft, ok, message } = await reviewOnce(request, result.input, result.draft, "full");
+    setResult({ ...result, draft, review: ok ? "AI 다시 검수 완료" : result.review });
+    setErrorMsg(message);
+    setCopied(false);
     setBusy("");
+  };
+
+  /** 검수 결과는 글을 고칠 때마다 다시 계산되므로, 지금 원고 기준의 건수를 알려 준다. */
+  const handleCheck = () => {
+    if (!result) return;
+    const count = validateDraft(result.draft, result.input).filter((i) => i.severity !== "INFO").length;
+    setCheckNote(`${new Date().toLocaleTimeString("ko-KR")} 기준: ${count ? `확인할 항목 ${count}건` : "경고 없음"}`);
   };
 
   const editDraft = (patch: Partial<Draft>) => {
     if (!result) return;
     setResult({ ...result, draft: { ...result.draft, ...patch } });
+    setCheckNote("");
     setCopied(false);
   };
 
@@ -596,7 +632,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
               disabled={busy !== "" || !canGenerate}
               className="w-full rounded-lg bg-slate-900 py-3 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
             >
-              {busy === "generate" ? "작성 중..." : "초안 생성"}
+              {busy && busy !== "recheck" ? BUSY_LABEL[busy] : "초안 생성"}
             </button>
           </section>
 
@@ -608,6 +644,12 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                   <span className="mt-1 block break-all text-xs text-red-600">{errorMsg.split("\n").slice(1).join(" ")}</span>
                 )}
               </div>
+            )}
+
+            {busy && (
+              <p role="status" className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm font-semibold">
+                {BUSY_LABEL[busy]}
+              </p>
             )}
 
             {!result ? (
@@ -622,7 +664,16 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                     ? `정보성 / ${result.input.topic}`
                     : `${result.input.region || "지역명 없음"} / ${Object.values(result.input.slots).join("·")}`}
                   {result.input.warmup && " / 워밍업"}
+                  {result.review && (
+                    <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-800">{result.review}</span>
+                  )}
                 </p>
+
+                {factChecks.map((issue) => (
+                  <p key={issue.message} className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                    {issue.message}
+                  </p>
+                ))}
 
                 <div>
                   <label htmlFor="post-title" className="mb-2 block text-sm font-semibold">제목</label>
@@ -649,29 +700,38 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
 
                 <div>
                   <h2 className="mb-2 text-sm font-semibold">검수 결과</h2>
-                  {issues.length === 0 ? (
+                  {listed.length === 0 ? (
                     <p className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
                       위반 항목이 없습니다.
                     </p>
                   ) : (
                     <ul className="space-y-1.5">
-                      {issues.map((issue, i) => (
+                      {listed.map((issue, i) => (
                         <li key={i} className={`rounded-lg border px-3 py-2 text-xs ${SEVERITY_STYLE[issue.severity]}`}>
                           <span className="font-bold">{issue.severity}</span> {FIELD_LABEL[issue.field]}: {issue.message}
                         </li>
                       ))}
                     </ul>
                   )}
-                  {fixable.length > 0 && (
+                  <div className="mt-2 grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={handleFix}
+                      onClick={handleCheck}
                       disabled={busy !== ""}
-                      className="mt-2 w-full rounded-lg border border-slate-900 py-2 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                      className="rounded-lg border border-slate-300 py-2 text-sm hover:bg-slate-50 disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
                     >
-                      {busy === "fix" ? "교정 중..." : `위반 항목 자동 교정 (${fixable.length}건)`}
+                      경고 다시 확인
                     </button>
-                  )}
+                    <button
+                      type="button"
+                      onClick={handleReview}
+                      disabled={busy !== ""}
+                      className="rounded-lg border border-slate-900 py-2 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      {busy === "recheck" ? BUSY_LABEL.recheck : "AI 다시 검수"}
+                    </button>
+                  </div>
+                  {checkNote && <p role="status" className="mt-1 text-xs text-slate-600">{checkNote}</p>}
                 </div>
 
                 <fieldset disabled={busy !== ""} className="space-y-4">
