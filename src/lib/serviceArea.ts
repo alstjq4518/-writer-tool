@@ -1,4 +1,4 @@
-import { SERVICE_AREAS, type ServiceArea } from "../config/serviceAreas";
+import { SERVICE_AREAS, expandNear, type ServiceArea } from "../config/serviceAreas";
 import { districtOfDong, isKnownDong } from "../config/dongDistricts";
 import { findRegion, joinRegion } from "./location";
 
@@ -53,14 +53,14 @@ const OTHER_CITY = new RegExp(
   `${START}(?:부산|대구|인천|대전|울산|세종|고양|일산|부천|김포|파주|남양주|구리|의정부|양주|안성|천안|청주|전주|광주광역시)(?=시|광역시|\\s|$)`
 );
 
-type AreaInfo = { key: string; near: string[]; tier: ServiceArea["tier"] };
+type AreaInfo = Pick<ServiceArea, "tier"> & { key: string };
 
 /** 동·읍·면 이름만 있을 때 구를 찾는다. 시 이름이 함께 있으면 그 시 안에서만 찾는다. */
 function areaOfDong(dong: string, city: string): AreaInfo | undefined {
   const key = dong && districtOfDong(dong, city);
   if (!key) return undefined;
   // 만세구처럼 매핑표에 없는 구는 주변 지역 없이 구 이름만 쓴다.
-  return SERVICE_AREAS.find((a) => a.key === key) ?? { key, near: [], tier: null };
+  return SERVICE_AREAS.find((a) => a.key === key) ?? { key, tier: null };
 }
 
 /** "동", "읍" 없이 쓰는 생활권 이름 */
@@ -88,7 +88,7 @@ export function resolveServiceArea(title: string, location: string, memo: string
   };
   const toArea = (area: AreaInfo, detail: string): ServiceArea => ({
     base: [area.key, detail].filter(Boolean).join(" "),
-    near: area.near,
+    near: expandNear(area.key),
     tier: area.tier,
   });
   const living = title.match(LIVING_AREA)?.[1] ?? "";

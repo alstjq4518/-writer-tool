@@ -50,11 +50,38 @@ export const SERVICE_AREAS = ([1, 2, 3] as const).flatMap((tier) =>
   Object.entries(TIERS[tier]).map(([key, near]) => ({ key, near, tier }))
 );
 
+const NEAR_POOL_MAX = 8;
+
+/**
+ * 기준 지역에서 가까운 순서로 주변 지역을 최대 8곳까지 모은다.
+ * 매핑표의 인접 지역을 먼저 넣고, 모자라면 그 지역의 인접 지역으로 넓혀 간다.
+ */
+export function expandNear(baseKey: string): string[] {
+  const cityOf = (key: string) => key.split(" ")[0];
+  const toKey = (name: string, from: string) =>
+    SERVICE_AREAS.some((a) => a.key === name) ? name : `${cityOf(from)} ${name}`;
+  const contains = (a: string, b: string) => b.startsWith(`${a} `);
+  const found: string[] = [];
+  const queue = [baseKey];
+  for (let from = queue.shift(); from && found.length < NEAR_POOL_MAX; from = queue.shift()) {
+    for (const name of SERVICE_AREAS.find((a) => a.key === from)?.near ?? []) {
+      const key = toKey(name, from);
+      const isDuplicate =
+        key === baseKey || contains(key, baseKey) || found.some((f) => f === key || contains(f, key) || contains(key, f));
+      if (isDuplicate || found.length >= NEAR_POOL_MAX) continue;
+      found.push(key);
+      queue.push(key);
+    }
+  }
+  // 기준 지역과 같은 시의 구는 시 이름을 뺀다.
+  return found.map((key) => (cityOf(key) === cityOf(baseKey) ? key.split(" ").at(-1) ?? key : key));
+}
+
 /** 글 1편에 쓸 방문 안내 지역 */
 export type ServiceArea = {
   /** 제목에 적힌 기준 지역 (시·구·동) */
   base: string;
-  /** 주변 지역 후보. 매핑에 없는 지역이면 비어 있다. */
+  /** 가까운 순서의 주변 지역 후보. 매핑에 없는 지역이면 비어 있다. */
   near: string[];
   tier: AreaTier | null;
 };

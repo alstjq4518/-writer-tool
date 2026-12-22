@@ -6,7 +6,7 @@ const HISTORY_MAX = 60;
 /** 항목별 선택지 수와, 같은 업체에서 다시 고르지 않을 최근 글 수 */
 const CHOICES: Record<keyof Style, { count: number; avoid: number }> = {
   heading: { count: 4, avoid: 2 },
-  related: { count: 3, avoid: 1 },
+  scope: { count: 3, avoid: 1 },
   area: { count: 3, avoid: 1 },
   compare: { count: 2, avoid: 0 },
   farewell: { count: 3, avoid: 1 },
@@ -30,7 +30,7 @@ function isRecord(value: unknown): value is GeneratedRecord {
     typeof r.slots?.a === "string" &&
     typeof r.slots.b === "string" &&
     typeof r.slots.c === "string" &&
-    KEYS.every((k) => Number.isInteger(r.style?.[k]))
+    Number.isInteger(r.style?.heading)
   );
 }
 
@@ -132,8 +132,24 @@ function homeHeadings(input: FieldInput, symptom: string, text: string): Heading
   ];
 }
 
+/** 떼어 낼 기존 도어락이 없는 첫 설치인지 */
+export function isNewInstall(input: FieldInput): boolean {
+  if (input.brandId !== "doorlockhero") return false;
+  const text = inputText(input);
+  if (/기존\s*(?:도어락|본체|제품|잠금\s*장치)[^.\n]{0,15}(?:분리|제거|떼|교체|철거)/.test(text)) return false;
+  return /(?:잠금\s*장치|도어락)[이가은는]?\s*(?:전혀\s*)?없|(?:신규|첫|처음)\s*(?:도어락\s*)?(?:설치|시공)|미설치|처음\s*(?:다는|달아)/.test(text);
+}
+
 /** 도어락히어로 전용 소제목 세트. 하지 않은 작업이 소제목에 나오지 않도록 가운데 문구는 품목에 맞춘다. */
 function doorlockHeadings(input: FieldInput, text: string): Headings[] {
+  if (isNewInstall(input)) {
+    return [
+      ["설치 위치 점검", /타공|구멍/.test(text) ? "타공과 본체 설치 진행" : "본체 설치 진행", "작동과 번호 확인"],
+      ["현장 확인 사항", "도어락 신규 설치 작업", "마무리 테스트"],
+      ["설치 조건 확인", "본체 시공 과정", "개폐 점검 완료"],
+      ["문 상태 살펴보기", "새 도어락 설치", "최종 보안 점검"],
+    ];
+  }
   const isNonDestructive = /비파괴/.test(text);
   const work =
     input.itemId === "doorlock-open"
@@ -162,34 +178,24 @@ export function headingSet(input: FieldInput): Headings {
   return homeHeadings(input, symptom, text)[input.style.heading];
 }
 
-const RELATED: Record<string, [string, string]> = {
-  tile: ["bath", "cooktop"],
-  cooktop: ["hood", "tile"],
-  hood: ["cooktop", "led"],
-  led: ["hood", "bath"],
-  bath: ["tile", "led"],
-  "doorlock-install": ["doorlock-repair", "doorlock-open"],
-  "doorlock-repair": ["doorlock-install", "doorlock-open"],
-  "doorlock-open": ["doorlock-repair", "doorlock-install"],
-};
+const NEAR_FIXED = 3;
 
-/** 마무리에 적을 품목. 이번 글의 주 작업과 연관 품목 1~2개 */
-export function closingItems(input: FieldInput): string[] {
-  const items = getBrand(input.brandId)?.items ?? [];
-  const main = items.find((i) => i.id === input.itemId) ?? items[0];
-  if (!main) return [];
-  const [first, second] = RELATED[main.id];
-  const related = [[first], [second], [second, first]][input.style.related];
-  return [main.id, ...related].flatMap((id) => items.find((i) => i.id === id)?.label ?? []);
+/** 이번 글의 방문 안내에 쓸 주변 지역 5~7곳. 가장 가까운 3곳은 늘 넣고 나머지와 개수는 글마다 바꾼다. */
+export function nearAreas(input: FieldInput): string[] {
+  const pool = input.area?.near ?? [];
+  const rest = pool.slice(NEAR_FIXED);
+  const count = 5 + input.style.area - NEAR_FIXED;
+  const chosen = rest.map((_, i) => rest[(i + input.style.scope) % rest.length]).slice(0, count);
+  return pool.filter((name, i) => i < NEAR_FIXED || chosen.includes(name));
 }
 
 /** 방문 안내 문장의 어순과 연결어 */
 export function areaOrder(input: FieldInput): string {
   const orders = input.area
     ? [
-        "기준 지역으로 시작해 주변 지역을 이어 붙이고 업체명은 뒤에 둡니다. 연결어는 '~을 비롯해'",
+        "기준 지역으로 시작해 주변 지역을 이어 붙이고 업체명은 그 뒤에 둡니다. 연결어는 '~을 비롯해'",
         "업체명으로 시작해 기준 지역, 주변 지역 순서로 씁니다. 연결어는 '~에서 ~까지'",
-        "주변 지역에서도 방문한다는 점을 먼저 쓰고 기준 지역과 업체명은 뒤에 둡니다. 연결어는 '~은 물론 ~도'",
+        "두 문장으로 나눠 첫 문장에는 기준 지역 방문을, 둘째 문장에는 업체명과 주변 지역을 씁니다. 연결어는 '~은 물론 ~까지'",
       ]
     : [
         "'서울·경기 전지역'으로 시작하고 업체명은 뒤에 둡니다",

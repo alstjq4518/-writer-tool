@@ -22,6 +22,7 @@ import {
   TYPOS,
   comparePosition,
   farewell,
+  fullAddressCount,
   isCompareMisplaced,
   findRepeats,
   isLongSection,
@@ -32,7 +33,7 @@ import {
   titleSpaces,
   unconfirmedTerms,
 } from "./bodyRules";
-import { closingItems } from "./variation";
+import { nearAreas } from "./variation";
 import { UNIT_PATTERN, publicLocation, stripRegionSuffix } from "./location";
 
 export type Severity = "ERROR" | "WARNING" | "INFO";
@@ -50,8 +51,8 @@ export type Issue = {
 
 const PHOTO_TAG = /\[사진\s*(\d+)\s*(?::\s*([^\]]*))?\]/g;
 
-/** 마무리에 적는 품목 수: 주 작업 1개와 연관 품목 최대 2개 */
-const CLOSING_ITEM_MAX = 3;
+/** 방문 안내에 넣는 주변 지역의 최소 수 */
+const NEAR_MIN = 5;
 
 /** 번호가 없는 선택 자리. 사진 수와 글자 수에 넣지 않는다. */
 const COMPARE_TAG = /\[전후 비교 사진[^\]]*\]/g;
@@ -219,19 +220,20 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
       );
     }
   }
-  if (brand?.mainEnding) {
-    const narration = narrationOnly(draft.body);
-    const haeyo = Array.from(narration.matchAll(HAEYO_ENDING)).length;
-    const nida = Array.from(narration.matchAll(NIDA_ENDING)).length;
-    const [main, other] = brand.mainEnding === "haeyo" ? [haeyo, nida] : [nida, haeyo];
-    if (other > main) {
-      add("WARNING", "body", `중심 어미가 업체 문체와 다름: ~해요 ${haeyo}곳, ~니다 ${nida}곳`, `문장 끝을 업체 문체(${brand.tone})로 고치기`);
-    }
-  }
-  if (brand?.id === "kevin") {
-    const narration = narrationOnly(draft.body);
-    if (!/요(?=\s*[.?~])/.test(narration) || !/니다(?=\s*[.?~])/.test(narration)) {
-      add("INFO", "body", "~했어요와 ~입니다가 섞여 있지 않음", "두 어미를 자연스럽게 섞기");
+  if (brand) {
+    const isHaeyo = brand.mainEnding === "haeyo";
+    for (const field of ["body", "ctaLine"] as const) {
+      const mixed = narrationOnly(texts[field])
+        .split(/\n|(?<=[.!?])\s+/)
+        .filter((s) => s.search(isHaeyo ? NIDA_ENDING : HAEYO_ENDING) >= 0)
+        .map((s) => s.trim().slice(-14));
+      if (!mixed.length) continue;
+      add(
+        "WARNING",
+        field,
+        `다른 말투가 섞임 ${mixed.length}곳: "${mixed.slice(0, 4).join('", "')}"`,
+        isHaeyo ? "해당 문장의 끝을 ~해요/~했어요/~예요로 바꾸기" : "해당 문장의 끝을 ~합니다/~했습니다/~입니다로 바꾸기"
+      );
     }
   }
 
@@ -310,11 +312,21 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
     const near = ctx.area?.near ?? [];
     const mentioned = mentionedAreas(plainBody);
     if (ctx.area) {
-      const needed = near.slice(0, brand.nearCount);
+      const needed = nearAreas(ctx);
       const lastName = (name: string) => name.split(" ").at(-1) ?? name;
       const used = near.filter((n) => mentioned.includes(lastName(n)));
-      if (used.length < Math.min(2, needed.length)) {
-        add("WARNING", "body", "마무리에 주변 방문 지역 안내가 부족함", `마무리에 ${needed.join(", ")} 방문 안내를 한 번 넣기`);
+      if (used.length < Math.min(NEAR_MIN, needed.length)) {
+        add("WARNING", "body", `마무리의 주변 방문 지역 ${used.length}곳 (기준 ${NEAR_MIN}~7곳)`, `"${ctx.area.base}"을(를) 맨 앞에 두고 ${needed.join(", ")} 순서로 방문 안내에 넣기`);
+      }
+      // 방문 안내에서 실제 현장 지역이 주변 지역보다 뒤로 밀리지 않았는지 본다.
+      const sentences = plainBody.trim().split("\n").flatMap(splitSentences).slice(-8);
+      const baseName = lastName(ctx.area.base);
+      const at = sentences.findIndex((s) => needed.filter((n) => s.includes(lastName(n))).length >= 2);
+      if (at >= 0) {
+        const first = Math.min(...needed.map((n) => sentences[at].indexOf(lastName(n))).filter((i) => i >= 0));
+        const base = sentences[at].indexOf(baseName);
+        const isBehind = base >= 0 ? base > first : !(sentences[at - 1] ?? "").includes(baseName);
+        if (isBehind) add("WARNING", "body", `방문 안내에서 현장 지역(${ctx.area.base})이 맨 앞이 아님`, `지역 이름 가운데 "${ctx.area.base}"을(를) 가장 먼저 쓰기`);
       }
     } else if (!/서울[^.!?\n]{0,8}경기/.test(plainBody)) {
       add("INFO", "body", "마무리에 서울·경기 전지역 출장 안내가 없음", "마무리에 서울·경기 전지역 출장 안내를 한 번 넣기");
@@ -412,15 +424,21 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
       add("WARNING", "body", `작업한 공간이 본문에 없음: ${unmentioned.join(", ")}`, "작업 공간을 소개하는 문장에 함께 적기");
     }
 
-    const tail = plainBody.trim().slice(-350);
-    // 본문은 취급 품목 문장으로 끝나야 한다.
-    const lastSentence = splitSentences(plainBody.trim().split("\n").at(-1) ?? "").at(-1) ?? "";
-    const closingCount = brand?.items.filter((i) => i.hint.test(lastSentence)).length ?? 0;
-    if (brand && (!tail.includes(brand.name) || !closingCount)) {
-      add("WARNING", "body", "본문 끝에 업체명이 든 방문 안내와 취급 품목 문장이 없음", `본문 맨 끝을 업체명이 든 방문 지역 안내, 취급 품목 1문장(${closingItems(ctx).join(", ")}) 순서로 마치기`);
+    const tail = plainBody.trim().slice(-600);
+    // 본문은 취급 범위를 포괄하는 문장으로 끝나야 한다.
+    const closing = plainBody.trim().split("\n").flatMap(splitSentences).slice(-2).join(" ");
+    if (brand) {
+      const covered = brand.items.filter((i) => i.hint.test(closing)).length;
+      if (!tail.includes(brand.name) || covered < Math.min(3, brand.items.length - 1)) {
+        add("WARNING", "body", "본문 끝에 업체명이 든 방문 안내와 취급 범위 문장이 없음", `본문 맨 끝을 업체명이 든 방문 지역 안내, 취급 범위 문장(${brand.scope}) 순서로 마치기`);
+      }
+      if ((closing.match(/도어락/g) ?? []).length > 2) {
+        add("WARNING", "body", "취급 범위 문장에 '도어락'이 되풀이됨", `'도어락'은 한두 번만 쓰고 ${brand.scope}을(를) 한 문장으로 묶기`);
+      }
     }
-    if (closingCount > CLOSING_ITEM_MAX) {
-      add("WARNING", "body", "마무리에 취급 품목을 모두 나열함", `${closingItems(ctx).join(", ")}만 남기기`);
+    const addressCount = fullAddressCount(draft.body, publicLocation(ctx.location));
+    if (addressCount > 1) {
+      add("WARNING", "body", `번지수가 든 전체 주소가 ${addressCount}번 나옴`, "처음 한 번만 남기고 뒤에서는 동 이름이나 '이번 현장'으로 바꾸기");
     }
     if (/그리고\s[^.!?\n]{0,60}입니다/.test(tail)) {
       add("WARNING", "body", "방문 지역을 나열하는 문장", "'~에서 ~까지 방문해 시공합니다'처럼 서술형으로 바꾸기");

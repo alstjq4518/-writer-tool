@@ -41,7 +41,7 @@ export function farewell(input: GenerateInput): string {
 
 const FAREWELLS = BRANDS.flatMap((b) => b.farewells);
 const FAREWELL = new RegExp(
-  `이상,?\\s*(?:${BRANDS.map((b) => b.name).join("|")})(?:이었|였)습니다[.!]?(?:\\s*감사합니다[.!]?)?`,
+  `(?<=^|\\n|[.!?]\\s*)(?:이상,?\\s*|여기까지\\s*)?(?:${BRANDS.map((b) => b.name).join("|")})(?:이었|였)(?:습니다|어요)[.!]?(?:\\s*(?:감사합니다|감사해요|고맙습니다)[.!]?)?`,
   "g"
 );
 
@@ -83,12 +83,17 @@ export const TYPOS: { pattern: RegExp; to: string }[] = [
   { pattern: /바닥 면(?=[은이을에의과도\s,.]|$)/gm, to: "바닥면" },
   { pattern: /맞추어(?=집니다|졌|져|지)/g, to: "맞춰" },
   { pattern: /물려두/g, to: "물려 두" },
+  { pattern: /줄눈(?:재를|을)\s*주입했/g, to: "줄눈을 채웠" },
+  { pattern: /줄눈(?:재를|을)\s*주입하(?=[고는])/g, to: "줄눈을 채우" },
+  { pattern: /줄눈재?\s*주입/g, to: "줄눈 시공" },
   { pattern: /깨끗히/g, to: "깨끗이" },
   { pattern: /진행후/g, to: "진행 후" },
 ];
 
 export const AWKWARD: { pattern: RegExp; fix: string }[] = [
   { pattern: /대충\s*덮지/g, fix: "그 표현을 빼거나 실제로 한 작업으로 바꾸기" },
+  { pattern: /줄눈(?:재)?[를을]\s*주입/g, fix: "'줄눈을 채웠다'는 표현으로 바꾸기" },
+  { pattern: /취급\s*(?:품목|범위|작업)[은는][^.!?\n]*(?:입니다|이에요|예요)/g, fix: "'~까지 맡고 있습니다'처럼 서술형 문장으로 바꾸기" },
   { pattern: /깨져\s*나가면서/g, fix: "'깨지면서'로 바꾸기" },
   { pattern: /마음\s*놓이고/g, fix: "그 표현을 빼고 담백하게 쓰기" },
   { pattern: /실\s*때,\s*편하실\s*때/g, fix: "'~실 때'를 한 번만 남기기" },
@@ -202,6 +207,12 @@ export function titleNotes(title: string): string[] {
     ...(words.length >= 3 ? [`제목에 비슷한 단어가 겹침: ${words.join(", ")}`] : []),
     ...(length > TITLE_MAX ? [`제목이 ${length}자로 긺 (권장 ${TITLE_MAX}자 이내)`] : []),
   ];
+}
+
+/** 번지수까지 적힌 전체 주소가 글에 나온 횟수. 번지수가 없는 위치는 세지 않아 0이다. */
+export function fullAddressCount(body: string, location: string): number {
+  const address = squash(location);
+  return /\d/.test(address.replace(/\d+동/g, "")) ? squash(body).split(address).length - 1 : 0;
 }
 
 const SPACES = ["거실", "주방|부엌", "욕실|화장실", "베란다|발코니", "현관", "안방|침실", "다용도실|세탁실"];

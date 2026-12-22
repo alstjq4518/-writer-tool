@@ -18,7 +18,7 @@ import { unwrapMobile } from "./mobileFormat";
 import { publicLocation } from "./location";
 import { thumbnailRules } from "./thumbnail";
 import { comparePosition, farewell, photoPhases, titleSpaces } from "./bodyRules";
-import { areaOrder, closingItems } from "./variation";
+import { areaOrder, isNewInstall, nearAreas } from "./variation";
 
 /** headings: 응답에서 소제목 줄을 알아볼 때 쓴다. */
 export type Prompt = { system: string; user: string; headings: string[] };
@@ -37,6 +37,11 @@ function brandSection(brand: Brand): string {
 - 업체명: ${brand.name} (${brand.category})
 - 설득 포인트: ${brand.persuasion}
 - 문체: ${brand.tone}
+- 문장 끝(가장 중요): ${
+    brand.mainEnding === "haeyo"
+      ? "모든 서술문을 ~해요/~했어요/~예요로 끝냅니다. ~합니다, ~했습니다, ~입니다를 한 문장도 섞지 않습니다."
+      : "모든 서술문을 ~합니다/~했습니다/~입니다로 끝냅니다. ~해요, ~했어요, ~였어요, ~예요, ~죠를 한 문장도 섞지 않습니다. 권할 때만 ~하세요를 쓸 수 있습니다."
+  } 이 지침의 설명 문장 말투는 따라 하지 않습니다.
 - 호흡: ${brand.rhythm}
 - 자연스럽게 쓸 어휘: ${brand.vocabulary.join(", ")} (전부 넣을 필요 없음, 내용에 맞는 것만)
 - 피할 표현: ${brand.avoid.join(", ")}`;
@@ -47,12 +52,13 @@ const countBasis = (input: GenerateInput) =>
 
 /** 코드가 정한 이번 글의 조합. 초안, 검수, 재보완에 똑같이 넘겨 단계마다 틀이 바뀌지 않게 한다. */
 function fixedCombo(input: FieldInput): string {
+  const brand = requireBrand(input);
   const opening = SLOTS.A[input.slots.a];
   return `[이번 글에 확정된 조합] 스스로 고르거나 다른 틀로 바꾸지 않습니다.
 - 소제목 3개: ${photoPhases(input).map((p) => `"${p.heading}"(사진${p.from}~${p.to})`).join(" → ")}. 글자 그대로 씁니다.
 - 도입 시작 방식: ${opening.label}. ${opening.guide}.
 - 마무리 지역 안내 틀: ${areaOrder(input)}.
-- 마무리 취급 품목: ${closingItems(input).join(", ")}.
+- 마무리 취급 범위 문장: "${brand.scopeExamples[input.style.scope]}" 같은 짜임.
 - [전후 비교 사진] 위치: ${comparePosition(input)}.
 - 끝인사: "${farewell(input)}" (프로그램이 붙이므로 글에는 쓰지 않습니다)`;
 }
@@ -62,9 +68,9 @@ function siteRules(input: FieldInput): string {
   const phases = photoPhases(input);
   const process = phases[1].heading;
   const { unknown } = titleSpaces(input);
-  // 도입과 마무리에 쓰는 약 400자를 뺀 나머지를 사진 수로 나눈다.
+  // 도입과 마무리에 쓰는 약 500자를 뺀 나머지를 사진 수로 나눈다.
   const { min, max } = BODY_RANGE.field;
-  const budget = (min + max) / 2 - 400;
+  const budget = (min + max) / 2 - 500;
   const perPhoto = Math.min(130, Math.round(budget / input.photoCount / 10) * 10);
   // 사진이 적으면 사진 설명을 늘리지 않고 소제목 아래 단계 설명으로 나머지를 채운다.
   const perStage = Math.round((budget - perPhoto * input.photoCount) / phases.length / 10) * 10;
@@ -81,8 +87,14 @@ function siteRules(input: FieldInput): string {
 
 [표현]
 - 입력에 없는 도구, 장비, 공법명을 쓰지 않습니다. 예: 흡입 장비, 샌딩, 수평계, 고무 헤라, 스펀지. 사진 태그의 장면에도 쓰지 않습니다. 입력에 "연삭"이나 "갈아내기"만 있으면 그 말 그대로 씁니다.
-- 접착제 주입 같은 보수 방식은 입력에 적혀 있을 때만 언급합니다.
-- 이 현장에서 한 작업은 업체 말투를 지킨 과거형으로 씁니다. 예: 발랐습니다, 붙였어요. 일반적인 기준이나 관리 방법을 설명할 때만 현재형을 씁니다.
+- 본드나 접착제 주입 같은 보수 방식은 입력에 적혀 있을 때만 언급합니다. Q&A의 질문과 답에서도 꺼내지 않습니다. 줄눈은 "주입"이 아니라 "채움", "시공"으로 씁니다.${
+    isNewInstall(input)
+      ? "\n- 잠금장치가 없던 문에 처음 설치한 현장입니다. 기존 도어락이나 본체를 떼어 냈다고 쓰지 않습니다."
+      : ""
+  }
+- 이 현장에서 한 작업은 과거형으로 씁니다. 예: ${
+    requireBrand(input).mainEnding === "haeyo" ? "발랐어요, 붙였어요" : "발랐습니다, 붙였습니다"
+  }. 일반적인 기준이나 관리 방법을 설명할 때만 현재형을 씁니다.
 - "매일 딛는 바닥이 안전해야", "기초 청소가 기본입니다"처럼 어느 글에나 들어갈 수 있는 추상적인 문장을 쓰지 않습니다. 그 자리에는 이번 현장의 규격이나 조건을 씁니다.
 - "대충 덮지 않고", "맞추어집니다"는 쓰지 않습니다. 줄눈을 닦아 마무리할 때는 "줄눈 가루"가 아니라 "줄눈 잔여물"로 씁니다.${
     unknown.length
@@ -109,8 +121,8 @@ function commonRules(input: GenerateInput): string {
 - 작업 시간과 인원은 입력에 적힌 경우에만 씁니다.
 - ${
           publicLocation(input.location)
-            ? `작업 위치 "${publicLocation(input.location)}"을(를) 시·구·동, 번지수, 도로명, 단지명, 상가명까지 줄이거나 바꾸지 말고 본문에 최소 1회 원문 그대로 씁니다.`
-            : "현장 정보에 적힌 위치는 번지수, 도로명, 단지명, 상가명까지 생략 없이 원문 그대로 본문에 최소 1회 씁니다."
+            ? `작업 위치 "${publicLocation(input.location)}"을(를) 시·구·동, 번지수, 도로명, 단지명, 상가명까지 줄이거나 바꾸지 말고 본문 초반에 딱 1회 원문 그대로 씁니다. 그 뒤와 사진 설명, 마무리에서는 동 이름이나 "이번 현장"처럼 짧게 받습니다.`
+            : "현장 정보에 적힌 위치는 번지수, 도로명, 단지명, 상가명까지 생략 없이 원문 그대로 본문 초반에 딱 1회 씁니다. 그 뒤에는 동 이름이나 '이번 현장'처럼 짧게 받습니다."
         } 입력에 없는 위치는 짐작해 만들지 않습니다. 아래 방문 안내 지역만 예외입니다.
 - 세대를 특정하는 동·호수(예: 101동 1204호)는 쓰지 않습니다.
 - 지역이 "(미입력)"이고 현장 정보에도 위치가 없으면 지역명을 쓰지 않습니다.`;
@@ -151,7 +163,7 @@ function hashtagScope(input: FieldInput): string {
 /** 현장 글에만 쓰는 업체 소개, 취급 품목, 방문 지역 안내 규칙 */
 function appealRules(input: FieldInput, brand: Brand): string {
   const { area } = input;
-  const near = area?.near.slice(0, brand.nearCount) ?? [];
+  const near = nearAreas(input);
   const tone =
     area?.tier === 1
       ? '"신속하게 방문", "가까운 생활권" 같은 표현을 써도 됩니다.'
@@ -165,7 +177,8 @@ function appealRules(input: FieldInput, brand: Brand): string {
           : `이어서 상담 진행 방식을 짧게 녹입니다. 예: ${brand.wideConsultGuide}. 어떻게 진행하는지 설명만 하고, "보내 주세요", "문의해 주세요"처럼 권하는 말은 ctaLine에만 씁니다.`
       }`
     : near.length
-      ? `- 본문 맨 끝 문단에 업체명과 함께 방문 지역 안내를 한 번만 넣습니다. 기준 지역은 "${area.base}", 주변 지역은 ${near.map((n) => `"${n}"`).join(", ")}입니다. 이 밖의 지역은 덧붙이지 않고, 적힌 행정 명칭을 바꾸지 않습니다.
+      ? `- 본문 맨 끝 문단에 업체명과 함께 방문 지역 안내를 한 번만 넣습니다. 기준 지역은 "${area.base}", 주변 지역은 ${near.map((n) => `"${n}"`).join(", ")}입니다. 모두 넣고 "등 경기·서울 생활권"으로 묶습니다. 이 밖의 지역 이름은 덧붙이지 않고, 적힌 행정 명칭을 바꾸지 않습니다.
+- 지역 이름 가운데 "${area.base}"을(를) 반드시 가장 먼저 씁니다. "수지구, 처인구는 물론 언남동도"처럼 현장 지역이 뒤로 밀리는 어순은 쓰지 않습니다. 문장이 길면 두 문장으로 나눕니다.
 - 안내 방식: ${brand.areaGuide}. 예시의 {기준}, {주변}을 채우되 문장은 이번 글에 맞게 새로 씁니다. ${tone}`
       : `- 본문 맨 끝 문단에 업체명과 함께 "${area.base}" 생활권을 중심으로 방문한다는 안내를 한 번만 넣습니다. 주변의 다른 시·구·동 이름은 쓰지 않습니다. ${tone}`;
 
@@ -174,12 +187,12 @@ function appealRules(input: FieldInput, brand: Brand): string {
 - 업체명 "${brand.name}"은 도입 소개와 맨 끝 방문 안내에 한 번씩 쓰고, 더 쓰더라도 한 번까지만 더합니다.
 - 고객의 요청이나 불편은 현장 정보에 적힌 것만 사실대로 씁니다. "다른 업체는 다 거절했다", "사장님밖에 없다" 같은 고객 대화, 후기, 비교를 지어내지 않습니다. 고객 질문으로 시작하는 구성인데 적힌 질문이 없으면, 독자가 궁금해할 질문으로 쓰고 실제 고객이 한 말처럼 쓰지 않습니다.
 - 현장 정보에 부분 교체, 비파괴 해결, 당일 작업 같은 장점이 적혀 있으면 도입이나 중간 문단에서 고객 부담이 줄어드는 점으로 짚습니다. 적혀 있지 않으면 언급하지 않습니다.
-- 취급 품목은 ${brand.items.map((i) => i.label).join(", ")}뿐입니다. 다음은 할 수 있는 것처럼 쓰지도, 언급하지도 않습니다: ${brand.bannedWork.list}.
+- 다루는 작업은 ${brand.scope}입니다. 다음은 할 수 있는 것처럼 쓰지도, 언급하지도 않습니다: ${brand.bannedWork.list}.
 - [전후 비교 사진]은 ${comparePosition(input)}에 단독 줄로 1번만 넣습니다. 번호를 붙이지 않고, [사진N] 개수에 넣지 않습니다.
 ${areaRules}
 - 방문 안내는 "방문 지역은 A, 그리고 B입니다" 같은 나열이 아니라 서술형 문장으로 씁니다.
 - 방문 안내의 어순: ${areaOrder(input)}. 위 예시와 다르면 이 어순을 따르고, 문체는 업체 말투를 지킵니다.
-- 방문 안내 바로 뒤에 취급 품목을 1문장으로 적되 ${closingItems(input).join(", ")}만 언급하고 다른 품목은 나열하지 않습니다. 그 문장으로 본문을 마칩니다. 품목 이름은 문장에 맞게 줄여 써도 됩니다. 그 뒤에는 아무 문장도 쓰지 않습니다.
+- 방문 안내 바로 뒤에 취급 범위를 1문장으로 포괄해 적고 본문을 마칩니다. 대표 작업과 "전반"의 뜻을 함께 담고, 위 예시 문장을 그대로 옮기지 않습니다. "취급 품목은 ~입니다" 같은 보고서식 문장, 같은 단어의 반복, 금지어인 "다양한"은 쓰지 않습니다. 그 뒤에는 아무 문장도 쓰지 않습니다.
 - 한 문장에 "인근"을 두 번 쓰지 않습니다.`;
 }
 
@@ -266,7 +279,7 @@ ${brandSection(brand)}
 [글 구성]
 - 도입: 위 확정 조합의 시작 방식을 따르고, 업체 소개 말투는 아래 [업체 소개와 방문 안내]를 따릅니다.
 - 전개: ${b.guide}.
-- 마무리: ${c.guide}. 이어서 ${brand.closingGuide}. 본문 맨 끝은 방문 지역 안내와 취급 품목 문장입니다.${
+- 마무리: ${c.guide}. 이어서 ${brand.closingGuide}. 본문 맨 끝은 방문 지역 안내와 취급 범위 문장입니다.${
     input.warmup ? "" : `\n- ctaLine: ${c.cta}. 업체 지침은 "${brand.ctaGuide}". 부담 없는 상담·사진 문의 유도를 1~2문장, 줄바꿈 없이 씁니다. 마무리 구성은 위 항목을 따르고, 말투와 내용은 업체 지침을 따릅니다.`
   }
 - 도입·전개·마무리 같은 구성 이름은 글에 적지 않습니다.
@@ -322,11 +335,12 @@ export function buildReviewPrompt(input: GenerateInput, draft: Draft, issues: Is
       ? `[검수 순서] 원고 처음부터 끝까지 한 문장씩 아래를 모두 확인하고, 어긋난 곳을 고칩니다.
 1. 오타, 맞춤법, 띄어쓰기, 비문. 예: 바닥 지문 → 바닥 지면, 물려두는 → 물려 두는, 맞추어집니다 → 맞춰집니다. "바닥면"처럼 같은 말은 한 가지로 통일합니다.
 2. ${input.mode === "field" ? "이 현장에서 한 작업은 과거형인지. 일반 기준과 관리 방법만 현재형으로 둡니다." : "실제 다녀온 현장처럼 쓴 문장이 없는지."}
-3. 구어, 방어적 표현, 과장. 예: "대충 덮지 않고", "마음 놓이고 편안한", "~실 때, 편하실 때"처럼 겹친 말, "확실하게 방지", "전혀 생기지 않도록".
-4. 입력에 없는 도구, 장비, 공법, 수치, 고객 대화, 후기. 있으면 지웁니다.
-5. 같은 뜻을 되풀이한 문장과 어느 글에나 쓸 수 있는 추상적인 문장. 되풀이한 말은 처음 한 번만 남기고, 추상적인 말은 입력의 규격·조건으로 바꿉니다.
-6. ${input.mode === "field" ? "소제목, 도입 시작 방식, 지역 안내, [전후 비교 사진] 위치가 확정된 조합과 같은지. 사진과 마무리 순서가 아래 규칙과 맞는지." : "소제목과 사진 순서가 자연스러운지."}
-7. 아래 "걸린 항목"을 모두 해결했는지.`
+3. 문장 끝이 업체 말투로 통일됐는지 마지막 글자까지 확인합니다. 다른 말투가 한 문장이라도 있으면 고칩니다.
+4. 구어, 방어적 표현, 과장. 예: "대충 덮지 않고", "마음 놓이고 편안한", "~실 때, 편하실 때"처럼 겹친 말, "확실하게 방지", "전혀 생기지 않도록".
+5. 입력에 없는 도구, 장비, 공법, 수치, 고객 대화, 후기. 있으면 지웁니다.
+6. 같은 뜻을 되풀이한 문장과 어느 글에나 쓸 수 있는 추상적인 문장. 되풀이한 말은 처음 한 번만 남기고, 추상적인 말은 입력의 규격·조건으로 바꿉니다.
+7. ${input.mode === "field" ? "소제목, 도입 시작 방식, 지역 안내, [전후 비교 사진] 위치가 확정된 조합과 같은지. 사진과 마무리 순서가 아래 규칙과 맞는지." : "소제목과 사진 순서가 자연스러운지."}
+8. 아래 "걸린 항목"을 모두 해결했는지.`
       : `[보완 범위] 이미 검수를 마친 원고입니다. 아래 "걸린 항목"만 고치고 나머지 문장은 그대로 둡니다.`;
 
   const system = `당신은 블로그 원고 편집자입니다. 원고를 새로 쓰지 않고 기준에 맞게 다듬습니다.

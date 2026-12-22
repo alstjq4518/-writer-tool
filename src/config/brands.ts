@@ -30,8 +30,8 @@ export type Brand = {
   ctaGuide: string;
   items: ServiceItem[];
   styleRules: StyleRule[];
-  /** 글의 중심이 되어야 하는 어미. 다른 업체와 말투가 겹치는 것을 막는다. */
-  mainEnding?: "haeyo" | "nida";
+  /** 서술문에 쓰는 어미. 다른 쪽 어미가 섞이면 고친다. 다른 업체와 말투가 겹치는 것을 막는다. */
+  mainEnding: "haeyo" | "nida";
   /** 이 업체가 취급하지 않는 분야의 단어 */
   offScopeTerms: string[];
   /** 글에 쓰면 안 되는, 취급하지 않는 작업 */
@@ -46,8 +46,9 @@ export type Brand = {
   closingGuide: string;
   /** 글마다 번갈아 쓰는 끝인사. 업체명은 한 번만 넣는다. */
   farewells: [string, string, string];
-  /** 방문 안내에 쓸 주변 지역 수 */
-  nearCount: 2 | 3;
+  /** 마무리에 쓰는 취급 범위와, 글마다 번갈아 참고하는 예시 */
+  scope: string;
+  scopeExamples: [string, string, string];
 };
 
 const HOME_REPAIR_ITEMS: ServiceItem[] = [
@@ -65,6 +66,12 @@ const HOME_REPAIR_ITEMS: ServiceItem[] = [
     keywords: ["세면대 교체", "양변기 교체", "욕실 수전 교체", "샤워기 교체"], hint: /세면대|변기|수전|수도꼭지|샤워기|욕조|도기/,
   },
 ];
+
+const HOME_SCOPE =
+  "타일, 주방 후드, 가스레인지·인덕션·하이라이트, 욕실 도기와 수전, LED 조명 등 가정과 상가의 생활 집수리·교체 작업 전반";
+
+const DOORLOCK_SCOPE =
+  "현관문, 목문, 미닫이문, 유리문 등 문 종류에 맞춘 디지털 도어락 신규 설치, 교체, 고장 점검, 잠김 개문 등 전자도어락 작업 전반";
 
 const HOME_BANNED_WORK = {
   list: "전체 철거 전문, 가스레인지 수리, 대리석 복원, 벽지·도배, 몰딩, 문짝 수리, 열쇠 복사, 차키 제작, 도어락",
@@ -86,8 +93,8 @@ const DOORLOCK_ITEMS: ServiceItem[] = [
 
 // 문장 끝에서만 매칭한다. "필요", "중요"처럼 명사로 끝나는 말은 걸리지 않는다.
 const END = "(?=\\s*(?:[.!?~]|$))";
-const HAEYO_EXCEPT_SEYO = `(?:[해어아여에예네군지까데돼봐와줘가나]요|죠)${END}`;
-export const HAEYO_ENDING = new RegExp(HAEYO_EXCEPT_SEYO, "gm");
+// "~하세요"는 합니다체 글에서도 안내할 때 쓰므로 넣지 않는다.
+export const HAEYO_ENDING = new RegExp(`(?:[해어아여에예네군지까데돼봐와줘가나려져춰워러켜펴쳐꿔걸]요|죠)${END}`, "gm");
 export const NIDA_ENDING = new RegExp(`니다${END}`, "gm");
 
 export const BRANDS: Brand[] = [
@@ -126,11 +133,16 @@ export const BRANDS: Brand[] = [
     wideConsultGuide: "사진으로 상태를 먼저 살펴본 뒤 차분히 상담해 드려요",
     closingGuide: "안심이 되는 한마디로 닫습니다",
     farewells: [
-      "이상 단일홈솔루션이었습니다. 감사합니다.",
+      "오늘 이야기는 여기까지예요. 단일홈솔루션이었어요.",
       "읽어 주셔서 감사해요. 단일홈솔루션이었어요.",
       "오늘도 편안한 하루 보내세요. 단일홈솔루션이었어요.",
     ],
-    nearCount: 3,
+    scope: HOME_SCOPE,
+    scopeExamples: [
+      "타일과 주방 후드, 가스레인지·인덕션, 욕실 도기와 수전, LED 조명까지 집과 상가의 생활 집수리를 두루 살펴드리고 있어요",
+      "집이나 상가에서 쓰시던 타일, 주방 기기, 욕실 수전, 조명을 바꾸는 일까지 생활 집수리 전반을 함께 챙겨드려요",
+      "주방 후드나 인덕션, 욕실 도기, 타일, 조명처럼 생활하면서 손볼 곳이 생기면 가정과 상가 모두 찾아가 도와드려요",
+    ],
   },
   {
     id: "chaeum",
@@ -163,14 +175,19 @@ export const BRANDS: Brand[] = [
       "교체를 고민할 때 참고가 되면 좋겠습니다. 채움홈픽스였습니다.",
       "끝까지 읽어 주셔서 감사합니다. 채움홈픽스였습니다.",
     ],
-    nearCount: 3,
+    scope: HOME_SCOPE,
+    scopeExamples: [
+      "타일이나 주방 후드, 가스레인지·인덕션, 욕실 수전, LED 조명처럼 가정과 상가에서 자주 바꾸는 생활 집수리를 폭넓게 맡고 있습니다",
+      "가정이든 상가든 타일, 욕실 도기와 수전, 주방 후드와 인덕션, 조명 교체까지 생활 집수리 전반을 함께 봅니다",
+      "주방 기기와 욕실 수전, 타일, 조명까지 집과 가게에서 생기는 교체 작업은 대부분 한 번에 확인할 수 있습니다",
+    ],
   },
   {
     id: "kevin",
     name: "케빈홈픽스",
     category: "종합 집수리",
     persuasion: "실력·깔끔한 마감 기대. 말이 길지 않고 핵심만 짚는 현장감",
-    tone: "담백하고 실용적인 메모형. ~했어요와 ~입니다를 섞어 사용",
+    tone: "담백하고 실용적인 메모형. 문장 끝은 ~했습니다/~입니다로 고정",
     rhythm: "짧은 2~3줄 단락 위주, 결과 중심",
     vocabulary: ["바로 잡아", "핵심은", "실제로 보면"],
     avoid: ["장황한 서론", "감정적 공감 멘트"],
@@ -182,6 +199,7 @@ export const BRANDS: Brand[] = [
         pattern: /속상하셨|걱정\s?많으셨|힘드셨|답답하셨|얼마나\s?(?:불편|놀라|당황)|마음이\s?(?:아프|무거)/g,
       },
     ],
+    mainEnding: "nida",
     offScopeTerms: ["도어락", "대리석 복원", "벽지", "도배", "몰딩", "문짝"],
     bannedWork: HOME_BANNED_WORK,
     introGuide: "업체명과 이번 작업을 한 문장으로 짧게 밝히고 바로 본론으로 들어갑니다",
@@ -192,9 +210,14 @@ export const BRANDS: Brand[] = [
     farewells: [
       "이상 케빈홈픽스였습니다. 감사합니다.",
       "현장 기록은 여기까지입니다. 케빈홈픽스였습니다.",
-      "여기까지 케빈홈픽스 작업 기록이었어요. 감사합니다.",
+      "여기까지 케빈홈픽스 작업 기록이었습니다. 감사합니다.",
     ],
-    nearCount: 2,
+    scope: HOME_SCOPE,
+    scopeExamples: [
+      "타일, 주방 후드, 인덕션, 욕실 수전, LED 조명까지 가정과 상가의 생활 집수리 전반을 작업합니다",
+      "가정과 상가 모두 타일, 주방 기기, 욕실 도기, 조명 등 생활 집수리와 교체 작업을 합니다",
+      "주방 후드와 인덕션, 욕실 도기와 수전, 타일, 조명 교체까지 생활 집수리 현장을 직접 다닙니다",
+    ],
   },
   {
     id: "doorlockhero",
@@ -207,7 +230,8 @@ export const BRANDS: Brand[] = [
     avoid: ["종합 집수리 어휘", "여유로운 일상 잡담"],
     ctaGuide: "긴급할 때 찍어둘 사진 기준 2~3줄 아래에서 안내글로 연결하는 1줄",
     items: DOORLOCK_ITEMS,
-    styleRules: [{ label: "구어체 어미(~해요)", pattern: HAEYO_ENDING }],
+    styleRules: [],
+    mainEnding: "nida",
     offScopeTerms: ["집수리", "타일", "인덕션", "가스레인지", "하이라이트", "후드", "세면대", "양변기", "수전", "욕실"],
     bannedWork: DOORLOCK_BANNED_WORK,
     introGuide: "도어락만 다루는 업체라는 점을 업체명과 함께 침착하게 안내합니다",
@@ -220,7 +244,12 @@ export const BRANDS: Brand[] = [
       "도어락 상태를 확인할 때 참고하시기 바랍니다. 도어락히어로였습니다.",
       "문 앞에서 당황하지 않는 데 도움이 되기를 바랍니다. 도어락히어로였습니다.",
     ],
-    nearCount: 2,
+    scope: DOORLOCK_SCOPE,
+    scopeExamples: [
+      "현관문과 목문, 미닫이문, 유리문까지 문 종류에 맞춰 디지털 도어락 신규 설치와 교체, 고장 점검, 잠김 개문을 맡고 있습니다",
+      "디지털 도어락은 문 종류마다 맞는 방식이 다르므로 현관문, 목문, 유리문을 확인한 뒤 신규 설치, 교체, 고장 점검, 개문까지 진행합니다",
+      "신규 설치와 교체, 고장 점검, 잠김 개문까지 현관문·목문·미닫이문·유리문에 맞춘 전자도어락 작업 전반을 다룹니다",
+    ],
   },
 ];
 
@@ -285,7 +314,7 @@ export const EXCLUDED_ITEMS: { label: string; pattern: RegExp; hint: string }[] 
   },
   {
     label: "가스레인지 수리",
-    pattern: /가스\s*레인지[^.!?\n]{0,8}수리/g,
+    pattern: /가스\s*레인지[^.!?\n]{0,8}(?<!집)수리/g,
     hint: "'교체'만 언급하도록 수정",
   },
   { label: "철거", pattern: /철거/g, hint: "'기존 제품 분리'처럼 교체 과정의 표현으로 수정" },
@@ -323,7 +352,8 @@ export type SlotCombo = { a: SlotA; b: SlotB; c: SlotC };
 /** 글마다 바꾸는 표현 묶음의 번호. 생성할 때 정해져 검수까지 그대로 쓰인다. */
 export type Style = {
   heading: number;
-  related: number;
+  /** 취급 범위 문장의 예시 */
+  scope: number;
   area: number;
   /** [전후 비교 사진] 위치. 0: 도입 직후, 1: 마무리 직전 */
   compare: number;

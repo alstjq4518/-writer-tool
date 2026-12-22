@@ -511,7 +511,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                     <p>
                       방문 안내:{" "}
                       {resolved.area
-                        ? [resolved.area.base, resolved.area.near.slice(0, brand.nearCount).join(", ")].filter(Boolean).join(" + ")
+                        ? [resolved.area.base, resolved.area.near.join(", ")].filter(Boolean).join(" + ") + (resolved.area.near.length > 5 ? " 중 5~7곳" : "")
                         : "서울·경기 전지역 (제목에 지역명 없음)"}
                     </p>
                     <p>품목: {resolved.item?.label ?? `${brand.name} 취급 품목을 찾지 못함`}</p>
