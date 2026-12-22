@@ -11,6 +11,7 @@ import {
   type FieldInput,
   type GenerateInput,
 } from "@/config/brands";
+import { MEMO_MAX, parseMemo } from "@/lib/memoParser";
 import { buildDraftPrompt, buildFixPrompt, type Prompt } from "@/lib/promptBuilder";
 import { resolveThumbnail, thumbnailSchema } from "@/lib/thumbnail";
 import { fixableIssues, validateDraft } from "@/lib/validator";
@@ -135,7 +136,7 @@ function toDraft(value: unknown): Draft | null {
   };
 }
 
-const TYPO_FIXES: [RegExp, string][] = [
+const TEXT_FIXES: [RegExp, string][] = [
   [/가스렌지/g, "가스레인지"],
   [/셋팅/g, "세팅"],
   [/정성적으로/g, "정상적으로"],
@@ -144,11 +145,13 @@ const TYPO_FIXES: [RegExp, string][] = [
   [/수명\s*연주/g, "수명 연장"],
   [/이상징후/g, "이상 징후"],
   [/찌거기/g, "찌꺼기"],
+  // 제외 표현이 섞여 나와도 순화된 말로 바꾼다.
+  [/철거/g, "분리"],
 ];
 
 function parseDraft(text: string): { draft: Draft; thumbnail: unknown } | null {
   try {
-    const json = TYPO_FIXES.reduce((t, [pattern, to]) => t.replace(pattern, to), text);
+    const json = TEXT_FIXES.reduce((t, [pattern, to]) => t.replace(pattern, to), text);
     const parsed = JSON.parse(json.replace(/^```(?:json)?\s*|\s*```$/g, ""));
     const draft = toDraft(parsed);
     return draft && { draft, thumbnail: parsed.thumbnail };
@@ -180,14 +183,16 @@ function parseInput(raw: unknown): GenerateInput | string {
   }
 
   const item = brand.items.find((i) => i.id === v.itemId);
-  if (!item) return `${brand.name}에서 취급하지 않는 품목입니다.`;
+  if (v.itemId && !item) return `${brand.name}에서 취급하지 않는 품목입니다.`;
 
+  // 업체명과 금지 표현은 화면에서 정리했더라도 서버에서 한 번 더 걸러낸다.
+  const memo = parseMemo(str(v.memo, MEMO_MAX)).cleaned;
   const region = str(v.region, 100);
-  if (!region) return "지역을 입력하세요.";
+  if (!memo && !region) return "메모를 붙여넣거나 지역을 입력하세요.";
 
   const rawFacts = (v.facts ?? {}) as Record<string, unknown>;
   const facts = Object.fromEntries(FACT_FIELDS.map((f) => [f.key, str(rawFacts[f.key])])) as Facts;
-  if (!facts.symptom) return "고장 증상을 입력하세요.";
+  if (!memo && !facts.symptom) return "메모를 붙여넣거나 고장 증상을 입력하세요.";
 
   const photoCount = Number(v.photoCount);
   if (!Number.isInteger(photoCount) || photoCount < LIMITS.photoMin || photoCount > LIMITS.photoMax) {
@@ -207,8 +212,9 @@ function parseInput(raw: unknown): GenerateInput | string {
   return {
     mode: "field",
     brandId: brand.id,
-    itemId: item.id,
-    keyword: str(v.keyword, 50) || item.keywords[0],
+    memo,
+    itemId: item?.id ?? "",
+    keyword: str(v.keyword, 50),
     region,
     facts,
     photoCount,

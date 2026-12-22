@@ -16,6 +16,7 @@ import {
   type GenerateInput,
   type SlotCombo,
 } from "@/config/brands";
+import { MEMO_MAX, parseMemo, resolveMemo } from "@/lib/memoParser";
 import {
   findDuplicateTopics,
   findSameDayDuplicates,
@@ -31,6 +32,9 @@ import ThumbnailMaker from "./ThumbnailMaker";
 
 const WARMUP_KEY = "writer_warmup_brands";
 const WARMUP_POSTS = 10;
+const MEMO_PLACEHOLDER = `핵심 키워드: 기흥 언남동 거실 주방 바닥 타일 교체
+작업 내용: 고객님집 주방 600각 바닥 타일이 들떠서 교체...
+업체명: 단일홈솔루션`;
 const EMPTY_FACTS = Object.fromEntries(FACT_FIELDS.map((f) => [f.key, ""])) as Facts;
 const REGION_OPTIONS = TARGET_REGIONS.flatMap((r) => r.districts.map((d) => `${r.city} ${d}`));
 const PHOTO_OPTIONS = Array.from(
@@ -54,6 +58,8 @@ const FIELD_LABEL: Record<keyof Draft, string> = {
 
 const inputClass = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
 const cardClass = "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
+
+const newResultId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
 /** 생성 당시의 입력을 함께 보관해 이후 폼을 바꿔도 검수 기준이 흔들리지 않게 한다. */
 type Result = { id: string; input: GenerateInput; draft: Draft; thumbnail: Thumbnail };
@@ -94,12 +100,13 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
 
   const [mode, setMode] = useState<GenerateInput["mode"]>("field");
   const [brand, setBrand] = useState<Brand>(brands[0]);
-  const [itemId, setItemId] = useState(brands[0].items[0].id);
-  const [keyword, setKeyword] = useState(brands[0].items[0].keywords[0]);
+  const [itemId, setItemId] = useState("");
+  const [keyword, setKeyword] = useState("");
+  const [memo, setMemo] = useState("");
   const [region, setRegion] = useState("");
   const [slots, setSlots] = useState<SlotCombo>(() => recommendSlots(logs, brands[0].id));
   const [facts, setFacts] = useState<Facts>(EMPTY_FACTS);
-  const [photoCount, setPhotoCount] = useState(10);
+  const [photoCount, setPhotoCount] = useState(LIMITS.photoDefault);
 
   const [topic, setTopic] = useState("");
   const [infoItemId, setInfoItemId] = useState("");
@@ -121,26 +128,36 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
   const topicDuplicates = findDuplicateTopics(infoLogs, topic).filter(
     (l) => !(l.id === result?.id && l.brandId === brand.id)
   );
-  const duplicates = findSameDayDuplicates(logs, { brandId: brand.id, region, itemId });
-  const outsideTarget = region.trim() !== "" && !TARGET_REGIONS.some(
-    (r) => region.includes(r.city) || r.districts.some((d) => region.includes(d))
+  const parsedMemo = parseMemo(memo);
+  const resolved = resolveMemo(parsedMemo, brand, { itemId, region, keyword });
+  const duplicates = resolved.item
+    ? findSameDayDuplicates(logs, { brandId: brand.id, region: resolved.region, itemId: resolved.item.id })
+    : [];
+  const outsideTarget = resolved.region !== "" && !TARGET_REGIONS.some(
+    (r) => resolved.region.includes(r.city) || r.districts.some((d) => resolved.region.includes(d))
   );
+  const canGenerate =
+    mode === "info"
+      ? topic.trim() !== ""
+      : parsedMemo.cleaned !== "" || (region.trim() !== "" && facts.symptom.trim() !== "");
   const issues = result ? validateDraft(result.draft, result.input) : [];
   const blocked = hasError(issues);
   const fixable = fixableIssues(issues);
 
-  const selectItem = (nextBrand: Brand, id: string) => {
-    const item = nextBrand.items.find((i) => i.id === id) ?? nextBrand.items[0];
-    setItemId(item.id);
-    setKeyword(item.keywords[0]);
-  };
-
   const selectBrand = (next: Brand) => {
     if (next.id === brand.id) return;
     setBrand(next);
-    selectItem(next, next.items[0].id);
+    setItemId("");
+    setKeyword("");
     setSlots(recommendSlots(logs, next.id));
     setInfoItemId("");
+  };
+
+  const changeMemo = (value: string) => {
+    setMemo(value);
+    // 메모의 업체명이 새로 바뀐 순간에만 따라간다. 그 뒤 직접 고른 업체는 되돌리지 않는다.
+    const next = brands.find((b) => b.id === parseMemo(value).brand?.id);
+    if (next && next.id !== parsedMemo.brand?.id) selectBrand(next);
   };
 
   const toggleWarmup = (on: boolean) => {
@@ -179,17 +196,14 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
       }
     } else {
       input = {
-        mode, brandId: brand.id, itemId, keyword: keyword.trim(), region: region.trim(), facts, photoCount, slots, warmup,
+        mode, brandId: brand.id, memo: parsedMemo.cleaned, itemId: resolved.item?.id ?? "",
+        keyword: resolved.keyword, region: resolved.region, facts, photoCount, slots, warmup,
       };
-      if (!input.region || !input.keyword || !facts.symptom.trim()) {
-        setErrorMsg("지역, 핵심 키워드, 고장 증상은 꼭 입력해야 합니다.");
-        return;
-      }
     }
     setBusy("generate");
     const data = await request({ action: "generate", input });
     if (data) {
-      setResult({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, input, draft: data.draft, thumbnail: data.thumbnail });
+      setResult({ id: newResultId(), input, draft: data.draft, thumbnail: data.thumbnail });
       setTitleIndex(0);
       setCopied(false);
     }
@@ -245,8 +259,6 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
       setErrorMsg("복사는 됐지만 생성 로그를 저장하지 못했습니다. 브라우저 저장 공간을 확인하세요.");
     }
   };
-
-  const item = brand.items.find((i) => i.id === itemId) ?? brand.items[0];
 
   return (
     <main className="min-h-screen bg-slate-100 px-4 py-6 text-slate-900">
@@ -404,117 +416,152 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
               </>
             ) : (
               <>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <label className="text-sm font-medium">
-                    <span className="mb-1 block">품목</span>
-                    <select value={itemId} onChange={(e) => selectItem(brand, e.target.value)} className={inputClass}>
-                      {brand.items.map((i) => (
-                        <option key={i.id} value={i.id}>{i.label}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="text-sm font-medium">
-                    <span className="mb-1 block">핵심 키워드</span>
-                    <input
-                      value={keyword}
-                      onChange={(e) => setKeyword(e.target.value)}
-                      list="keyword-options"
-                      maxLength={50}
-                      className={inputClass}
-                    />
-                    <datalist id="keyword-options">
-                      {item.keywords.map((k) => <option key={k} value={k} />)}
-                    </datalist>
-                  </label>
-                  <label className="text-sm font-medium sm:col-span-2">
-                    <span className="mb-1 block">지역</span>
-                    <input
-                      value={region}
-                      onChange={(e) => setRegion(e.target.value)}
-                      list="region-options"
-                      maxLength={100}
-                      placeholder="예: 용인 수지구 풍덕천동"
-                      className={inputClass}
-                    />
-                    <datalist id="region-options">
-                      {REGION_OPTIONS.map((r) => <option key={r} value={r} />)}
-                    </datalist>
+                <label className="block text-sm font-semibold">
+                  <span className="mb-2 block">메모 통째로 붙여넣기</span>
+                  <textarea
+                    rows={9}
+                    maxLength={MEMO_MAX}
+                    value={memo}
+                    onChange={(e) => changeMemo(e.target.value)}
+                    placeholder={MEMO_PLACEHOLDER}
+                    className={`${inputClass} font-normal leading-relaxed`}
+                  />
+                </label>
+
+                {parsedMemo.cleaned && (
+                  <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
+                    <p>지역: {resolved.region || "찾지 못함 (글에 지역명을 쓰지 않습니다)"}</p>
+                    <p>품목: {resolved.item?.label ?? `${brand.name} 취급 품목을 찾지 못함`}</p>
+                    <p>핵심 키워드: {resolved.keyword || "찾지 못함 (AI가 메모에서 정합니다)"}</p>
                     {outsideTarget && (
-                      <span className="mt-1 block text-xs font-normal text-slate-500">
-                        타겟 지역(용인·수원·성남) 밖이거나 시·구 이름이 빠져 있습니다.
-                      </span>
+                      <p className="mt-1 text-amber-800">타겟 지역(용인·수원·성남) 밖이거나 시·구 이름이 빠져 있습니다.</p>
                     )}
-                  </label>
-                </div>
+                    {parsedMemo.foreignCompany && (
+                      <p className="mt-1 text-amber-800">
+                        메모의 업체명 &quot;{parsedMemo.foreignCompany}&quot; 표기는 빼고 씁니다. 작성 업체: {brand.name}
+                      </p>
+                    )}
+                    {parsedMemo.brand && parsedMemo.brand.id !== brand.id && (
+                      <p className="mt-1 text-amber-800">
+                        메모의 업체명({parsedMemo.brand.name})과 선택한 업체가 다릅니다. 작성 업체: {brand.name}
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 {duplicates.length > 0 && (
                   <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
                     <p className="font-semibold">오늘 다른 업체에서 같은 지역·품목으로 쓴 글이 있습니다.</p>
                     {duplicates.map((d) => (
                       <p key={d.id} className="mt-1 text-xs">
-                        {getBrand(d.brandId)?.name}: {d.region}, {item.label}
+                        {getBrand(d.brandId)?.name}: {d.region}, {resolved.item?.label}
                       </p>
                     ))}
                   </div>
                 )}
 
-                <fieldset>
-                  <legend className="mb-2 text-sm font-semibold">
-                    글 구성 <span className="font-normal text-slate-500">(최근 글과 겹치지 않게 추천)</span>
-                  </legend>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    <SlotSelect label="도입 A" options={SLOTS.A} value={slots.a} onChange={(a) => setSlots({ ...slots, a })} />
-                    <SlotSelect label="전개 B" options={SLOTS.B} value={slots.b} onChange={(b) => setSlots({ ...slots, b })} />
-                    <SlotSelect label="마무리 C" options={SLOTS.C} value={slots.c} onChange={(c) => setSlots({ ...slots, c })} />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSlots(recommendSlots(logs, brand.id))}
-                    className="mt-2 text-xs text-slate-600 underline cursor-pointer"
-                  >
-                    다시 추천
-                  </button>
-                </fieldset>
-
-                <fieldset>
-                  <legend className="text-sm font-semibold">현장 팩트</legend>
-                  <p className="mb-2 text-xs text-slate-500">
-                    적은 내용만 글에 쓰입니다. 비워 둔 칸은 언급하지 않습니다.
-                  </p>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    {FACT_FIELDS.map((f) => (
-                      <label key={f.key} className="text-sm font-medium">
-                        <span className="mb-1 block">
-                          {f.label}{f.key === "symptom" && <span className="text-red-600"> (필수)</span>}
-                        </span>
-                        <textarea
-                          rows={2}
-                          maxLength={500}
-                          value={facts[f.key]}
-                          onChange={(e) => setFacts({ ...facts, [f.key]: e.target.value })}
-                          placeholder={f.placeholder}
+                <details className="rounded-lg border border-slate-200 p-3">
+                  <summary className="cursor-pointer text-sm font-semibold">세부 항목 직접 입력 (선택)</summary>
+                  <div className="mt-3 space-y-5">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <label className="text-sm font-medium">
+                        <span className="mb-1 block">품목</span>
+                        <select value={itemId} onChange={(e) => setItemId(e.target.value)} className={inputClass}>
+                          <option value="">자동{!itemId && resolved.item ? ` (${resolved.item.label})` : ""}</option>
+                          {brand.items.map((i) => (
+                            <option key={i.id} value={i.id}>{i.label}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="text-sm font-medium">
+                        <span className="mb-1 block">핵심 키워드</span>
+                        <input
+                          value={keyword}
+                          onChange={(e) => setKeyword(e.target.value)}
+                          list="keyword-options"
+                          placeholder={resolved.keyword || "비우면 메모에서 자동으로 정합니다"}
+                          maxLength={50}
                           className={inputClass}
                         />
+                        <datalist id="keyword-options">
+                          {resolved.item?.keywords.map((k) => <option key={k} value={k} />)}
+                        </datalist>
                       </label>
-                    ))}
-                    <label className="text-sm font-medium">
-                      <span className="mb-1 block">사진 수</span>
-                      <select value={photoCount} onChange={(e) => setPhotoCount(Number(e.target.value))} className={inputClass}>
-                        {PHOTO_OPTIONS.map((n) => <option key={n} value={n}>{n}장</option>)}
-                      </select>
-                    </label>
+                      <label className="text-sm font-medium sm:col-span-2">
+                        <span className="mb-1 block">지역</span>
+                        <input
+                          value={region}
+                          onChange={(e) => setRegion(e.target.value)}
+                          list="region-options"
+                          maxLength={100}
+                          placeholder={resolved.region || "예: 용인 수지구 풍덕천동"}
+                          className={inputClass}
+                        />
+                        <datalist id="region-options">
+                          {REGION_OPTIONS.map((r) => <option key={r} value={r} />)}
+                        </datalist>
+                      </label>
+                    </div>
+
+                    <fieldset>
+                      <legend className="mb-2 text-sm font-semibold">
+                        글 구성 <span className="font-normal text-slate-500">(최근 글과 겹치지 않게 추천)</span>
+                      </legend>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <SlotSelect label="도입 A" options={SLOTS.A} value={slots.a} onChange={(a) => setSlots({ ...slots, a })} />
+                        <SlotSelect label="전개 B" options={SLOTS.B} value={slots.b} onChange={(b) => setSlots({ ...slots, b })} />
+                        <SlotSelect label="마무리 C" options={SLOTS.C} value={slots.c} onChange={(c) => setSlots({ ...slots, c })} />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSlots(recommendSlots(logs, brand.id))}
+                        className="mt-2 text-xs text-slate-600 underline cursor-pointer"
+                      >
+                        다시 추천
+                      </button>
+                    </fieldset>
+
+                    <fieldset>
+                      <legend className="text-sm font-semibold">현장 팩트</legend>
+                      <p className="mb-2 text-xs text-slate-500">
+                        메모에 없는 내용만 보태면 됩니다. 비워 둔 칸은 언급하지 않습니다.
+                      </p>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        {FACT_FIELDS.map((f) => (
+                          <label key={f.key} className="text-sm font-medium">
+                            <span className="mb-1 block">
+                              {f.label}
+                            </span>
+                            <textarea
+                              rows={2}
+                              maxLength={500}
+                              value={facts[f.key]}
+                              onChange={(e) => setFacts({ ...facts, [f.key]: e.target.value })}
+                              placeholder={f.placeholder}
+                              className={inputClass}
+                            />
+                          </label>
+                        ))}
+                        <label className="text-sm font-medium">
+                          <span className="mb-1 block">사진 수</span>
+                          <select value={photoCount} onChange={(e) => setPhotoCount(Number(e.target.value))} className={inputClass}>
+                            {PHOTO_OPTIONS.map((n) => <option key={n} value={n}>{n}장</option>)}
+                          </select>
+                        </label>
+                      </div>
+                    </fieldset>
                   </div>
-                </fieldset>
+                </details>
               </>
             )}
 
             <button
               type="button"
               onClick={handleGenerate}
-              disabled={busy !== ""}
+              disabled={busy !== "" || !canGenerate}
               className="w-full rounded-lg bg-slate-900 py-3 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
             >
-              {busy === "generate" ? "작성 중..." : `${brand.name} 초안 생성`}
+              {busy === "generate" ? "작성 중..." : "초안 생성"}
             </button>
           </section>
 
@@ -535,7 +582,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                   {getBrand(result.input.brandId)?.name} /{" "}
                   {result.input.mode === "info"
                     ? `정보성 / ${result.input.topic}`
-                    : `${result.input.region} / ${Object.values(result.input.slots).join("·")}`}
+                    : `${result.input.region || "지역 미입력"} / ${Object.values(result.input.slots).join("·")}`}
                   {result.input.warmup && " / 워밍업"}
                 </p>
 

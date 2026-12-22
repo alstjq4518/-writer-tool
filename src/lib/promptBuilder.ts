@@ -44,7 +44,11 @@ function commonRules(input: GenerateInput): string {
             : ""
         }`
       : `- 현장 정보에 적힌 내용만 사실로 씁니다. 없는 수치, 모델명, 가격, 소요 시간, 보증, 고객 반응을 지어내지 않습니다. 공감 표현도 입력된 증상에서 짐작되는 불편까지만 씁니다.
-- "(미입력)" 항목은 글에서 언급하지 않습니다. 분량이 모자라면 입력된 증상과 원인을 풀어 설명하거나 일반적인 확인 방법을 적습니다.`;
+- "(미입력)" 항목은 글에서 언급하지 않습니다. 분량이 모자라면 입력된 증상과 원인을 풀어 설명하거나 일반적인 확인 방법을 적습니다.
+- 원인이 적혀 있지 않으면 이 현장의 원인을 특정하지 않습니다. 사후 안내가 없으면 관리 방법은 일반적인 내용으로만 쓰고, 이 현장에서 안내했다고 쓰지 않습니다.
+- 글 구성에 맞추려고 없던 고객 질문이나 대화를 실제 있었던 일처럼 쓰지 않습니다. 질문은 독자가 궁금해할 내용으로 씁니다.
+- 사진 장면은 입력된 작업 범위 안에서만 정합니다.
+- 지역이 "(미입력)"이면 제목, 본문, 해시태그에 지역명을 쓰지 않습니다.`;
 
   return `[사실 원칙]
 ${factRules}
@@ -79,10 +83,13 @@ function inputSummary(input: GenerateInput): string {
 지역: ${input.region || "(미입력)"}
 현장 팁·주의사항: ${input.tip || "(미입력)"}`;
   }
-  const facts = FACT_FIELDS.map((f) => `- ${f.label}: ${input.facts[f.key].trim() || "(미입력)"}`).join("\n");
-  return `지역: ${input.region}
+  // 메모가 있으면 직접 채운 세부 항목만 덧붙인다.
+  const facts = FACT_FIELDS.filter((f) => !input.memo || input.facts[f.key].trim())
+    .map((f) => `- ${f.label}: ${input.facts[f.key].trim() || "(미입력)"}`)
+    .join("\n");
+  return `지역: ${input.region || "(미입력)"}
 현장 정보:
-${facts}`;
+${[input.memo.replace(/핵심\s*키워드\s*[:：]/, "작업 요약:"), facts].filter(Boolean).join("\n")}`;
 }
 
 function buildInfoPrompt(input: InfoInput): Prompt {
@@ -136,7 +143,6 @@ ${thumbnailRules(input)}`;
 function buildFieldPrompt(input: FieldInput): Prompt {
   const brand = requireBrand(input);
   const item = brand.items.find((i) => i.id === input.itemId);
-  if (!item) throw new Error("해당 업체가 취급하지 않는 품목입니다.");
 
   const a = SLOTS.A[input.slots.a];
   const b = SLOTS.B[input.slots.b];
@@ -157,11 +163,11 @@ ${brandSection(brand)}
 [제목]
 - 후보 ${LIMITS.titleCount}개. 질문형, 증상형, 주의형을 하나씩 씁니다.
 - 세부 지역 + 증상/상황 + 작업 결과가 드러나는 문장형. 키워드 나열과 구분 기호(|, /, 쉼표 나열)는 쓰지 않습니다.
-- 각 제목에 핵심 키워드를 정확히 1회 넣습니다.
+- ${input.keyword ? "각 제목에 핵심 키워드를 정확히 1회 넣습니다." : "각 제목에 작업을 가리키는 짧은 표현을 1회 넣습니다."}
 
 [본문]
 - 공백과 [사진N] 태그를 제외하고 ${LIMITS.bodyMin}~${LIMITS.bodyMax}자. 최대 ${LIMITS.bodyHardMax}자를 넘기지 않습니다.
-- 핵심 키워드를 띄어쓰기까지 그대로 ${LIMITS.keywordBodyMin}~${LIMITS.keywordBodyMax}회 씁니다.
+- ${input.keyword ? "핵심 키워드를 띄어쓰기까지 그대로" : "작업을 가리키는 2~3단어 표현 하나를"} ${LIMITS.keywordBodyMin}~${LIMITS.keywordBodyMax}회 씁니다.
 - 1~2줄 문단과 3~4줄 문단을 불규칙하게 섞고, 문단 사이는 빈 줄로 띄웁니다.
 - 사진 태그는 [사진1: 장면] 형태로 단독 줄에 씁니다. 1번부터 순서대로 정확히 ${input.photoCount}개.
 - 사진 1~2장마다 설명 2~3문장을 붙입니다.
@@ -173,8 +179,8 @@ ${commonRules(input)}
 
 ${thumbnailRules(input)}`;
 
-  const user = `핵심 키워드: ${input.keyword}
-품목: ${item.label}
+  const user = `핵심 키워드: ${input.keyword || "(미입력)"}
+품목: ${item?.label ?? "(메모 기준으로 판단)"}
 사진 수: ${input.photoCount}장
 ${inputSummary(input)}`;
 
@@ -186,7 +192,7 @@ export function buildFixPrompt(input: GenerateInput, draft: Draft, issues: Issue
   const keep =
     input.mode === "info"
       ? `${input.keyword ? `핵심 키워드 "${input.keyword}"는 본문 ${LIMITS.keywordBodyMin}~${LIMITS.keywordBodyMax}회, ` : ""}사진 태그는 ${LIMITS.infoPhotoMin}~${LIMITS.infoPhotoMax}개를 유지합니다. 첫 번째 제목은 입력된 제목/주제 원문을 살립니다.`
-      : `핵심 키워드 "${input.keyword}"는 본문 ${LIMITS.keywordBodyMin}~${LIMITS.keywordBodyMax}회·제목마다 1회, 사진 태그 ${input.photoCount}개를 유지합니다.`;
+      : `${input.keyword ? `핵심 키워드 "${input.keyword}"는 본문 ${LIMITS.keywordBodyMin}~${LIMITS.keywordBodyMax}회·제목마다 1회, ` : ""}사진 태그 ${input.photoCount}개를 유지합니다.`;
 
   const system = `당신은 블로그 원고 교정자입니다. 검수에서 지적된 항목만 최소한으로 고칩니다.
 

@@ -1,6 +1,7 @@
 import {
   EXCLUDED_ITEMS,
   FORBIDDEN_WORDS,
+  LEGACY_COMPANY_NAMES,
   getBrand,
   guessItem,
   type BrandId,
@@ -98,6 +99,8 @@ export function findThumbnailProblem(text: string): string | null {
   if (redactPhoneNumbers(value) !== value) return "전화번호";
   const excluded = EXCLUDED_ITEMS.find((e) => value.search(e.pattern) >= 0);
   if (excluded) return `제외 품목(${excluded.label})`;
+  const company = LEGACY_COMPANY_NAMES.find((n) => value.includes(n));
+  if (company) return `다른 업체명(${company})`;
   const promo = value.match(PROMO_PATTERN);
   if (promo) return `홍보 문구(${promo[0]})`;
   const word = FORBIDDEN_WORDS.find((w) => value.includes(w));

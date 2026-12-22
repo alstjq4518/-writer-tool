@@ -1,7 +1,9 @@
 import {
+  BRANDS,
   EXCLUDED_ITEMS,
   FORBIDDEN_WORDS,
   HAEYO_ENDING,
+  LEGACY_COMPANY_NAMES,
   LIMITS,
   NIDA_ENDING,
   TARGET_REGIONS,
@@ -103,6 +105,13 @@ export function validateDraft(draft: Draft, ctx: GenerateInput): Issue[] {
     for (const item of EXCLUDED_ITEMS) {
       const found = findAll(text, item.pattern);
       if (found.length) add("ERROR", field, `제외 품목(${item.label}): "${found.join('", "')}"`, item.hint);
+    }
+
+    const otherNames = [...LEGACY_COMPANY_NAMES, ...BRANDS.filter((b) => b.id !== ctx.brandId).map((b) => b.name)].filter(
+      (n) => text.includes(n)
+    );
+    if (otherNames.length) {
+      add("ERROR", field, `다른 업체명 노출: ${otherNames.join(", ")}`, "다른 업체명을 삭제하고 문장을 자연스럽게 잇기");
     }
 
     const words = FORBIDDEN_WORDS.filter((w) => text.includes(w));
@@ -215,13 +224,13 @@ export function validateDraft(draft: Draft, ctx: GenerateInput): Issue[] {
     add("INFO", "body", "설명 없이 사진이 3장 이상 이어짐", "사진 1~2장마다 설명 2~3문장 넣기");
   }
 
-  // 6. 핵심 키워드 (정보성 글은 키워드를 입력했을 때만 검사)
+  // 6. 핵심 키워드 (비어 있으면 검사하지 않음)
   const inBody = countKeyword(plainBody, ctx.keyword);
   if (ctx.keyword && (inBody < LIMITS.keywordBodyMin || inBody > LIMITS.keywordBodyMax)) {
     add("WARNING", "body", `본문 키워드 "${ctx.keyword}" ${inBody}회 (기준 ${LIMITS.keywordBodyMin}~${LIMITS.keywordBodyMax}회)`, `본문의 "${ctx.keyword}"를 ${LIMITS.keywordBodyMin}~${LIMITS.keywordBodyMax}회로 맞추기`);
   }
   // 정보성 글은 붙여넣은 원문 제목이 우선이므로 제목의 키워드·지역은 검사하지 않는다.
-  const badTitles = ctx.mode === "info" ? [] : draft.titles.flatMap((t, i) => (countKeyword(t, ctx.keyword) === 1 ? [] : [i + 1]));
+  const badTitles = ctx.mode === "info" || !ctx.keyword ? [] : draft.titles.flatMap((t, i) => (countKeyword(t, ctx.keyword) === 1 ? [] : [i + 1]));
   if (badTitles.length) {
     add("WARNING", "titles", `키워드가 1회가 아닌 제목: ${badTitles.join(", ")}번`, `각 제목에 "${ctx.keyword}"를 정확히 1회 넣기`);
   }

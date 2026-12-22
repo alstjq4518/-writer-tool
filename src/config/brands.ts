@@ -167,6 +167,17 @@ export function guessItem(brand: Brand, topic: string): ServiceItem | undefined 
     .sort((a, b) => a.at - b.at)[0]?.item;
 }
 
+/** 더 이상 쓰지 않는 업체명. 메모에 남아 있어도 글과 썸네일에 나오면 안 된다. */
+export const LEGACY_COMPANY_NAMES = [
+  "손끝홈케어",
+  "섭군의집수리",
+  "후니홈컴퍼니",
+  "지유홈케어",
+  "만년집수리",
+  "라니홈픽스",
+  "열쇠히어로119",
+];
+
 export const FORBIDDEN_WORDS = [
   "안녕하세요",
   "오늘 소개해 드릴",
@@ -253,6 +264,7 @@ export const LIMITS = {
   bodyHardMax: 1800,
   photoMin: 8,
   photoMax: 15,
+  photoDefault: 10,
   infoPhotoMin: 3,
   infoPhotoMax: 8,
   keywordBodyMin: 3,
@@ -266,6 +278,9 @@ export const LIMITS = {
 export type FieldInput = {
   mode: "field";
   brandId: BrandId;
+  /** 붙여넣은 메모. 세부 항목만 입력했으면 빈 문자열 */
+  memo: string;
+  /** 메모에서 품목·키워드·지역을 찾지 못하면 빈 문자열 */
   itemId: string;
   keyword: string;
   region: string;
