@@ -25,7 +25,9 @@ import {
   saveInfoLog,
   saveLog,
 } from "@/lib/slotRotation";
+import type { Thumbnail } from "@/lib/thumbnail";
 import { countBodyChars, fixableIssues, hasError, validateDraft, type Severity } from "@/lib/validator";
+import ThumbnailMaker from "./ThumbnailMaker";
 
 const WARMUP_KEY = "writer_warmup_brands";
 const WARMUP_POSTS = 10;
@@ -54,7 +56,7 @@ const inputClass = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2
 const cardClass = "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
 
 /** 생성 당시의 입력을 함께 보관해 이후 폼을 바꿔도 검수 기준이 흔들리지 않게 한다. */
-type Result = { id: string; input: GenerateInput; draft: Draft };
+type Result = { id: string; input: GenerateInput; draft: Draft; thumbnail: Thumbnail };
 
 function loadWarmup(): Partial<Record<BrandId, boolean>> {
   try {
@@ -147,7 +149,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     localStorage.setItem(WARMUP_KEY, JSON.stringify(next));
   };
 
-  const request = async (payload: object): Promise<Draft | null> => {
+  const request = async (payload: object): Promise<{ draft: Draft; thumbnail: Thumbnail } | null> => {
     setErrorMsg("");
     try {
       const res = await fetch("/api/generate", {
@@ -156,7 +158,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
         body: JSON.stringify({ accessCode, ...payload }),
       });
       const data = await res.json();
-      if (res.ok && data.draft) return data.draft;
+      if (res.ok && data.draft) return data;
       setErrorMsg(data.error || "오류가 발생했습니다.");
     } catch {
       setErrorMsg("네트워크 오류가 발생했습니다.");
@@ -185,9 +187,9 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
       }
     }
     setBusy("generate");
-    const draft = await request({ action: "generate", input });
-    if (draft) {
-      setResult({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, input, draft });
+    const data = await request({ action: "generate", input });
+    if (data) {
+      setResult({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, input, draft: data.draft, thumbnail: data.thumbnail });
       setTitleIndex(0);
       setCopied(false);
     }
@@ -197,8 +199,9 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
   const handleFix = async () => {
     if (!result) return;
     setBusy("fix");
-    const draft = await request({ action: "fix", input: result.input, draft: result.draft });
-    if (draft) {
+    const data = await request({ action: "fix", input: result.input, draft: result.draft });
+    if (data) {
+      const { draft } = data;
       setResult({ ...result, draft });
       setTitleIndex((i) => (i < draft.titles.length ? i : 0));
       setCopied(false);
@@ -640,6 +643,12 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                     ))}
                   </div>
                 )}
+
+                <ThumbnailMaker
+                  key={result.id}
+                  brand={getBrand(result.input.brandId) ?? brand}
+                  initial={result.thumbnail}
+                />
               </>
             )}
           </section>

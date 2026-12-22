@@ -13,6 +13,7 @@ import {
   type InfoInput,
 } from "../config/brands";
 import { countBodyChars, redactPhoneNumbers, type Issue } from "./validator";
+import { thumbnailRules } from "./thumbnail";
 
 export type Prompt = { system: string; user: string };
 
@@ -125,7 +126,9 @@ ${brandSection(brand)}
 [해시태그]
 - 제목/주제의 품목·증상·상황 관련 ${LIMITS.hashtagMin}~${LIMITS.hashtagMax}개${input.region ? "(지역 포함)" : ""}. #으로 시작하고 띄어쓰기 없이 씁니다.
 
-${commonRules(input)}`;
+${commonRules(input)}
+
+${thumbnailRules(brand.id)}`;
 
   return { system, user: redactPhoneNumbers(inputSummary(input)) };
 }
@@ -166,7 +169,9 @@ ${brandSection(brand)}
 [해시태그]
 - 세부 지역·품목·증상 관련 ${LIMITS.hashtagMin}~${LIMITS.hashtagMax}개. #으로 시작하고 띄어쓰기 없이 씁니다.
 
-${commonRules(input)}`;
+${commonRules(input)}
+
+${thumbnailRules(brand.id)}`;
 
   const user = `핵심 키워드: ${input.keyword}
 품목: ${item.label}

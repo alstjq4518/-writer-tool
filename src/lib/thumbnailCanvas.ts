@@ -1,0 +1,206 @@
+import type { BrandId } from "../config/brands";
+import type { Thumbnail } from "./thumbnail";
+
+export const THUMBNAIL_SIZE = 1080;
+const S = THUMBNAIL_SIZE;
+
+type Ctx = CanvasRenderingContext2D;
+type Rect = { x: number; y: number; w: number; h: number };
+
+/** 캔버스에만 쓰는 글자는 브라우저가 폰트를 알아서 받지 않으므로 직접 요청한 뒤 기다린다. */
+export async function loadThumbnailFont(family: string, text: string): Promise<void> {
+  try {
+    await Promise.all([500, 600, 700].map((w) => document.fonts.load(`${w} 40px ${family}`, text || "가")));
+    await document.fonts.ready;
+  } catch {
+    // 폰트를 못 받아도 대체 폰트로 그린다.
+  }
+}
+
+/** object-fit: cover, 중앙 크롭 */
+function drawPhoto(ctx: Ctx, photo: HTMLImageElement | null, { x, y, w, h }: Rect) {
+  if (!photo) {
+    const bg = ctx.createLinearGradient(x, y, x, y + h);
+    bg.addColorStop(0, "#C9CDD2");
+    bg.addColorStop(1, "#AEB4BB");
+    ctx.fillStyle = bg;
+    ctx.fillRect(x, y, w, h);
+    return;
+  }
+  const scale = Math.max(w / photo.naturalWidth, h / photo.naturalHeight);
+  const sw = w / scale;
+  const sh = h / scale;
+  ctx.drawImage(photo, (photo.naturalWidth - sw) / 2, (photo.naturalHeight - sh) / 2, sw, sh, x, y, w, h);
+}
+
+function widest(ctx: Ctx, lines: string[], font: (size: number) => string, size: number): number {
+  ctx.font = font(size);
+  return Math.max(0, ...lines.map((l) => ctx.measureText(l).width));
+}
+
+/** 모든 줄이 maxWidth 안에 들어오는 가장 큰 크기(size 이하) */
+function fitSize(ctx: Ctx, lines: string[], font: (size: number) => string, size: number, maxWidth: number): number {
+  let current = size;
+  while (current > 8 && widest(ctx, lines, font, current) > maxWidth) current -= 1;
+  return current;
+}
+
+/** 넘치면 두 줄로 나눈다. 띄어쓰기가 없으면 글자 단위로 나눈다. */
+function wrapTwo(ctx: Ctx, text: string, font: (size: number) => string, size: number, maxWidth: number): string[] {
+  if (widest(ctx, [text], font, size) <= maxWidth) return [text];
+  const chars = Array.from(text);
+  const spaces = chars.flatMap((c, i) => (c === " " ? [i] : []));
+  const breaks = spaces.length ? spaces : chars.map((_, i) => i).slice(1);
+  let best = [text];
+  let bestWidth = Infinity;
+  for (const at of breaks) {
+    const lines = [chars.slice(0, at).join("").trim(), chars.slice(at).join("").trim()];
+    const width = widest(ctx, lines, font, size);
+    if (width < bestWidth) [best, bestWidth] = [lines, width];
+  }
+  return best;
+}
+
+export function drawThumbnail(
+  canvas: HTMLCanvasElement,
+  brandId: BrandId,
+  text: Thumbnail,
+  photo: HTMLImageElement | null,
+  family: string
+) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const weight = (w: number) => (size: number) => `${w} ${size}px ${family}`;
+
+  ctx.save();
+  ctx.clearRect(0, 0, S, S);
+  ctx.imageSmoothingQuality = "high";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+
+  /** y는 글자 줄의 세로 중심 */
+  const line = (value: string, x: number, y: number, font: string, color: string) => {
+    ctx.font = font;
+    ctx.fillStyle = color;
+    ctx.fillText(value, x, y);
+  };
+  const shadow = (color: string, blur: number, offsetY = 0) => {
+    ctx.shadowColor = color;
+    ctx.shadowBlur = blur;
+    ctx.shadowOffsetY = offsetY;
+  };
+
+  if (brandId === "danil") {
+    const x = 48;
+    const maxWidth = S - x * 2;
+    drawPhoto(ctx, photo, { x: 0, y: 0, w: S, h: S });
+
+    const top = S * 0.65;
+    const gradient = ctx.createLinearGradient(0, top, 0, S);
+    gradient.addColorStop(0, "rgba(22, 38, 59, 0)");
+    gradient.addColorStop(1, "rgba(22, 38, 59, 0.9)");
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, top, S, S - top);
+
+    shadow("rgba(0, 0, 0, 0.45)", 10, 2);
+    ctx.textBaseline = "top";
+    line("단일홈솔루션", x, 56, weight(600)(30), "#FFFFFF");
+    ctx.textBaseline = "middle";
+
+    const titleFont = weight(700);
+    const given = [text.titleLine1.trim(), text.titleLine2.trim()].filter(Boolean);
+    const lines = given.length === 1 ? wrapTwo(ctx, given[0], titleFont, 68, maxWidth) : given;
+    const size = fitSize(ctx, lines, titleFont, 68, maxWidth);
+    const lineHeight = size * 1.24;
+    const titleTop = S - 48 - lineHeight * lines.length;
+    lines.forEach((l, i) => line(l, x, titleTop + lineHeight * (i + 0.5), titleFont(size), "#FFFFFF"));
+    shadow("transparent", 0);
+
+    const tags = text.tags.map((t) => t.trim()).filter(Boolean);
+    const tagFont = weight(700);
+    const rowWidth = (s: number) => {
+      ctx.font = tagFont(s);
+      return tags.reduce((sum, t) => sum + ctx.measureText(t).width + s * 1.8, 0) + Math.max(0, tags.length - 1) * 14;
+    };
+    let tagSize = 28;
+    while (tagSize > 8 && rowWidth(tagSize) > maxWidth) tagSize -= 1;
+    const pillHeight = tagSize * 2;
+    const pillTop = titleTop - 20 - pillHeight;
+    let pillX = x;
+    for (const tag of tags) {
+      ctx.font = tagFont(tagSize);
+      const width = ctx.measureText(tag).width + tagSize * 1.8;
+      ctx.fillStyle = "#FFFFFF";
+      ctx.beginPath();
+      ctx.roundRect(pillX, pillTop, width, pillHeight, pillHeight / 2);
+      ctx.fill();
+      line(tag, pillX + tagSize * 0.9, pillTop + pillHeight / 2 + 1, tagFont(tagSize), "#16263B");
+      pillX += width + 14;
+    }
+  }
+
+  if (brandId === "chaeum") {
+    const barTop = 864;
+    const x = 52;
+    const maxWidth = S - x * 2;
+    drawPhoto(ctx, photo, { x: 0, y: 0, w: S, h: barTop });
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, barTop, S, S - barTop);
+    ctx.fillStyle = "#E8E4DC";
+    ctx.fillRect(0, barTop, S, 1);
+
+    const category = [text.category.trim(), "채움홈픽스"].filter(Boolean).join(" | ");
+    const titleFont = weight(600);
+    const lines = wrapTwo(ctx, text.title.trim(), titleFont, 42, maxWidth);
+    const size = fitSize(ctx, lines, titleFont, lines.length > 1 ? 38 : 42, maxWidth);
+    const lineHeight = size * 1.3;
+    const categoryHeight = 36;
+    const gap = 10;
+    const blockTop = barTop + (S - barTop - categoryHeight - gap - lineHeight * lines.length) / 2;
+    const categorySize = fitSize(ctx, [category], weight(500), 26, maxWidth);
+    line(category, x, blockTop + categoryHeight / 2, weight(500)(categorySize), "#9A7B56");
+    lines.forEach((l, i) =>
+      line(l, x, blockTop + categoryHeight + gap + lineHeight * (i + 0.5), titleFont(size), "#2A2E33")
+    );
+  }
+
+  if (brandId === "kevin") {
+    const bandHeight = 184;
+    drawPhoto(ctx, photo, { x: 0, y: bandHeight, w: S, h: S - bandHeight });
+    ctx.fillStyle = "#3D4A44";
+    ctx.fillRect(0, 0, S, bandHeight);
+    const title = text.title.trim();
+    const size = fitSize(ctx, [title], weight(700), 54, S - 104);
+    ctx.textAlign = "center";
+    line(title, S / 2, bandHeight / 2 + 2, weight(700)(size), "#FFFFFF");
+  }
+
+  if (brandId === "doorlockhero") {
+    const barTop = 842;
+    const x = 52;
+    const maxWidth = S - x * 2;
+    drawPhoto(ctx, photo, { x: 0, y: 0, w: S, h: barTop });
+    ctx.fillStyle = "#2A3441";
+    ctx.fillRect(0, barTop, S, S - barTop);
+    ctx.fillStyle = "#4B5B6D";
+    ctx.fillRect(0, barTop, S, 1);
+
+    const subtitle = text.subtitle.trim();
+    const title = text.title.trim();
+    line(subtitle, x, 902, weight(500)(fitSize(ctx, [subtitle], weight(500), 28, maxWidth)), "#9EC0E0");
+    line(title, x, 962, weight(600)(fitSize(ctx, [title], weight(600), 46, maxWidth)), "#F2F5F8");
+    ctx.textAlign = "right";
+    line("도어락히어로", S - x, 1034, weight(600)(26), "#9EC0E0");
+  }
+
+  ctx.restore();
+}
+
+/** `${업체명}_${제목 10자 이내 또는 YYYYMMDD-HHmm}_썸네일.jpg` */
+export function thumbnailFileName(brandName: string, text: Thumbnail, now: Date = new Date()): string {
+  const title = (text.title || `${text.titleLine1}${text.titleLine2}`).split("|")[0];
+  const summary = Array.from(title.replace(/[^\p{L}\p{N}]/gu, "")).slice(0, 10).join("");
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
+  return `${brandName}_${summary || stamp}_썸네일.jpg`;
+}

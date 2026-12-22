@@ -5,12 +5,14 @@ import {
   SLOTS,
   getBrand,
   getBrandByRole,
+  type BrandId,
   type Draft,
   type Facts,
   type FieldInput,
   type GenerateInput,
 } from "@/config/brands";
 import { buildDraftPrompt, buildFixPrompt, type Prompt } from "@/lib/promptBuilder";
+import { resolveThumbnail, thumbnailSchema } from "@/lib/thumbnail";
 import { fixableIssues, validateDraft } from "@/lib/validator";
 
 export const maxDuration = 60;
@@ -109,6 +111,12 @@ const DRAFT_SCHEMA = {
   required: ["titles", "body", "ctaLine", "hashtags"],
 };
 
+const withThumbnail = (brandId: BrandId) => ({
+  ...DRAFT_SCHEMA,
+  properties: { ...DRAFT_SCHEMA.properties, thumbnail: thumbnailSchema(brandId) },
+  required: [...DRAFT_SCHEMA.required, "thumbnail"],
+});
+
 const str = (value: unknown, max = 500) => (typeof value === "string" ? value.trim().slice(0, max) : "");
 
 const strList = (value: unknown) =>
@@ -138,10 +146,12 @@ const TYPO_FIXES: [RegExp, string][] = [
   [/찌거기/g, "찌꺼기"],
 ];
 
-function parseDraft(text: string): Draft | null {
+function parseDraft(text: string): { draft: Draft; thumbnail: unknown } | null {
   try {
     const json = TYPO_FIXES.reduce((t, [pattern, to]) => t.replace(pattern, to), text);
-    return toDraft(JSON.parse(json.replace(/^```(?:json)?\s*|\s*```$/g, "")));
+    const parsed = JSON.parse(json.replace(/^```(?:json)?\s*|\s*```$/g, ""));
+    const draft = toDraft(parsed);
+    return draft && { draft, thumbnail: parsed.thumbnail };
   } catch {
     return null;
   }
@@ -207,9 +217,15 @@ function parseInput(raw: unknown): GenerateInput | string {
   };
 }
 
-type GeminiResult = { draft: Draft } | { error: string; status: number };
+/** thumbnail은 AI가 준 원본이라 resolveThumbnail로 정리해서 써야 한다. */
+type GeminiResult = { draft: Draft; thumbnail: unknown } | { error: string; status: number };
 
-async function callGemini(apiKey: string, prompt: Prompt, temperature: number): Promise<GeminiResult> {
+async function callGemini(
+  apiKey: string,
+  prompt: Prompt,
+  temperature: number,
+  responseSchema: object
+): Promise<GeminiResult> {
   const flashModels = await resolveFastFlashModels(apiKey);
   const plan = flashModels.map((m, idx) => ({
     model: m,
@@ -234,7 +250,7 @@ async function callGemini(apiKey: string, prompt: Prompt, temperature: number): 
               temperature,
               maxOutputTokens: 8192,
               responseMimeType: "application/json",
-              responseSchema: DRAFT_SCHEMA,
+              responseSchema,
               thinkingConfig: { thinkingLevel: step.thinkingLevel },
             },
           }),
@@ -248,8 +264,8 @@ async function callGemini(apiKey: string, prompt: Prompt, temperature: number): 
             ?.map((p: { text?: string }) => p.text || "")
             .join("")
             .trim() || "";
-        const draft = parseDraft(text);
-        if (draft) return { draft };
+        const parsed = parseDraft(text);
+        if (parsed) return parsed;
         lastError = "AI 응답 형식이 올바르지 않습니다. 다시 시도해 주세요.";
         lastStatus = 502;
         continue;
@@ -306,7 +322,7 @@ export async function POST(req: NextRequest) {
       const issues = fixableIssues(validateDraft(draft, input));
       if (!issues.length) return NextResponse.json({ draft });
 
-      const result = await callGemini(apiKey, buildFixPrompt(input, draft, issues), 0.2);
+      const result = await callGemini(apiKey, buildFixPrompt(input, draft, issues), 0.2, DRAFT_SCHEMA);
       if ("error" in result) return fail(result.error, result.status);
 
       // 지적되지 않은 필드는 AI가 바꿨더라도 원본을 유지한다.
@@ -321,10 +337,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ draft: merged });
     }
 
-    const result = await callGemini(apiKey, buildDraftPrompt(input), 0.7);
+    const result = await callGemini(apiKey, buildDraftPrompt(input), 0.7, withThumbnail(input.brandId));
     if ("error" in result) return fail(result.error, result.status);
     const { draft } = result;
-    return NextResponse.json({ draft: input.warmup ? { ...draft, ctaLine: "" } : draft });
+    return NextResponse.json({
+      draft: input.warmup ? { ...draft, ctaLine: "" } : draft,
+      thumbnail: resolveThumbnail(result.thumbnail, input, draft),
+    });
   } catch (e) {
     return fail(e instanceof Error ? e.message : "서버 오류", 500);
   }
