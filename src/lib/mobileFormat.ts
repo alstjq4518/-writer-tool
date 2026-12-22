@@ -5,7 +5,7 @@ const LINE_MAX = 22;
 const CHUNK_MAX_LINES = 4;
 const CHUNK_MAX_SENTENCES = 2;
 
-const PHOTO_TAG_LINE = /\[사진\s*\d+[^\]\n]*\]/g;
+const PHOTO_TAG_LINE = /\[(?:사진\s*\d+|전후 비교 사진)[^\]\n]*\]/g;
 const ITEM_START = /^(?:\d{1,2}[).]\s|[①-⑳✓✔•·-]\s*|[QA]\d*\s*[.:]\s*)/;
 const SENTENCE_END = /[.!?…]["'”’)]*$/;
 const KNOWN_HEADING = /^(?:원인 진단|교체 기준|마감 확인)$/;
@@ -35,7 +35,7 @@ function parseBlocks(body: string): Block[] {
       // 뒤에 줄바꿈되지 않은 긴 문장이 이어질 때만 소제목으로 본다.
       const isHeading =
         i === 0 && plain && (lines.length === 1 || KNOWN_HEADING.test(line) || lines.slice(1).some((l) => lengthOf(l) > 30));
-      if (isHeading || /^\[사진\s*\d+[^\]]*\]$/.test(line) || /^#[^\s#]/.test(line)) {
+      if (isHeading || /^\[(?:사진\s*\d+|전후 비교 사진)[^\]]*\]$/.test(line) || /^#[^\s#]/.test(line)) {
         flush();
         blocks.push({ kind: "fixed", text: line });
         return;

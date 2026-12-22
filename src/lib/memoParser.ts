@@ -1,3 +1,5 @@
+import type { ServiceArea } from "../config/serviceAreas";
+import { resolveServiceArea } from "./serviceArea";
 import { BRANDS, LEGACY_COMPANY_NAMES, guessItem, type Brand, type ServiceItem } from "../config/brands";
 import { findBuildingNames, findRegion, joinRegion, prefixRegion } from "./location";
 
@@ -128,6 +130,7 @@ export type ResolvedMemo = {
   region: string;
   /** 작업 위치 원문 */
   location: string;
+  area: ServiceArea | null;
   /** 최근 글과의 중복 비교에만 쓰는 단지명·건물명 */
   buildings: string[];
   keyword: string;
@@ -177,6 +180,7 @@ export function resolveMemo(
     buildings: findBuildingNames(location, parsed.cleaned),
     keyword,
     location,
+    area: resolveServiceArea(location, parsed.title, parsed.cleaned),
     title: parsed.title,
     memo: parsed.cleaned,
   };

@@ -213,7 +213,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     } else {
       input = {
         mode, brandId: brand.id, memo: resolved.memo, itemId: resolved.item?.id ?? "",
-        title: resolved.title, keyword: resolved.keyword, region: resolved.region, location: resolved.location,
+        title: resolved.title, keyword: resolved.keyword, region: resolved.region, location: resolved.location, area: resolved.area,
         facts: Object.fromEntries(FACT_FIELDS.map((f) => [f.key, sanitizeText(facts[f.key])])) as Facts,
         photoCount, slots, warmup,
       };
@@ -458,6 +458,12 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                   <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
                     <p>지역: {resolved.region || "찾지 못함 (지역명 없이 작성)"}</p>
                     <p>제목: {resolved.title || "없음 (결과 화면에서 직접 입력하세요)"}</p>
+                    {resolved.area && (
+                      <p>
+                        방문 안내: {resolved.area.base}
+                        {resolved.area.near.length > 0 && ` + ${resolved.area.near.slice(0, brand.nearCount).join(", ")}`}
+                      </p>
+                    )}
                     <p>품목: {resolved.item?.label ?? `${brand.name} 취급 품목을 찾지 못함`}</p>
                     <p>핵심 키워드: {resolved.keyword || "찾지 못함 (AI가 메모에서 정합니다)"}</p>
                     {outsideTarget && (

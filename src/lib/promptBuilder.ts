@@ -1,4 +1,5 @@
 import {
+  BODY_RANGE,
   EXCLUDED_ITEMS,
   FACT_FIELDS,
   FORBIDDEN_WORDS,
@@ -55,7 +56,7 @@ function commonRules(input: GenerateInput): string {
           publicLocation(input.location)
             ? `작업 위치 "${publicLocation(input.location)}"을(를) 시·구·동, 번지수, 도로명, 단지명, 상가명까지 줄이거나 바꾸지 말고 본문에 최소 1회 원문 그대로 씁니다.`
             : "현장 정보에 적힌 위치는 번지수, 도로명, 단지명, 상가명까지 생략 없이 원문 그대로 본문에 최소 1회 씁니다."
-        } 입력에 없는 위치는 짐작해 만들지 않습니다.
+        } 입력에 없는 위치는 짐작해 만들지 않습니다. 아래 방문 안내 지역만 예외입니다.
 - 세대를 특정하는 동·호수(예: 101동 1204호)는 쓰지 않습니다.
 - 지역이 "(미입력)"이고 현장 정보에도 위치가 없으면 지역명을 쓰지 않습니다.`;
 
@@ -77,6 +78,32 @@ ${factRules}
       ? '워밍업 모드이므로 반드시 빈 문자열(""). 본문에도 문의·상담·링크·안내글·사진 전달을 유도하는 문장을 넣지 않습니다.'
       : "본문 아래 내부 문의 안내글 링크 카드 바로 위에 놓일 1줄. 이 유도 문장은 body에 넣지 않습니다."
   }`;
+}
+
+/** 현장 글에만 쓰는 업체 소개, 취급 품목, 방문 지역 안내 규칙 */
+function appealRules(input: FieldInput, brand: Brand): string {
+  const { area } = input;
+  const near = area?.near.slice(0, brand.nearCount) ?? [];
+  const tone =
+    area?.tier === 1
+      ? '"신속하게 방문", "가까운 생활권" 같은 표현을 써도 됩니다.'
+      : '"가까운", "신속하게", "바로"처럼 거리나 속도를 내세우는 표현 없이 "일정에 맞춰 방문", "출장 방문해 시공"처럼 담백하게 씁니다.';
+  const areaRules = !area
+    ? "- 지역을 알 수 없으므로 방문 지역 안내는 넣지 않습니다."
+    : near.length
+      ? `- 마무리에 방문 지역 안내를 한 번만 넣습니다. 기준 지역은 "${area.base}", 주변 지역은 ${near.map((n) => `"${n}"`).join(", ")}입니다. 이 밖의 지역은 덧붙이지 않고, 적힌 행정 명칭을 바꾸지 않습니다.
+- 안내 방식: ${brand.areaGuide}. 예시의 {기준}, {주변}을 채우되 문장은 이번 글에 맞게 새로 씁니다. ${tone}`
+      : `- 마무리에 "${area.base}" 생활권을 중심으로 방문한다는 안내를 한 번만 넣습니다. 주변의 다른 시·구·동 이름은 쓰지 않습니다. ${tone}`;
+
+  return `[업체 소개와 방문 안내]
+- 도입부 업체 소개는 1~2문장입니다. ${brand.introGuide}. "안녕하세요"는 쓰지 않습니다.
+- 업체명 "${brand.name}"은 도입과 마무리를 중심으로 글 전체에 ${LIMITS.brandNameMin}~${LIMITS.brandNameMax}회만 씁니다.
+- 고객의 요청이나 불편은 현장 정보에 적힌 것만 사실대로 씁니다. "다른 업체는 다 거절했다", "사장님밖에 없다" 같은 고객 대화, 후기, 비교를 지어내지 않습니다. 고객 질문으로 시작하는 구성인데 적힌 질문이 없으면, 독자가 궁금해할 질문으로 쓰고 실제 고객이 한 말처럼 쓰지 않습니다.
+- 현장 정보에 부분 교체, 비파괴 해결, 당일 작업 같은 장점이 적혀 있으면 도입이나 중간 소제목에서 고객 부담이 줄어드는 점으로 짚습니다. 적혀 있지 않으면 언급하지 않습니다.
+- 취급 품목은 ${brand.items.map((i) => i.label).join(", ")}뿐입니다. 다음은 할 수 있는 것처럼 쓰지도, 언급하지도 않습니다: ${brand.bannedWork.list}.
+- 도입부 직후나 마무리 바로 앞 중 어울리는 한 곳에 [전후 비교 사진]을 단독 줄로 1번만 넣습니다. 번호를 붙이지 않고, [사진N] 개수에 넣지 않습니다.
+${areaRules}
+- 한 문장에 "인근"을 두 번 쓰지 않습니다.`;
 }
 
 export function buildDraftPrompt(input: GenerateInput): Prompt {
@@ -127,7 +154,7 @@ ${brandSection(brand)}
   }${input.warmup ? "" : `\n- ctaLine: 업체 지침은 "${brand.ctaGuide}".`}
 
 [본문]
-- 공백과 [사진N] 태그를 제외하고 ${LIMITS.bodyMin}~${LIMITS.bodyMax}자. 최대 ${LIMITS.bodyHardMax}자를 넘기지 않습니다.
+- 공백과 [사진N] 태그를 제외하고 ${BODY_RANGE.info.min}~${BODY_RANGE.info.max}자. 최대 ${BODY_RANGE.info.hardMax}자를 넘기지 않습니다.
 - ${
     input.keyword ? `핵심 키워드의 단어(${input.keyword.split(/\s+/).join(", ")})를` : "제목/주제의 주요 단어를"
   } 여러 문단에 자연스럽게 나눠 씁니다. 같은 문구를 통째로 반복하지 않습니다.
@@ -159,15 +186,15 @@ function buildFieldPrompt(input: FieldInput): Prompt {
 ${brandSection(brand)}
 
 [글 구성]
-- 도입: ${a.guide}. 인사말과 자기소개 없이 바로 시작합니다.
+- 도입: ${a.guide}. 업체 소개 방식은 아래 [업체 소개와 방문 안내]를 따릅니다.
 - 전개: ${b.guide}.
-- 마무리: ${c.guide}.${
-    input.warmup ? "" : `\n- ctaLine: ${c.cta}. 업체 지침은 "${brand.ctaGuide}". 마무리 구성은 위 항목을 따르고, 말투와 내용은 업체 지침을 따릅니다.`
+- 마무리: ${c.guide}. 그 뒤에 방문 지역 안내를 넣고, ${brand.closingGuide}.${
+    input.warmup ? "" : `\n- ctaLine: ${c.cta}. 업체 지침은 "${brand.ctaGuide}". 부담 없는 상담·사진 문의 유도를 1~2문장, 줄바꿈 없이 씁니다. 마무리 구성은 위 항목을 따르고, 말투와 내용은 업체 지침을 따릅니다.`
   }
 - 도입·전개·마무리 같은 구성 이름은 글에 적지 않습니다.
 
 [본문]
-- 공백과 [사진N] 태그를 제외하고 ${LIMITS.bodyMin}~${LIMITS.bodyMax}자. 최대 ${LIMITS.bodyHardMax}자를 넘기지 않습니다.
+- 공백과 [사진N] 태그를 제외하고 ${BODY_RANGE.field.min}~${BODY_RANGE.field.max}자. 최대 ${BODY_RANGE.field.hardMax}자를 넘기지 않습니다.
 - 메모에 적힌 작업 단계를 순서대로 다루고, 단계마다 왜 필요한지, 왜 그 순서로 진행하는지, 이후 관리할 때 볼 점을 풀어 써서 분량을 채웁니다. 이 설명은 일반적으로 통하는 내용으로만 쓰고, 이 현장에서 있었던 일처럼 꾸미지 않습니다.
 - 메모의 오타, 띄어쓰기, 메모체는 자연스러운 문장으로 고쳐 씁니다. 예: "분리 진행후" → "분리한 뒤", "깨끗히" → "깨끗이". 위치와 규격·수치는 고치지 않습니다.
 - ${
@@ -181,6 +208,8 @@ ${brandSection(brand)}
 
 [해시태그]
 - ${input.region ? "지역·" : ""}품목·증상 관련 ${LIMITS.hashtagMin}~${LIMITS.hashtagMax}개. #으로 시작하고 띄어쓰기 없이 씁니다.
+
+${appealRules(input, brand)}
 
 ${commonRules(input)}
 
@@ -196,6 +225,7 @@ ${inputSummary(input)}`;
 
 export function buildFixPrompt(input: GenerateInput, draft: Draft, issues: Issue[]): Prompt {
   const brand = requireBrand(input);
+  const range = BODY_RANGE[input.mode];
   const photos =
     input.mode === "info" ? `${LIMITS.infoPhotoMin}~${LIMITS.infoPhotoMax}개` : `${input.photoCount}개`;
   const keep = `사진 태그는 ${photos}를 유지합니다.${
@@ -208,11 +238,11 @@ export function buildFixPrompt(input: GenerateInput, draft: Draft, issues: Issue
 - 지적되지 않은 문장은 글자 하나도 바꾸지 않고 그대로 둡니다.
 - 글의 순서, 문단 나눔, 사진 태그는 지적된 경우에만 손댑니다.
 - 분량을 늘릴 때 이미 있는 문장을 말만 바꿔 되풀이하지 않습니다. 문장 중간에서 줄을 바꾸지 않습니다.
-- 고치면서 다른 규칙을 새로 어기지 않습니다. 본문은 공백과 사진 태그 제외 ${LIMITS.bodyMin}~${LIMITS.bodyMax}자, ${keep}
+- 고치면서 다른 규칙을 새로 어기지 않습니다. 본문은 공백과 사진 태그 제외 ${range.min}~${range.max}자, ${keep}
 
 ${brandSection(brand)}${input.warmup ? "" : `\n- 링크 유도 지침: ${brand.ctaGuide}`}
 
-${commonRules(input)}`;
+${input.mode === "field" ? `${appealRules(input, brand)}\n\n` : ""}${commonRules(input)}`;
 
   const list = issues.map((i, n) => `${n + 1}. [${i.field}] ${i.message} → ${i.fix}`).join("\n");
   const user = `고칠 항목:

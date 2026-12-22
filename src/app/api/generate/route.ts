@@ -12,6 +12,7 @@ import {
   type GenerateInput,
 } from "@/config/brands";
 import { MEMO_MAX, sanitizeText } from "@/lib/memoParser";
+import { resolveServiceArea } from "@/lib/serviceArea";
 import { formatForMobile } from "@/lib/mobileFormat";
 import { buildDraftPrompt, buildFixPrompt, type Prompt } from "@/lib/promptBuilder";
 import { resolveThumbnail, thumbnailSchema } from "@/lib/thumbnail";
@@ -159,15 +160,19 @@ function parseInput(raw: unknown): GenerateInput | string {
     return "A/B/C 슬롯을 선택하세요.";
   }
 
+  const title = str(v.title, 200);
+  const location = safe(v.location, 200);
+
   return {
     mode: "field",
     brandId: brand.id,
     memo,
     itemId: item?.id ?? "",
-    title: str(v.title, 200),
+    title,
     keyword: safe(v.keyword, 50),
     region,
-    location: safe(v.location, 200),
+    location,
+    area: resolveServiceArea(location, title, memo),
     facts,
     photoCount,
     slots: { a: slots.a, b: slots.b, c: slots.c },

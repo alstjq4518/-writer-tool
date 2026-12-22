@@ -1,3 +1,5 @@
+import type { ServiceArea } from "./serviceAreas";
+
 export type BrandId = "danil" | "chaeum" | "kevin" | "doorlockhero";
 
 export type ServiceItem = {
@@ -32,6 +34,14 @@ export type Brand = {
   mainEnding?: "haeyo" | "nida";
   /** 이 업체가 취급하지 않는 분야의 단어 */
   offScopeTerms: string[];
+  /** 글에 쓰면 안 되는, 취급하지 않는 작업 */
+  bannedWork: { list: string; pattern: RegExp };
+  /** 업체마다 문장 구조가 겹치지 않도록 나눈 도입·방문 안내·마무리 틀 */
+  introGuide: string;
+  areaGuide: string;
+  closingGuide: string;
+  /** 방문 안내에 쓸 주변 지역 수 */
+  nearCount: 2 | 3;
 };
 
 const HOME_REPAIR_ITEMS: ServiceItem[] = [
@@ -49,6 +59,18 @@ const HOME_REPAIR_ITEMS: ServiceItem[] = [
     keywords: ["세면대 교체", "양변기 교체", "욕실 수전 교체", "샤워기 교체"], hint: /세면대|변기|수전|수도꼭지|샤워기|욕조|도기/,
   },
 ];
+
+const HOME_BANNED_WORK = {
+  list: "전체 철거 전문, 가스레인지 수리, 대리석 복원, 벽지·도배, 몰딩, 문짝 수리, 열쇠 복사, 차키 제작, 도어락",
+  pattern:
+    /전체\s*(?:철거|분리)\s*(?:전문|공사|작업)|대리석\s*(?:복원|연마|광택)|(?:벽지|도배|몰딩|문짝)\s*(?:시공|교체|수리|보수|복원|작업)/g,
+};
+
+const DOORLOCK_BANNED_WORK = {
+  list: "열쇠 복사, 차키 제작, 타일, 주방, 욕실, 조명 등 도어락이 아닌 모든 작업",
+  pattern:
+    /(?:타일|주방|욕실|후드|인덕션|가스레인지|하이라이트|세면대|양변기|수전|조명)\s*(?:시공|교체|수리|설치|보수|작업)/g,
+};
 
 const DOORLOCK_ITEMS: ServiceItem[] = [
   { id: "doorlock-install", label: "디지털 도어락 설치", keywords: ["도어락 설치", "디지털 도어락 설치"], hint: /설치|교체|타공|호환/ },
@@ -90,7 +112,12 @@ export const BRANDS: Brand[] = [
       { label: "느낌표 남발", pattern: /[!！]/g, allow: 1 },
     ],
     mainEnding: "haeyo",
-    offScopeTerms: ["도어락"],
+    offScopeTerms: ["도어락", "대리석 복원", "벽지", "도배", "몰딩", "문짝"],
+    bannedWork: HOME_BANNED_WORK,
+    introGuide: "생활 속 불편에 공감하는 문장으로 시작한 뒤, 둘째나 셋째 문장에서 업체명과 함께 어떤 마음으로 살펴드리는 곳인지 부드럽게 밝힙니다",
+    areaGuide: "이야기하듯 이어지는 한 문장. 기준 지역에서 시작해 주변 지역까지 찾아뵙는다는 흐름. 예: {기준}을 비롯해 {주변}에 계신 분들께도 단일홈솔루션이 찾아뵙고 있어요",
+    closingGuide: "안심이 되는 한마디로 닫습니다",
+    nearCount: 3,
   },
   {
     id: "chaeum",
@@ -111,7 +138,12 @@ export const BRANDS: Brand[] = [
       { label: "딱딱한 보고서체(~하였습니다)", pattern: /하였습니다/g },
     ],
     mainEnding: "nida",
-    offScopeTerms: ["도어락"],
+    offScopeTerms: ["도어락", "대리석 복원", "벽지", "도배", "몰딩", "문짝"],
+    bannedWork: HOME_BANNED_WORK,
+    introGuide: "독자가 궁금해할 점을 먼저 짚고 바로 답하면서, 그 답 안에 업체명과 취급 작업을 밝힙니다",
+    areaGuide: "문답 한 쌍. 예: Q. 어느 지역까지 방문하나요? / A. 채움홈픽스는 {기준}과 {주변}까지 방문합니다",
+    closingGuide: "독자가 먼저 확인할 점 하나를 짚고 닫습니다",
+    nearCount: 3,
   },
   {
     id: "kevin",
@@ -130,7 +162,12 @@ export const BRANDS: Brand[] = [
         pattern: /속상하셨|걱정\s?많으셨|힘드셨|답답하셨|얼마나\s?(?:불편|놀라|당황)|마음이\s?(?:아프|무거)/g,
       },
     ],
-    offScopeTerms: ["도어락"],
+    offScopeTerms: ["도어락", "대리석 복원", "벽지", "도배", "몰딩", "문짝"],
+    bannedWork: HOME_BANNED_WORK,
+    introGuide: "첫 문장에 업체명과 이번 작업을 함께 적어 바로 본론으로 들어갑니다. 소개는 한 문장으로 끝냅니다",
+    areaGuide: "군더더기 없는 짧은 메모 한 줄. 예: 방문 지역은 {기준}, 그리고 {주변}입니다",
+    closingGuide: "작업 결과나 핵심 한 줄로 짧게 닫습니다",
+    nearCount: 2,
   },
   {
     id: "doorlockhero",
@@ -145,6 +182,11 @@ export const BRANDS: Brand[] = [
     items: DOORLOCK_ITEMS,
     styleRules: [{ label: "구어체 어미(~해요)", pattern: HAEYO_ENDING }],
     offScopeTerms: ["집수리", "타일", "인덕션", "가스레인지", "하이라이트", "후드", "세면대", "양변기", "수전", "욕실"],
+    bannedWork: DOORLOCK_BANNED_WORK,
+    introGuide: "지금 겪는 문 상황을 침착하게 정리한 뒤, 도어락만 다루는 업체라는 점을 업체명과 함께 안내합니다",
+    areaGuide: "상황별 안내문. 예: {기준}에서 도어락 문제가 생겼다면 도어락히어로가 방문합니다. {주변}도 방문 지역에 포함됩니다",
+    closingGuide: "독자가 지금 할 일 하나를 안내하며 닫습니다",
+    nearCount: 2,
   },
 ];
 
@@ -256,10 +298,16 @@ export const FACT_FIELDS = [
 export type FactKey = (typeof FACT_FIELDS)[number]["key"];
 export type Facts = Record<FactKey, string>;
 
+/**
+ * 본문 글자 수 기준. min~max가 목표이고 warnMin 미만이나 hardMax 초과일 때만 WARNING을 띄운다.
+ * 현장 글은 업체 소개와 방문 안내가 들어가 정보성 글보다 길다.
+ */
+export const BODY_RANGE = {
+  field: { warnMin: 1250, min: 1350, max: 1750, hardMax: 1900 },
+  info: { warnMin: 1200, min: 1200, max: 1600, hardMax: 1800 },
+};
+
 export const LIMITS = {
-  bodyMin: 1200,
-  bodyMax: 1600,
-  bodyHardMax: 1800,
   photoMin: 8,
   photoMax: 15,
   photoDefault: 10,
@@ -267,6 +315,8 @@ export const LIMITS = {
   infoPhotoMax: 8,
   hashtagMin: 5,
   hashtagMax: 8,
+  brandNameMin: 2,
+  brandNameMax: 4,
 };
 
 /** 현장 글 입력 */
@@ -283,6 +333,8 @@ export type FieldInput = {
   region: string;
   /** 메모에 적힌 작업 위치 원문. 본문에 그대로 한 번 이상 들어가야 한다. */
   location: string;
+  /** 마무리 방문 안내에 쓸 기준·주변 지역. 지역을 찾지 못하면 null */
+  area: ServiceArea | null;
   facts: Facts;
   photoCount: number;
   slots: SlotCombo;

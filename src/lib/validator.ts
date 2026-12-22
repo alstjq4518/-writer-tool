@@ -1,4 +1,5 @@
 import {
+  BODY_RANGE,
   BRANDS,
   EXCLUDED_ITEMS,
   FORBIDDEN_WORDS,
@@ -11,6 +12,7 @@ import {
   type Draft,
   type GenerateInput,
 } from "../config/brands";
+import { mentionedAreas } from "./serviceArea";
 import { unwrapMobile } from "./mobileFormat";
 import { UNIT_PATTERN, publicLocation, stripRegionSuffix } from "./location";
 
@@ -26,6 +28,9 @@ export type Issue = {
 };
 
 const PHOTO_TAG = /\[사진\s*(\d+)\s*(?::\s*([^\]]*))?\]/g;
+
+/** 번호가 없는 선택 자리. 사진 수와 글자 수에 넣지 않는다. */
+const COMPARE_TAG = /\[전후 비교 사진[^\]]*\]/g;
 
 const PHONE_PATTERNS = [
   // 휴대전화 (010-XXXX-XXXX 같은 가림 표기 포함)
@@ -47,7 +52,7 @@ const REGION_PATTERN = new RegExp(
 );
 
 export function stripPhotoTags(text: string): string {
-  return text.replace(PHOTO_TAG, "");
+  return text.replace(PHOTO_TAG, "").replace(COMPARE_TAG, "");
 }
 
 /** 공백과 [사진N] 태그를 제외한 글자 수 */
@@ -205,12 +210,12 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
 
   // 4. 글자 수
   const chars = countBodyChars(draft.body);
-  if (chars < LIMITS.bodyMin) {
-    add("WARNING", "body", `글자 수 부족: ${chars}자 (기준 ${LIMITS.bodyMin}~${LIMITS.bodyMax}자)`, `입력된 현장 팩트 설명을 보강해 ${LIMITS.bodyMin}자 이상으로 늘리기`);
-  } else if (chars > LIMITS.bodyHardMax) {
-    add("WARNING", "body", `글자 수 초과: ${chars}자 (최대 ${LIMITS.bodyHardMax}자)`, `중복 설명을 줄여 ${LIMITS.bodyMax}자 이내로 맞추기`);
-  } else if (chars > LIMITS.bodyMax) {
-    add("INFO", "body", `글자 수 ${chars}자: 권장 ${LIMITS.bodyMax}자를 넘었지만 최대치 이내`, `${LIMITS.bodyMax}자 이내로 줄이기`);
+  const range = BODY_RANGE[ctx.mode];
+  const target = `${range.min}~${range.max}자`;
+  if (chars < range.min) {
+    add(chars < range.warnMin ? "WARNING" : "INFO", "body", `글자 수 ${chars}자 (기준 ${target})`, `입력된 작업 단계 설명을 보강해 ${range.min}자 이상으로 늘리기`);
+  } else if (chars > range.max) {
+    add(chars > range.hardMax ? "WARNING" : "INFO", "body", `글자 수 ${chars}자 (기준 ${target})`, `중복 설명을 줄여 ${range.max}자 이내로 맞추기`);
   }
 
   // 5. 사진
@@ -251,6 +256,41 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
   const location = ctx.mode === "field" ? publicLocation(ctx.location) : "";
   if (location && !squash(plainBody).includes(squash(location))) {
     add("WARNING", "body", `본문에 작업 위치 원문이 없음: ${location}`, `"${location}"을(를) 줄이거나 바꾸지 말고 본문에 한 번 넣기`);
+  }
+
+  // 업체 소개와 방문 안내 (현장 글만)
+  if (ctx.mode === "field" && brand) {
+    for (const field of ["body", "ctaLine", "hashtags"] as const) {
+      const found = findAll(field === "body" ? plainBody : texts[field], brand.bannedWork.pattern);
+      if (found.length) {
+        add("ERROR", field, `취급하지 않는 작업: ${found.join(", ")}`, "해당 작업을 언급한 표현을 삭제하고 취급 품목만 남기기");
+      }
+    }
+
+    const { brandNameMin, brandNameMax } = LIMITS;
+    const nameCount = squash(`${plainBody}${draft.ctaLine}`).split(brand.name).length - 1;
+    if (nameCount < brandNameMin || nameCount > brandNameMax) {
+      add("WARNING", "body", `업체명 ${nameCount}회 (기준 ${brandNameMin}~${brandNameMax}회)`, `도입과 마무리를 중심으로 "${brand.name}"을(를) ${brandNameMin}~${brandNameMax}회로 맞추기`);
+    }
+
+    if (ctx.area) {
+      const near = ctx.area.near;
+      const needed = near.slice(0, brand.nearCount);
+      const lastName = (name: string) => name.split(" ").at(-1) ?? name;
+      const mentioned = mentionedAreas(plainBody);
+      const used = near.filter((n) => mentioned.includes(lastName(n)));
+      if (used.length < Math.min(2, needed.length)) {
+        add("WARNING", "body", "마무리에 주변 방문 지역 안내가 부족함", `마무리에 ${needed.join(", ")} 방문 안내를 한 번 넣기`);
+      }
+      const known = mentionedAreas([ctx.area.base, ...near, ctx.region, ctx.location, ctx.title, ctx.memo].join(" / "));
+      const extra = mentioned.filter((n) => !known.includes(n));
+      if (extra.length) {
+        add("WARNING", "body", `입력과 방문 안내에 없는 지역: ${extra.join(", ")}`, "해당 지역명을 빼기");
+      }
+    }
+    if (plainBody.split(/[.!?\n]/).some((t) => (t.match(/인근/g) ?? []).length > 1)) {
+      add("WARNING", "body", "한 문장에 '인근'이 두 번 나옴", "하나를 빼거나 다른 표현으로 바꾸기");
+    }
   }
 
   // 8. 해시태그
