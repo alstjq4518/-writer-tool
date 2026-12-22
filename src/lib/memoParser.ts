@@ -29,7 +29,8 @@ export type ParsedMemo = {
   brand?: Brand;
   /** 4개 업체가 아닌 업체명 */
   foreignCompany: string;
-  titleText: string;
+  /** 최종 제목으로 쓸 원문. 아무것도 고치지 않는다. */
+  title: string;
   keywordText: string;
   locationText: string;
   /** 업체명과 금지 표현을 정리한 메모. 위치는 적힌 그대로 둔다. */
@@ -49,6 +50,7 @@ function removeNames(text: string, names: string[]): string {
 function scrub(text: string, extraNames: string[] = []): string {
   const names = [...extraNames, ...LEGACY_COMPANY_NAMES, ...BRANDS.map((b) => b.name)];
   return removeNames(text, names)
+    .replace(/가스\s?렌지/g, "가스레인지")
     .replace(/철거/g, "분리")
     .replace(/[^\S\n]{2,}/g, " ")
     .trim();
@@ -63,7 +65,6 @@ export function parseMemo(raw: string): ParsedMemo {
   const lines = raw
     .normalize("NFC")
     .slice(0, MEMO_MAX)
-    .replace(/가스\s?렌지/g, "가스레인지")
     .replace(INLINE_LABEL, "\n")
     .split(/\r?\n/);
 
@@ -91,10 +92,10 @@ export function parseMemo(raw: string): ParsedMemo {
   const get = (kind: LabelKind) => scrub(values[kind] ?? "", hidden);
 
   const locationText = get("location");
-  const titleText = get("title") || get("keyword");
+  const title = values.title || values.keyword || "";
   const keywordText = get("keyword") || get("title");
   const cleaned = [
-    ["작업 요약", titleText],
+    ["글 제목", get("title") || get("keyword")],
     ["품목", get("item")],
     ["작업 시간", get("time")],
     ["작업 인원", get("people")],
@@ -107,11 +108,11 @@ export function parseMemo(raw: string): ParsedMemo {
     .join("\n")
     .replace(/\n{3,}/g, "\n\n");
 
-  return { brand, foreignCompany, titleText, keywordText, locationText, cleaned };
+  return { brand, foreignCompany, title, keywordText, locationText, cleaned };
 }
 
-/** 조사나 서술형이 있으면 완성형 제목, 명사만 이어지면 키워드 나열로 본다. */
-export function isCompleteTitle(text: string): boolean {
+/** 조사나 서술형이 있으면 문장형, 명사만 이어지면 키워드 나열로 본다. */
+function isCompleteTitle(text: string): boolean {
   const words = text.trim().split(/\s+/);
   if (words.length < 3) return false;
   if (/(?:[요다까죠]|[?!.])$/.test(text.trim())) return true;
@@ -125,10 +126,11 @@ export function isCompleteTitle(text: string): boolean {
 export type ResolvedMemo = {
   item?: ServiceItem;
   region: string;
+  /** 작업 위치 원문 */
+  location: string;
   /** 최근 글과의 중복 비교에만 쓰는 단지명·건물명 */
   buildings: string[];
   keyword: string;
-  /** 살려 쓸 완성형 제목. 키워드 나열이면 빈 문자열 */
   title: string;
   memo: string;
 };
@@ -154,7 +156,6 @@ export function resolveMemo(
   if (!joinRegion(parts)) parts = findRegion(parsed.cleaned);
   const region = manual.region.trim() || joinRegion(parts) || parsed.locationText.slice(0, 100);
 
-  const complete = isCompleteTitle(parsed.titleText);
   const words = parsed.keywordText.split(/\s+/).filter(Boolean);
   let keyword = sanitizeText(manual.keyword);
   if (!keyword) {
@@ -176,7 +177,8 @@ export function resolveMemo(
     region,
     buildings: findBuildingNames(location, parsed.cleaned),
     keyword,
-    title: complete ? parsed.titleText : "",
+    location,
+    title: parsed.title,
     memo: parsed.cleaned,
   };
 }

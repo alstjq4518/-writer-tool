@@ -104,12 +104,11 @@ function verifyAccessCode(code: string): { valid: boolean; role: string } {
 const DRAFT_SCHEMA = {
   type: "OBJECT",
   properties: {
-    titles: { type: "ARRAY", items: { type: "STRING" } },
     body: { type: "STRING" },
     ctaLine: { type: "STRING" },
     hashtags: { type: "ARRAY", items: { type: "STRING" } },
   },
-  required: ["titles", "body", "ctaLine", "hashtags"],
+  required: ["body", "ctaLine", "hashtags"],
 };
 
 const withThumbnail = (brandId: BrandId) => ({
@@ -129,7 +128,7 @@ function toDraft(value: unknown): Draft | null {
   const body = str(v.body, 20000);
   if (!body) return null;
   return {
-    titles: strList(v.titles),
+    title: str(v.title, 200),
     body,
     ctaLine: str(v.ctaLine),
     hashtags: strList(v.hashtags).map((t) => `#${t.replace(/[#\s]/g, "")}`),
@@ -145,6 +144,8 @@ const TEXT_FIXES: [RegExp, string][] = [
   [/수명\s*연주/g, "수명 연장"],
   [/이상징후/g, "이상 징후"],
   [/찌거기/g, "찌꺼기"],
+  [/깨끗히/g, "깨끗이"],
+  [/진행후/g, "진행 후"],
   // 제외 표현이 섞여 나와도 순화된 말로 바꾼다.
   [/철거/g, "분리"],
 ];
@@ -214,9 +215,10 @@ function parseInput(raw: unknown): GenerateInput | string {
     brandId: brand.id,
     memo,
     itemId: item?.id ?? "",
-    title: safe(v.title, 200),
+    title: str(v.title, 200),
     keyword: safe(v.keyword, 50),
     region,
+    location: safe(v.location, 200),
     facts,
     photoCount,
     slots: { a: slots.a, b: slots.b, c: slots.c },
@@ -227,70 +229,104 @@ function parseInput(raw: unknown): GenerateInput | string {
 /** thumbnail은 AI가 준 원본이라 resolveThumbnail로 정리해서 써야 한다. */
 type GeminiResult = { draft: Draft; thumbnail: unknown } | { error: string; status: number };
 
+const BUSY_MESSAGE = "AI 서버 혼잡으로 실패했습니다. 잠시 후 다시 눌러주세요.";
+const RETRY_DELAYS = [1500, 3000];
+const ATTEMPT_TIMEOUT = 25000;
+// maxDuration(60초) 안에서 예비 모델까지 쓸 수 있도록 전체 시간을 제한한다.
+const TOTAL_BUDGET = 56000;
+const FALLBACK_RESERVE = 20000;
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** retry: 같은 모델 재시도, fallback: 예비 모델로 전환, stop: 다시 해도 소용없는 오류 */
+type Attempt = GeminiResult & { next?: "retry" | "fallback" | "stop" };
+
+async function requestDraft(
+  apiKey: string,
+  model: string,
+  thinkingLevel: "MEDIUM" | "LOW",
+  timeout: number,
+  prompt: Prompt,
+  temperature: number,
+  responseSchema: object
+): Promise<Attempt> {
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+      signal: AbortSignal.timeout(timeout),
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: prompt.system }] },
+        contents: [{ role: "user", parts: [{ text: prompt.user }] }],
+        generationConfig: {
+          temperature,
+          maxOutputTokens: 8192,
+          responseMimeType: "application/json",
+          responseSchema,
+          thinkingConfig: { thinkingLevel },
+        },
+      }),
+    });
+
+    const data = await res.json();
+    if (res.ok) {
+      const text =
+        data?.candidates?.[0]?.content?.parts
+          ?.map((p: { text?: string }) => p.text || "")
+          .join("")
+          .trim() || "";
+      const parsed = parseDraft(text);
+      if (parsed) return parsed;
+      return { error: "AI 응답 형식이 올바르지 않습니다. 다시 시도해 주세요.", status: 502, next: "retry" };
+    }
+
+    const message: string = data?.error?.message || "Gemini 호출 실패";
+    if (res.status === 404 || /not found|not supported/i.test(message)) {
+      cachedFlashModels = null;
+      return { error: message, status: res.status, next: "fallback" };
+    }
+    if (res.status === 429 || res.status >= 500 || /high demand|overloaded/i.test(message)) {
+      return { error: BUSY_MESSAGE, status: 503, next: "retry" };
+    }
+    return { error: message, status: res.status, next: "stop" };
+  } catch {
+    // 시간 초과는 같은 모델을 다시 기다리지 않고 예비 모델로 넘어간다.
+    return { error: BUSY_MESSAGE, status: 503, next: "fallback" };
+  }
+}
+
 async function callGemini(
   apiKey: string,
   prompt: Prompt,
   temperature: number,
   responseSchema: object
 ): Promise<GeminiResult> {
-  const flashModels = await resolveFastFlashModels(apiKey);
-  const plan = flashModels.map((m, idx) => ({
-    model: m,
-    thinkingLevel: idx === 0 ? "MEDIUM" : "LOW",
-  }));
+  const deadline = Date.now() + TOTAL_BUDGET;
+  const [primary, ...others] = await resolveFastFlashModels(apiKey);
+  // "-latest"는 기본 모델과 같은 모델을 가리킬 수 있어 버전이 적힌 모델을 먼저 고른다.
+  const fallback = others.find((m) => !m.endsWith("-latest")) ?? others[0];
+  const attempt = (model: string, level: "MEDIUM" | "LOW", reserve: number) =>
+    requestDraft(
+      apiKey,
+      model,
+      level,
+      Math.max(1000, Math.min(ATTEMPT_TIMEOUT, deadline - Date.now() - reserve)),
+      prompt,
+      temperature,
+      responseSchema
+    );
 
-  let lastError = "응답이 지연되고 있습니다. 잠시 후 다시 눌러주세요.";
-  let lastStatus = 504;
-
-  for (const step of plan) {
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${step.model}:generateContent`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-          signal: AbortSignal.timeout(25000),
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: prompt.system }] },
-            contents: [{ role: "user", parts: [{ text: prompt.user }] }],
-            generationConfig: {
-              temperature,
-              maxOutputTokens: 8192,
-              responseMimeType: "application/json",
-              responseSchema,
-              thinkingConfig: { thinkingLevel: step.thinkingLevel },
-            },
-          }),
-        }
-      );
-
-      const data = await res.json();
-      if (res.ok) {
-        const text =
-          data?.candidates?.[0]?.content?.parts
-            ?.map((p: { text?: string }) => p.text || "")
-            .join("")
-            .trim() || "";
-        const parsed = parseDraft(text);
-        if (parsed) return parsed;
-        lastError = "AI 응답 형식이 올바르지 않습니다. 다시 시도해 주세요.";
-        lastStatus = 502;
-        continue;
-      }
-
-      lastError = data?.error?.message || "Gemini 호출 실패";
-      lastStatus = res.status;
-
-      if (res.status === 404 || /not found|not supported/i.test(lastError)) {
-        cachedFlashModels = null;
-      }
-    } catch {
-      lastError = "구글 AI 서버 응답이 지연되고 있습니다. 잠시 후 다시 눌러주세요.";
-      lastStatus = 504;
-    }
+  let result = await attempt(primary, "MEDIUM", FALLBACK_RESERVE);
+  for (const delay of RETRY_DELAYS) {
+    if (!("error" in result) || result.next !== "retry") break;
+    if (deadline - Date.now() - delay < FALLBACK_RESERVE) break;
+    await sleep(delay);
+    result = await attempt(primary, "MEDIUM", FALLBACK_RESERVE);
   }
-
-  return { error: lastError, status: lastStatus };
+  if ("error" in result && result.next !== "stop" && fallback) {
+    result = await attempt(fallback, "LOW", 0);
+  }
+  return result;
 }
 
 const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
@@ -336,7 +372,7 @@ export async function POST(req: NextRequest) {
       const touched = new Set(issues.map((i) => i.field));
       const fixed = result.draft;
       const merged: Draft = {
-        titles: touched.has("titles") ? fixed.titles : draft.titles,
+        title: draft.title,
         body: touched.has("body") ? fixed.body : draft.body,
         ctaLine: input.warmup ? "" : touched.has("ctaLine") ? fixed.ctaLine : draft.ctaLine,
         hashtags: touched.has("hashtags") ? fixed.hashtags : draft.hashtags,
@@ -346,7 +382,7 @@ export async function POST(req: NextRequest) {
 
     const result = await callGemini(apiKey, buildDraftPrompt(input), 0.7, withThumbnail(input.brandId));
     if ("error" in result) return fail(result.error, result.status);
-    const { draft } = result;
+    const draft: Draft = { ...result.draft, title: input.mode === "info" ? input.topic : input.title };
     return NextResponse.json({
       draft: input.warmup ? { ...draft, ctaLine: "" } : draft,
       thumbnail: resolveThumbnail(result.thumbnail, input, draft),

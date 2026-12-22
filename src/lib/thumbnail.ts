@@ -130,7 +130,7 @@ function buildFallback(input: GenerateInput, draft: Draft): Thumbnail {
     (brand && input.mode === "info" ? guessItem(brand, input.topic) : undefined);
   const subject = clean(input.keyword) || item?.keywords[0] || "생활 설비 점검";
   const kind = input.mode === "info" ? "확인 기준" : "현장 기록";
-  const title = draft.titles.map((t) => clean(t)).find(Boolean) || `${subject} ${kind}`;
+  const title = clean(draft.title) || `${subject} ${kind}`;
   const [titleLine1, titleLine2] = splitInTwo(title);
   const tags = [...draft.hashtags.map((t) => t.replace(/^#/, "")), subject, kind, "점검 순서", "마감 확인"]
     .map((t) => clean(t))

@@ -53,7 +53,7 @@ const SEVERITY_STYLE: Record<Severity, string> = {
 };
 
 const FIELD_LABEL: Record<keyof Draft, string> = {
-  titles: "제목",
+  title: "제목",
   body: "본문",
   ctaLine: "유도 멘트",
   hashtags: "해시태그",
@@ -84,8 +84,8 @@ function loadWarmup(): Partial<Record<BrandId, boolean>> {
 }
 
 /** 네이버 에디터에 붙여 넣을 순수 텍스트. 맨 마지막 줄이 ctaLine이다. */
-function toPlainText(draft: Draft, titleIndex: number): string {
-  return [draft.titles[titleIndex] ?? "", draft.body, draft.hashtags.join(" "), draft.ctaLine]
+function toPlainText(draft: Draft): string {
+  return [draft.title, draft.body, draft.hashtags.join(" "), draft.ctaLine]
     .map((part) =>
       part
         .replace(/<\/?[a-z][^>]*>/gi, "")
@@ -125,7 +125,6 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
   const [tip, setTip] = useState("");
 
   const [result, setResult] = useState<Result | null>(null);
-  const [titleIndex, setTitleIndex] = useState(0);
   const [busy, setBusy] = useState<"" | "generate" | "fix">("");
   const [errorMsg, setErrorMsg] = useState("");
   const [copied, setCopied] = useState(false);
@@ -210,7 +209,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     } else {
       input = {
         mode, brandId: brand.id, memo: resolved.memo, itemId: resolved.item?.id ?? "",
-        title: resolved.title, keyword: resolved.keyword, region: resolved.region,
+        title: resolved.title, keyword: resolved.keyword, region: resolved.region, location: resolved.location,
         facts: Object.fromEntries(FACT_FIELDS.map((f) => [f.key, sanitizeText(facts[f.key])])) as Facts,
         photoCount, slots, warmup,
       };
@@ -219,7 +218,6 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     const data = await request({ action: "generate", input });
     if (data) {
       setResult({ id: newResultId(), input, draft: data.draft, thumbnail: data.thumbnail, buildings: resolved.buildings });
-      setTitleIndex(0);
       setCopied(false);
     }
     setBusy("");
@@ -232,7 +230,6 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     if (data) {
       const { draft } = data;
       setResult({ ...result, draft });
-      setTitleIndex((i) => (i < draft.titles.length ? i : 0));
       setCopied(false);
     }
     setBusy("");
@@ -244,11 +241,21 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     setCopied(false);
   };
 
+  const handleCopyTitle = async () => {
+    if (!result || blocked) return;
+    setErrorMsg("");
+    try {
+      await navigator.clipboard.writeText(result.draft.title.trim());
+    } catch {
+      setErrorMsg("클립보드에 복사하지 못했습니다. 브라우저의 클립보드 권한을 확인하세요.");
+    }
+  };
+
   const handleCopy = async () => {
     if (!result || blocked) return;
     setErrorMsg("");
     try {
-      await navigator.clipboard.writeText(toPlainText(result.draft, titleIndex));
+      await navigator.clipboard.writeText(toPlainText(result.draft));
     } catch {
       setErrorMsg("클립보드에 복사하지 못했습니다. 브라우저의 클립보드 권한을 확인하세요.");
       return;
@@ -260,7 +267,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
         id: result.id,
         brandId: input.brandId,
         warmup: input.warmup,
-        title: result.draft.titles[titleIndex] ?? "",
+        title: result.draft.title,
         createdAt: new Date().toISOString(),
       };
       if (input.mode === "info") {
@@ -378,7 +385,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                 )}
                 {excludedInTopic.length > 0 && (
                   <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
-                    제외 품목({excludedInTopic.map((e) => e.label).join(", ")})이 들어 있습니다. 글에서는 이 표현을 빼고 씁니다.
+                    제외 품목({excludedInTopic.map((e) => e.label).join(", ")})이 들어 있습니다. 본문에서는 이 표현을 빼고 쓰지만 제목은 원문 그대로 들어갑니다. &quot;철거&quot;가 아닌 품목은 제목에서 직접 고쳐야 복사할 수 있습니다.
                   </p>
                 )}
 
@@ -446,7 +453,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                 {parsedMemo.cleaned && (
                   <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
                     <p>지역: {resolved.region || "찾지 못함 (지역명 없이 작성)"}</p>
-                    <p>제목: {resolved.title ? `"${resolved.title}" 살리기` : "새로 만들기"}</p>
+                    <p>제목: {resolved.title || "없음 (결과 화면에서 직접 입력하세요)"}</p>
                     <p>품목: {resolved.item?.label ?? `${brand.name} 취급 품목을 찾지 못함`}</p>
                     <p>핵심 키워드: {resolved.keyword || "찾지 못함 (AI가 메모에서 정합니다)"}</p>
                     {outsideTarget && (
@@ -603,6 +610,29 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                 </p>
 
                 <div>
+                  <label htmlFor="post-title" className="mb-2 block text-sm font-semibold">제목</label>
+                  <div className="flex gap-2">
+                    <input
+                      id="post-title"
+                      value={result.draft.title}
+                      disabled={busy !== ""}
+                      onChange={(e) => editDraft({ title: e.target.value })}
+                      maxLength={200}
+                      placeholder="메모에 제목이 없습니다. 직접 입력하세요"
+                      className={inputClass}
+                    />
+                    <button
+                      type="button"
+                      onClick={handleCopyTitle}
+                      disabled={blocked || !result.draft.title.trim()}
+                      className="shrink-0 rounded-lg border border-slate-300 px-3 text-sm hover:bg-slate-50 disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      제목 복사
+                    </button>
+                  </div>
+                </div>
+
+                <div>
                   <h2 className="mb-2 text-sm font-semibold">검수 결과</h2>
                   {issues.length === 0 ? (
                     <p className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
@@ -630,32 +660,6 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                 </div>
 
                 <fieldset disabled={busy !== ""} className="space-y-4">
-                  <div>
-                    <h2 className="mb-2 text-sm font-semibold">제목 후보</h2>
-                    <div className="space-y-2">
-                      {result.draft.titles.map((title, i) => (
-                        <div key={i} className="flex items-center gap-2">
-                          <input
-                            type="radio"
-                            name="title"
-                            aria-label={`제목 ${i + 1} 선택`}
-                            checked={titleIndex === i}
-                            onChange={() => { setTitleIndex(i); setCopied(false); }}
-                            className="accent-slate-900"
-                          />
-                          <input
-                            aria-label={`제목 ${i + 1}`}
-                            value={title}
-                            onChange={(e) =>
-                              editDraft({ titles: result.draft.titles.map((t, n) => (n === i ? e.target.value : t)) })
-                            }
-                            className={inputClass}
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
                   <label className="block text-sm font-semibold">
                     <span className="mb-2 block">
                       본문{" "}

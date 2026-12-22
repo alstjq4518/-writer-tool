@@ -11,7 +11,7 @@ import {
   type Draft,
   type GenerateInput,
 } from "../config/brands";
-import { UNIT_PATTERN } from "./location";
+import { UNIT_PATTERN, publicLocation } from "./location";
 
 export type Severity = "ERROR" | "WARNING" | "INFO";
 export type DraftField = keyof Draft;
@@ -62,12 +62,6 @@ function findAll(text: string, pattern: RegExp): string[] {
   return Array.from(new Set(Array.from(text.matchAll(pattern), (m) => m[0].trim())));
 }
 
-function countKeyword(text: string, keyword: string): number {
-  const needle = keyword.replace(/\s/g, "").toLowerCase();
-  if (!needle) return 0;
-  return text.replace(/\s/g, "").toLowerCase().split(needle).length - 1;
-}
-
 /** 고객 말 인용과 Q. 줄은 업체 문체가 아니므로 문체 검사에서 뺀다. */
 function narrationOnly(text: string): string {
   return stripPhotoTags(text)
@@ -86,7 +80,7 @@ export function validateDraft(draft: Draft, ctx: GenerateInput): Issue[] {
 
   const brand = getBrand(ctx.brandId);
   const texts: Record<DraftField, string> = {
-    titles: draft.titles.join("\n"),
+    title: draft.title,
     body: draft.body,
     ctaLine: draft.ctaLine,
     hashtags: draft.hashtags.join("\n"),
@@ -104,6 +98,8 @@ export function validateDraft(draft: Draft, ctx: GenerateInput): Issue[] {
     }
 
     for (const item of EXCLUDED_ITEMS) {
+      // 제목은 원문 그대로 쓰므로 "철거"가 있어도 막지 않는다.
+      if (field === "title" && item.label === "철거") continue;
       const found = findAll(text, item.pattern);
       if (found.length) add("ERROR", field, `제외 품목(${item.label}): "${found.join('", "')}"`, item.hint);
     }
@@ -114,6 +110,9 @@ export function validateDraft(draft: Draft, ctx: GenerateInput): Issue[] {
     if (otherNames.length) {
       add("ERROR", field, `다른 업체명 노출: ${otherNames.join(", ")}`, "다른 업체명을 삭제하고 문장을 자연스럽게 잇기");
     }
+
+    // 제목은 원문을 그대로 쓰므로 복사를 막아야 하는 항목까지만 검사한다.
+    if (field === "title") continue;
 
     // 위치는 메모대로 쓰되, 세대를 특정하는 동·호수만 알려 준다. 복사는 막지 않는다.
     const units = findAll(text, UNIT_PATTERN);
@@ -166,7 +165,7 @@ export function validateDraft(draft: Draft, ctx: GenerateInput): Issue[] {
 
   // 3. 문체
   for (const rule of brand?.styleRules ?? []) {
-    const targets: DraftField[] = rule.includeTitles ? ["titles", "body", "ctaLine"] : ["body", "ctaLine"];
+    const targets: DraftField[] = ["body", "ctaLine"];
     const counts = targets.map((field) => ({
       field,
       count: Array.from(narrationOnly(texts[field]).matchAll(rule.pattern)).length,
@@ -180,7 +179,7 @@ export function validateDraft(draft: Draft, ctx: GenerateInput): Issue[] {
         field,
         `문체 위반: ${rule.label} ${count}곳`,
         allow
-          ? `제목·본문·유도 멘트를 합쳐 ${allow}개 이내로 줄이기`
+          ? `본문과 유도 멘트를 합쳐 ${allow}개 이내로 줄이기`
           : `해당 부분만 업체 문체(${brand?.tone})로 고치기`
       );
     }
@@ -231,29 +230,22 @@ export function validateDraft(draft: Draft, ctx: GenerateInput): Issue[] {
     add("INFO", "body", "설명 없이 사진이 3장 이상 이어짐", "사진 1~2장마다 설명 2~3문장 넣기");
   }
 
-  // 6. 핵심 키워드 (비어 있으면 검사하지 않음)
-  const inBody = countKeyword(plainBody, ctx.keyword);
-  if (ctx.keyword && (inBody < LIMITS.keywordBodyMin || inBody > LIMITS.keywordBodyMax)) {
-    add("WARNING", "body", `본문 키워드 "${ctx.keyword}" ${inBody}회 (기준 ${LIMITS.keywordBodyMin}~${LIMITS.keywordBodyMax}회)`, `본문의 "${ctx.keyword}"를 ${LIMITS.keywordBodyMin}~${LIMITS.keywordBodyMax}회로 맞추기`);
-  }
-  // 메모의 제목을 살린 1번 후보는 키워드·지역 검사에서 뺀다.
-  const keepsTitle = ctx.mode === "field" && ctx.title !== "";
-  // 정보성 글은 붙여넣은 원문 제목이 우선이므로 제목의 키워드·지역은 검사하지 않는다.
-  const badTitles = ctx.mode === "info" || !ctx.keyword ? [] : draft.titles.flatMap((t, i) => (countKeyword(t, ctx.keyword) === 1 || (i === 0 && keepsTitle) ? [] : [i + 1]));
-  if (badTitles.length) {
-    add("WARNING", "titles", `키워드가 1회가 아닌 제목: ${badTitles.join(", ")}번`, `각 제목에 "${ctx.keyword}"를 정확히 1회 넣기`);
+  // 6. 핵심 키워드: 붙은 문구의 횟수가 아니라 주요 단어가 본문에 흩어져 있는지 본다.
+  const words = ctx.keyword.split(/\s+/).filter((w) => w.length >= 2);
+  const squash = (t: string) => t.replace(/\s/g, "").toLowerCase();
+  const blocks = plainBody.split(/\n\s*\n/).map(squash);
+  const missing = words.filter((w) => !blocks.some((b) => b.includes(squash(w))));
+  const covered = blocks.filter((b) => words.some((w) => b.includes(squash(w)))).length;
+  if (missing.length) {
+    add("WARNING", "body", `본문에 없는 키워드 단어: ${missing.join(", ")}`, `${missing.join(", ")}을(를) 본문에 자연스럽게 넣기`);
+  } else if (words.length && covered < 2) {
+    add("WARNING", "body", "키워드 단어가 한 문단에만 몰려 있음", `${words.join(", ")}을(를) 여러 문단에 자연스럽게 나눠 넣기`);
   }
 
-  // 7. 제목
-  if (draft.titles.length !== LIMITS.titleCount) {
-    add("WARNING", "titles", `제목 후보 ${draft.titles.length}개 (기준 ${LIMITS.titleCount}개)`, `제목 후보를 ${LIMITS.titleCount}개로 맞추기`);
-  }
-  if (draft.titles.some((t) => /[|/]|,.*,/.test(t))) {
-    add("WARNING", "titles", "키워드 나열형으로 보이는 제목이 있음", "구분 기호 없이 문장형 제목으로 고치기");
-  }
-  const regionWords = ctx.region.split(/\s+/).filter(Boolean).map((w) => (w.length > 2 ? w.replace(/[시구동]$/, "") : w));
-  if (ctx.mode === "field" && regionWords.length && draft.titles.slice(keepsTitle ? 1 : 0).some((t) => !regionWords.some((w) => t.includes(w)))) {
-    add("INFO", "titles", "지역명이 없는 제목이 있음", "제목에 세부 지역 넣기");
+  // 7. 작업 위치 원문
+  const location = ctx.mode === "field" ? publicLocation(ctx.location) : "";
+  if (location && !squash(plainBody).includes(squash(location))) {
+    add("WARNING", "body", `본문에 작업 위치 원문이 없음: ${location}`, `"${location}"을(를) 줄이거나 바꾸지 말고 본문에 한 번 넣기`);
   }
 
   // 8. 해시태그
@@ -265,8 +257,8 @@ export function validateDraft(draft: Draft, ctx: GenerateInput): Issue[] {
   const paragraphs = plainBody.split(/\n\s*\n/).map(sentenceCount).filter((n) => n > 0);
   if (paragraphs.some((n) => n > 4)) {
     add("INFO", "body", "4문장을 넘는 문단이 있음", "긴 문단 나누기");
-  } else if (paragraphs.length > 3 && !paragraphs.some((n) => n >= 3)) {
-    add("INFO", "body", "짧은 문단만 이어짐", "3~4줄 문단을 불규칙하게 섞기");
+  } else if (paragraphs.filter((n) => n === 1).length > paragraphs.length / 2) {
+    add("INFO", "body", "한 문장짜리 문단이 많음", "2~3문장 단위로 문단 묶기");
   }
 
   const order: Record<Severity, number> = { ERROR: 0, WARNING: 1, INFO: 2 };
@@ -277,7 +269,7 @@ export function hasError(issues: Issue[]): boolean {
   return issues.some((i) => i.severity === "ERROR");
 }
 
-/** 자동 교정 대상. INFO는 참고용이라 재요청하지 않는다. */
+/** 자동 교정 대상. INFO는 참고용이고, 제목은 사용자가 직접 고친다. */
 export function fixableIssues(issues: Issue[]): Issue[] {
-  return issues.filter((i) => i.severity !== "INFO");
+  return issues.filter((i) => i.severity !== "INFO" && i.field !== "title");
 }

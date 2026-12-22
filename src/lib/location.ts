@@ -3,6 +3,12 @@ import { TARGET_REGIONS } from "../config/brands";
 /** 세대나 점포를 특정하는 동·호수, 층·호수 (101동 1204호, 1층 102호) */
 export const UNIT_PATTERN = /(?:(?:\d{1,4}|(?<![A-Za-z])[A-Za-z])\s*동|(?:지하\s*)?\d{1,3}\s*층)\s*\d{1,4}\s*호(?!기|선|점|차)/g;
 
+const HOUSE_UNIT = /(?:\d{1,4}|(?<![A-Za-z])[A-Za-z])\s*동\s*\d{1,4}\s*호(?!기|선|점|차)/g;
+
+/** 본문에 그대로 넣을 위치. 세대를 특정하는 동·호수만 빼고 원문을 유지한다. */
+export const publicLocation = (location: string) =>
+  location.replace(HOUSE_UNIT, "").replace(/\s{2,}/g, " ").replace(/^[\s,]+|[\s,]+$/g, "");
+
 const NOT_DONG =
   /^(?!정자동$).*(?:작동|자동|수동|이동|활동|공동|연동|진동|가동|구동|전동|행동|변동|유동|아동|운동|노동|반동|충동|기동|시동|출동|냉동|부동|소동|감동|미동|합동|협동|거동|발동)$/;
 const DONG = /(?<![가-힣\d])[가-힣]{1,4}\d?동(?=\s|$|[,.)·]|에서|에|의|입니다)/g;

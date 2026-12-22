@@ -13,6 +13,7 @@ import {
   type InfoInput,
 } from "../config/brands";
 import { countBodyChars, redactPhoneNumbers, type Issue } from "./validator";
+import { publicLocation } from "./location";
 import { thumbnailRules } from "./thumbnail";
 
 export type Prompt = { system: string; user: string };
@@ -40,16 +41,20 @@ function commonRules(input: GenerateInput): string {
 - 가격, 날짜, 아파트명, 통계, 고객 사례를 지어내지 않습니다. 원인은 단정하지 말고 가능성과 확인 방법으로 설명합니다.
 - "(미입력)" 항목은 글에서 언급하지 않습니다. 지역이 미입력이면 지역명을 쓰지 않습니다.${
           input.warmup
-            ? "\n- 워밍업 모드이므로 제목, 본문, 해시태그 어디에도 지역명과 업체명을 쓰지 않습니다. 제목/주제 원문에 들어 있어도 그 표현만 뺍니다."
+            ? "\n- 워밍업 모드이므로 본문과 해시태그 어디에도 지역명과 업체명을 쓰지 않습니다. 제목/주제 원문에 들어 있어도 그 표현만 뺍니다."
             : ""
         }`
-      : `- 현장 정보에 적힌 내용만 사실로 씁니다. 없는 수치, 모델명, 가격, 소요 시간, 보증, 고객 반응을 지어내지 않습니다. 공감 표현도 입력된 증상에서 짐작되는 불편까지만 씁니다.
-- "(미입력)" 항목은 글에서 언급하지 않습니다. 분량이 모자라면 입력된 증상과 원인을 풀어 설명하거나 일반적인 확인 방법을 적습니다.
+      : `- 현장 정보에 적힌 내용만 사실로 씁니다. 없는 원인, 수치, 모델명, 장비, 가격, 소요 시간, 보증, 고객 반응을 지어내지 않습니다. 공감 표현도 입력된 증상에서 짐작되는 불편까지만 씁니다.
+- "(미입력)" 항목은 글에서 언급하지 않습니다. 분량은 없는 사실이 아니라 입력된 작업 단계에 대한 일반적인 설명으로 채웁니다.
 - 원인이 적혀 있지 않으면 이 현장의 원인을 특정하지 않습니다. 사후 안내가 없으면 관리 방법은 일반적인 내용으로만 쓰고, 이 현장에서 안내했다고 쓰지 않습니다.
 - 글 구성에 맞추려고 없던 고객 질문이나 대화를 실제 있었던 일처럼 쓰지 않습니다. 질문은 독자가 궁금해할 내용으로 씁니다.
 - 사진 장면은 입력된 작업 범위 안에서만 정합니다.
 - 작업 시간과 인원은 입력에 적힌 경우에만 씁니다.
-- 위치는 입력에 적힌 시·구·동, 지번·도로명, 단지명, 상가명을 그대로 써도 됩니다. 입력에 없는 위치는 짐작해 만들지 않습니다.
+- ${
+          publicLocation(input.location)
+            ? `작업 위치 "${publicLocation(input.location)}"을(를) 시·구·동, 번지수, 도로명, 단지명, 상가명까지 줄이거나 바꾸지 말고 본문에 최소 1회 원문 그대로 씁니다.`
+            : "현장 정보에 적힌 위치는 번지수, 도로명, 단지명, 상가명까지 생략 없이 원문 그대로 본문에 최소 1회 씁니다."
+        } 입력에 없는 위치는 짐작해 만들지 않습니다.
 - 세대를 특정하는 동·호수(예: 101동 1204호)는 쓰지 않습니다.
 - 지역이 "(미입력)"이고 현장 정보에도 위치가 없으면 지역명을 쓰지 않습니다.`;
 
@@ -64,7 +69,8 @@ ${factRules}
 - 마크다운 기호(**, ##, -)와 HTML, 이모지.
 
 [출력]
-- JSON 하나만 출력합니다: titles(문자열 ${LIMITS.titleCount}개), body(문자열), ctaLine(문자열), hashtags(문자열 배열).
+- JSON 하나만 출력합니다: body(문자열), ctaLine(문자열), hashtags(문자열 배열).
+- 글 제목은 이미 정해져 있으므로 출력하지 않고, 본문 첫 줄에도 적지 않습니다. 본문은 그 제목이 말하는 내용에 맞춥니다.
 - ctaLine: ${
     input.warmup
       ? '워밍업 모드이므로 반드시 빈 문자열(""). 본문에도 문의·상담·링크·안내글·사진 전달을 유도하는 문장을 넣지 않습니다.'
@@ -90,7 +96,7 @@ function inputSummary(input: GenerateInput): string {
   const facts = FACT_FIELDS.filter((f) => !input.memo || input.facts[f.key].trim())
     .map((f) => `- ${f.label}: ${input.facts[f.key].trim() || "(미입력)"}`)
     .join("\n");
-  return `${input.title ? `입력 제목: ${input.title}\n` : ""}지역: ${input.region || "(미입력)"}
+  return `지역: ${input.region || "(미입력)"}
 현장 정보:
 ${[input.memo, facts].filter(Boolean).join("\n")}`;
 }
@@ -119,18 +125,12 @@ ${brandSection(brand)}
       : "이 주제에 맞는 실전 작업자 기준 체크 팁 1~2가지를 스스로 판단해 본문에 자연스럽게 녹입니다. 널리 통용되는 확인 방법만 씁니다."
   }${input.warmup ? "" : `\n- ctaLine: 업체 지침은 "${brand.ctaGuide}".`}
 
-[제목]
-- 정확히 ${LIMITS.titleCount}개. 첫 번째는 입력된 제목/주제 원문을 최대한 그대로 살린 버전, 두 번째는 같은 주제의 질문형, 세 번째는 같은 주제의 주의형입니다.
-- 키워드 나열과 구분 기호(|, /, 쉼표 나열)는 쓰지 않습니다.
-
 [본문]
 - 공백과 [사진N] 태그를 제외하고 ${LIMITS.bodyMin}~${LIMITS.bodyMax}자. 최대 ${LIMITS.bodyHardMax}자를 넘기지 않습니다.
 - ${
-    input.keyword
-      ? `핵심 키워드 "${input.keyword}"를 띄어쓰기까지 그대로`
-      : "제목/주제에서 뽑은 2~3단어짜리 핵심 표현 하나를"
-  } ${LIMITS.keywordBodyMin}~${LIMITS.keywordBodyMax}회 씁니다.
-- 1~2줄 문단과 3~4줄 문단을 불규칙하게 섞고, 문단 사이는 빈 줄로 띄웁니다.
+    input.keyword ? `핵심 키워드의 단어(${input.keyword.split(/\s+/).join(", ")})를` : "제목/주제의 주요 단어를"
+  } 여러 문단에 자연스럽게 나눠 씁니다. 같은 문구를 통째로 반복하지 않습니다.
+- 2~3문장 단위로 문단을 묶고, 문단 사이는 빈 줄로 띄웁니다.
 - 사진 태그는 [사진1: 장면] 형태로 단독 줄에 씁니다. 주제에 필요한 만큼 ${LIMITS.infoPhotoMin}~${LIMITS.infoPhotoMax}개를 1번부터 순서대로 넣고, 관련 설명 가까이에 둡니다.
 
 [해시태그]
@@ -163,19 +163,14 @@ ${brandSection(brand)}
   }
 - 도입·전개·마무리 같은 구성 이름은 글에 적지 않습니다.
 
-[제목]
-- 후보 ${LIMITS.titleCount}개. ${
-    input.title
-      ? "첫 번째는 입력 제목을 그대로 쓰되 금지어와 동·호수만 고칩니다. 두 번째는 같은 내용의 질문형, 세 번째는 주의형입니다."
-      : "질문형, 증상형, 주의형을 하나씩 새로 씁니다."
-  }
-- ${input.region ? "지역 + " : ""}증상/상황 + 작업 결과가 드러나는 문장형. 키워드 나열과 구분 기호(|, /, 쉼표 나열)는 쓰지 않습니다.
-- ${input.keyword ? `${input.title ? "두 번째와 세 번째" : "각"} 제목에 핵심 키워드를 정확히 1회 넣습니다.` : "각 제목에 작업을 가리키는 짧은 표현을 1회 넣습니다."}
-
 [본문]
 - 공백과 [사진N] 태그를 제외하고 ${LIMITS.bodyMin}~${LIMITS.bodyMax}자. 최대 ${LIMITS.bodyHardMax}자를 넘기지 않습니다.
-- ${input.keyword ? "핵심 키워드를 띄어쓰기까지 그대로" : "작업을 가리키는 2~3단어 표현 하나를"} ${LIMITS.keywordBodyMin}~${LIMITS.keywordBodyMax}회 씁니다.
-- 1~2줄 문단과 3~4줄 문단을 불규칙하게 섞고, 문단 사이는 빈 줄로 띄웁니다.
+- 메모에 적힌 작업 단계를 순서대로 다루고, 단계마다 왜 필요한지, 왜 그 순서로 진행하는지, 이후 관리할 때 볼 점을 풀어 써서 분량을 채웁니다. 이 설명은 일반적으로 통하는 내용으로만 쓰고, 이 현장에서 있었던 일처럼 꾸미지 않습니다.
+- 메모의 오타, 띄어쓰기, 메모체는 자연스러운 문장으로 고쳐 씁니다. 예: "분리 진행후" → "분리한 뒤", "깨끗히" → "깨끗이". 위치와 규격·수치는 고치지 않습니다.
+- ${
+    input.keyword ? `핵심 키워드의 단어(${input.keyword.split(/\s+/).join(", ")})를` : "작업을 가리키는 주요 단어를"
+  } 여러 문단에 자연스럽게 나눠 씁니다. 같은 문구를 통째로 반복하지 않습니다.
+- 2~3문장 단위로 문단을 묶고, 문단 사이는 빈 줄로 띄웁니다.
 - 사진 태그는 [사진1: 장면] 형태로 단독 줄에 씁니다. 1번부터 순서대로 정확히 ${input.photoCount}개.
 - 사진 1~2장마다 설명 2~3문장을 붙입니다.
 
@@ -196,10 +191,11 @@ ${inputSummary(input)}`;
 
 export function buildFixPrompt(input: GenerateInput, draft: Draft, issues: Issue[]): Prompt {
   const brand = requireBrand(input);
-  const keep =
-    input.mode === "info"
-      ? `${input.keyword ? `핵심 키워드 "${input.keyword}"는 본문 ${LIMITS.keywordBodyMin}~${LIMITS.keywordBodyMax}회, ` : ""}사진 태그는 ${LIMITS.infoPhotoMin}~${LIMITS.infoPhotoMax}개를 유지합니다. 첫 번째 제목은 입력된 제목/주제 원문을 살립니다.`
-      : `${input.keyword ? `핵심 키워드 "${input.keyword}"는 본문 ${LIMITS.keywordBodyMin}~${LIMITS.keywordBodyMax}회·제목마다 1회${input.title ? "(입력 제목을 살린 첫 번째 제목은 예외)" : ""}, ` : ""}사진 태그 ${input.photoCount}개를 유지합니다.`;
+  const photos =
+    input.mode === "info" ? `${LIMITS.infoPhotoMin}~${LIMITS.infoPhotoMax}개` : `${input.photoCount}개`;
+  const keep = `사진 태그는 ${photos}를 유지합니다.${
+    input.keyword ? ` 핵심 키워드의 단어(${input.keyword.split(/\s+/).join(", ")})는 여러 문단에 남겨 둡니다.` : ""
+  }`;
 
   const system = `당신은 블로그 원고 교정자입니다. 검수에서 지적된 항목만 최소한으로 고칩니다.
 
@@ -222,7 +218,7 @@ ${list}
 ${redactPhoneNumbers(inputSummary(input))}
 
 원고 JSON:
-${JSON.stringify(draft)}`;
+${JSON.stringify({ body: draft.body, ctaLine: draft.ctaLine, hashtags: draft.hashtags })}`;
 
   return { system, user };
 }

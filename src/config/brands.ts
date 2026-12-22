@@ -12,8 +12,6 @@ export type ServiceItem = {
 export type StyleRule = {
   label: string;
   pattern: RegExp;
-  /** 제목까지 검사할지 여부 (기본은 본문과 ctaLine만) */
-  includeTitles?: boolean;
   /** 글 전체에서 허용하는 개수 (기본 0) */
   allow?: number;
 };
@@ -88,8 +86,8 @@ export const BRANDS: Brand[] = [
         label: "딱딱한 보고서체(~하였습니다/~처리함)",
         pattern: /(하였습니다|처리하였습니다|진행하였습니다|완료하였습니다|처리함|실시함|완료함)/g,
       },
-      { label: "과장·호객 표현(지금 당장/무조건)", pattern: /지금\s?당장|무조건/g, includeTitles: true },
-      { label: "느낌표 남발", pattern: /[!！]/g, includeTitles: true, allow: 1 },
+      { label: "과장·호객 표현(지금 당장/무조건)", pattern: /지금\s?당장|무조건/g },
+      { label: "느낌표 남발", pattern: /[!！]/g, allow: 1 },
     ],
     mainEnding: "haeyo",
     offScopeTerms: ["도어락"],
@@ -267,11 +265,8 @@ export const LIMITS = {
   photoDefault: 10,
   infoPhotoMin: 3,
   infoPhotoMax: 8,
-  keywordBodyMin: 3,
-  keywordBodyMax: 5,
   hashtagMin: 5,
   hashtagMax: 8,
-  titleCount: 3,
 };
 
 /** 현장 글 입력 */
@@ -282,10 +277,12 @@ export type FieldInput = {
   memo: string;
   /** 메모에서 품목·키워드·지역을 찾지 못하면 빈 문자열 */
   itemId: string;
-  /** 메모에 적힌 완성형 제목. 없으면 빈 문자열 */
+  /** 메모에 적힌 제목 원문. 없으면 빈 문자열 */
   title: string;
   keyword: string;
   region: string;
+  /** 메모에 적힌 작업 위치 원문. 본문에 그대로 한 번 이상 들어가야 한다. */
+  location: string;
   facts: Facts;
   photoCount: number;
   slots: SlotCombo;
@@ -308,7 +305,8 @@ export type InfoInput = {
 export type GenerateInput = FieldInput | InfoInput;
 
 export type Draft = {
-  titles: string[];
+  /** 입력한 제목 원문. AI가 만들거나 고치지 않는다. */
+  title: string;
   body: string;
   ctaLine: string;
   hashtags: string[];
