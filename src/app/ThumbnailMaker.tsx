@@ -11,7 +11,9 @@ import {
   photoSlack,
   randomTone,
   thumbnailFileName,
+  trimPhoto,
   type PhotoAdjust,
+  type PhotoSource,
 } from "@/lib/thumbnailCanvas";
 
 const notoSansKr = Noto_Sans_KR({ preload: false });
@@ -19,7 +21,7 @@ const FONT_FAMILY = notoSansKr.style.fontFamily;
 
 const inputClass = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal";
 
-type Photo = { image: HTMLImageElement; url: string };
+type Photo = PhotoSource & { url: string };
 
 const allText = (brand: Brand, text: Thumbnail) =>
   [brand.name, ...text.tags, text.titleLine1, text.titleLine2, text.category, text.title, text.subtitle, "|"].join(" ");
@@ -37,7 +39,7 @@ export default function ThumbnailMaker({ brand, initial, showBrand }: {
   const [error, setError] = useState("");
   const spec = THUMBNAIL_SPECS[brand.id];
 
-  const slack = photo ? photoSlack(photo.image, brand.id, adjust.photoZoom) : { x: 0, y: 0 };
+  const slack = photo ? photoSlack(photo, brand.id, adjust.photoZoom) : { x: 0, y: 0 };
   const sliders = [
     {
       key: "photoPosX", label: "좌우 위치", min: 0, max: 100, step: 1,
@@ -73,7 +75,7 @@ export default function ThumbnailMaker({ brand, initial, showBrand }: {
     let cancelled = false;
     void loadThumbnailFont(FONT_FAMILY, allText(brand, text)).then(() => {
       if (!cancelled && canvasRef.current) {
-        drawThumbnail(canvasRef.current, brand.id, text, photo?.image ?? null, FONT_FAMILY, showBrand, adjust);
+        drawThumbnail(canvasRef.current, brand.id, text, photo, FONT_FAMILY, showBrand, adjust);
       }
     });
     return () => {
@@ -93,7 +95,7 @@ export default function ThumbnailMaker({ brand, initial, showBrand }: {
     const url = URL.createObjectURL(file);
     const image = new Image();
     image.onload = () => {
-      setPhoto({ image, url });
+      setPhoto({ ...trimPhoto(image), url });
       setAdjust(DEFAULT_ADJUST);
     };
     image.onerror = () => {
@@ -115,7 +117,7 @@ export default function ThumbnailMaker({ brand, initial, showBrand }: {
     setError("");
     // 방금 고친 문구까지 확실히 담기도록 저장 직전에 다시 그린다.
     await loadThumbnailFont(FONT_FAMILY, allText(brand, text));
-    drawThumbnail(canvas, brand.id, text, photo.image, FONT_FAMILY, showBrand, adjust);
+    drawThumbnail(canvas, brand.id, text, photo, FONT_FAMILY, showBrand, adjust);
     canvas.toBlob(
       (blob) => {
         if (!blob) {
@@ -169,6 +171,9 @@ export default function ThumbnailMaker({ brand, initial, showBrand }: {
         aria-label={`${brand.name} 썸네일 미리보기`}
         className="mx-auto block aspect-square w-full max-w-md"
       />
+      {photo?.trimmed && (
+        <p className="text-center text-xs text-slate-600">사진 가장자리의 흰 여백을 자동으로 잘라 냈습니다.</p>
+      )}
 
       <fieldset className="space-y-3 rounded-lg border border-slate-200 p-3">
         <legend className="px-1 text-xs font-semibold">사진 구도·색감 조절</legend>

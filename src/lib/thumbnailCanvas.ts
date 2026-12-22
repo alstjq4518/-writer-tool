@@ -7,6 +7,60 @@ const S = THUMBNAIL_SIZE;
 type Ctx = CanvasRenderingContext2D;
 type Rect = { x: number; y: number; w: number; h: number };
 
+/** crop은 원본에서 실제로 쓰는 영역이다. */
+export type PhotoSource = { image: HTMLImageElement; crop: Rect; trimmed: boolean };
+
+/** 한 변에서 잘라 낼 수 있는 최대 비율. 이만큼 가도 흰색이면 여백이 아니라 흰 벽으로 본다. */
+const MAX_TRIM = 0.25;
+
+/** 캡처·편집한 사진의 가장자리에 붙은 균일한 흰색·미색 여백을 찾아 뺀다. */
+export function trimPhoto(image: HTMLImageElement): PhotoSource {
+  const { naturalWidth: nw, naturalHeight: nh } = image;
+  const full: PhotoSource = { image, crop: { x: 0, y: 0, w: nw, h: nh }, trimmed: false };
+  const scale = Math.min(1, 1000 / Math.max(nw, nh));
+  const w = Math.max(1, Math.round(nw * scale));
+  const h = Math.max(1, Math.round(nh * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return full;
+  ctx.drawImage(image, 0, 0, w, h);
+  const { data } = ctx.getImageData(0, 0, w, h);
+
+  let [left, top, right, bottom] = [0, 0, w, h];
+  /** 한 줄이 거의 한 가지 밝은 색인지 본다. 압축 잡티는 2%까지 넘어간다. */
+  const isBlank = (vertical: boolean, at: number) => {
+    const [from, to] = vertical ? [top, bottom] : [left, right];
+    const offset = (i: number) => (vertical ? i * w + at : at * w + i) * 4;
+    const base = offset((from + to) >> 1);
+    if (Math.min(data[base], data[base + 1], data[base + 2]) < 235) return false;
+    let odd = 0;
+    for (let i = from; i < to; i++) {
+      const p = offset(i);
+      if ([0, 1, 2].some((c) => Math.abs(data[p + c] - data[base + c]) > 6)) odd++;
+    }
+    return odd <= (to - from) * 0.02;
+  };
+  const blankRun = (vertical: boolean, start: number, step: 1 | -1) => {
+    const limit = Math.floor((vertical ? w : h) * MAX_TRIM);
+    let n = 0;
+    while (n < limit && isBlank(vertical, start + n * step)) n++;
+    // 여백과 사진이 섞인 경계 2px까지 함께 뺀다.
+    return n === 0 || n === limit ? 0 : n + 2;
+  };
+  // 위아래와 좌우에 함께 여백이 있으면 한쪽을 뺀 뒤에야 다른 쪽이 보일 수 있어 두 번 본다.
+  for (let pass = 0; pass < 2; pass++) {
+    if (left === 0) left = blankRun(true, 0, 1);
+    if (right === w) right = w - blankRun(true, w - 1, -1);
+    if (top === 0) top = blankRun(false, 0, 1);
+    if (bottom === h) bottom = h - blankRun(false, h - 1, -1);
+  }
+  if (left === 0 && top === 0 && right === w && bottom === h) return full;
+  const [sx, sy] = [nw / w, nh / h];
+  return { image, crop: { x: left * sx, y: top * sy, w: (right - left) * sx, h: (bottom - top) * sy }, trimmed: true };
+}
+
 /** 캔버스에만 쓰는 글자는 브라우저가 폰트를 알아서 받지 않으므로 직접 요청한 뒤 기다린다. */
 export async function loadThumbnailFont(family: string, text: string): Promise<void> {
   try {
@@ -65,19 +119,19 @@ export function randomTone(): Pick<PhotoAdjust, "photoBrightness" | "photoContra
 /** 소수점 좌표 때문에 가장자리가 비치지 않도록 사진은 사방 1px 넓게 깔고 영역 밖은 잘라 낸다. */
 const bleed = ({ x, y, w, h }: Rect): Rect => ({ x: x - 1, y: y - 1, w: w + 2, h: h + 2 });
 
-function drawnSize(photo: HTMLImageElement, { w, h }: Rect, zoom: number) {
-  const baseScale = Math.max(w / photo.naturalWidth, h / photo.naturalHeight);
-  return { drawW: photo.naturalWidth * baseScale * zoom, drawH: photo.naturalHeight * baseScale * zoom };
+function drawnSize({ crop }: PhotoSource, { w, h }: Rect, zoom: number) {
+  const baseScale = Math.max(w / crop.w, h / crop.h);
+  return { drawW: crop.w * baseScale * zoom, drawH: crop.h * baseScale * zoom };
 }
 
 /** 사진 영역 밖으로 남아 움직일 수 있는 길이(px) */
-export function photoSlack(photo: HTMLImageElement, brandId: BrandId, zoom: number): { x: number; y: number } {
+export function photoSlack(photo: PhotoSource, brandId: BrandId, zoom: number): { x: number; y: number } {
   const rect = bleed(PHOTO_RECTS[brandId]);
   const { drawW, drawH } = drawnSize(photo, rect, zoom);
   return { x: drawW - rect.w, y: drawH - rect.h };
 }
 
-function drawPhoto(ctx: Ctx, photo: HTMLImageElement | null, rect: Rect, adjust: PhotoAdjust) {
+function drawPhoto(ctx: Ctx, photo: PhotoSource | null, rect: Rect, adjust: PhotoAdjust) {
   const { x, y, w, h } = rect;
   ctx.save();
   ctx.beginPath();
@@ -89,7 +143,8 @@ function drawPhoto(ctx: Ctx, photo: HTMLImageElement | null, rect: Rect, adjust:
     const drawX = cover.x - (drawW - cover.w) * (adjust.photoPosX / 100);
     const drawY = cover.y - (drawH - cover.h) * (adjust.photoPosY / 100);
     ctx.filter = `brightness(${adjust.photoBrightness}%) contrast(${adjust.photoContrast}%)`;
-    ctx.drawImage(photo, drawX, drawY, drawW, drawH);
+    const { image, crop } = photo;
+    ctx.drawImage(image, crop.x, crop.y, crop.w, crop.h, drawX, drawY, drawW, drawH);
     ctx.filter = "none";
     if (adjust.photoTemp !== 0) {
       const alpha = (Math.abs(adjust.photoTemp) / 20) * 0.25;
@@ -159,7 +214,7 @@ export function drawThumbnail(
   canvas: HTMLCanvasElement,
   brandId: BrandId,
   text: Thumbnail,
-  photo: HTMLImageElement | null,
+  photo: PhotoSource | null,
   family: string,
   showBrand: boolean,
   adjust: PhotoAdjust
@@ -250,9 +305,9 @@ export function drawThumbnail(
     ctx.fillRect(0, barTop, S, CHAEUM_BAR);
 
     const categoryText = [text.category.trim(), showBrand ? "채움홈픽스" : ""].filter(Boolean).join(" | ");
-    const category = fitLine(ctx, categoryText, weight(500), 23, 18, maxWidth);
+    const category = fitLine(ctx, categoryText, weight(500), 22, 18, maxWidth);
     const title = fitLine(ctx, text.title.trim(), weight(600), 42, 30, maxWidth);
-    line(category.value, x, barTop + 47, weight(500)(category.size), "#62686F");
+    line(category.value, x, barTop + 47, weight(500)(category.size), "#6B7178");
     line(title.value, x, barTop + 97, weight(600)(title.size), "#2A2E33");
   }
 
@@ -260,11 +315,11 @@ export function drawThumbnail(
     ctx.fillStyle = "rgba(34, 44, 40, 0.55)";
     ctx.fillRect(0, 0, S, KEVIN_BAND);
     const title = text.title.trim();
-    const size = fitSize(ctx, [title], weight(700), 46, S - 88);
+    const size = fitSize(ctx, [title], weight(500), 46, S - 88);
     ctx.textAlign = "center";
     // 밝은 사진에서도 흰 글자가 묻히지 않게 한다.
     shadow("rgba(0, 0, 0, 0.5)", 8, 1);
-    line(title, S / 2, KEVIN_BAND / 2 + 2, weight(700)(size), "#FFFFFF");
+    line(title, S / 2, KEVIN_BAND / 2 + 2, weight(500)(size), "#FFFFFF");
     shadow("transparent", 0);
   }
 
