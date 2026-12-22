@@ -44,6 +44,8 @@ export type Brand = {
   /** 전지역 안내에 덧붙이는 상담 진행 방식. 워밍업 모드에서는 쓰지 않는다. */
   wideConsultGuide: string;
   closingGuide: string;
+  /** 글마다 번갈아 쓰는 끝인사. 업체명은 한 번만 넣는다. */
+  farewells: [string, string, string];
   /** 방문 안내에 쓸 주변 지역 수 */
   nearCount: 2 | 3;
 };
@@ -118,11 +120,16 @@ export const BRANDS: Brand[] = [
     mainEnding: "haeyo",
     offScopeTerms: ["도어락", "대리석 복원", "벽지", "도배", "몰딩", "문짝"],
     bannedWork: HOME_BANNED_WORK,
-    introGuide: "생활 속 불편에 공감하는 문장으로 시작한 뒤, 둘째나 셋째 문장에서 업체명과 함께 어떤 마음으로 살펴드리는 곳인지 부드럽게 밝힙니다",
+    introGuide: "생활 속 불편에 공감하는 말투로, 업체명과 함께 어떤 마음으로 살펴드리는 곳인지 부드럽게 밝힙니다",
     areaGuide: "이야기하듯 이어지는 한 문장. 기준 지역에서 시작해 주변 지역까지 찾아뵙는다는 흐름. 예: {기준}을 비롯해 {주변}에 계신 분들께도 단일홈솔루션이 찾아뵙고 있어요",
     wideAreaGuide: "이야기하듯 이어지는 한 문장. 멀어서 망설이지 않아도 된다는 마음을 담습니다. 예: 서울·경기 전지역 어디든 서로 편한 날로 일정을 맞춰 단일홈솔루션이 찾아뵙고 있어요",
     wideConsultGuide: "사진으로 상태를 먼저 살펴본 뒤 차분히 상담해 드려요",
     closingGuide: "안심이 되는 한마디로 닫습니다",
+    farewells: [
+      "이상 단일홈솔루션이었습니다. 감사합니다.",
+      "읽어 주셔서 감사해요. 단일홈솔루션이었어요.",
+      "오늘도 편안한 하루 보내세요. 단일홈솔루션이었어요.",
+    ],
     nearCount: 3,
   },
   {
@@ -146,11 +153,16 @@ export const BRANDS: Brand[] = [
     mainEnding: "nida",
     offScopeTerms: ["도어락", "대리석 복원", "벽지", "도배", "몰딩", "문짝"],
     bannedWork: HOME_BANNED_WORK,
-    introGuide: "독자가 궁금해할 점을 먼저 짚고 바로 답하면서, 그 답 안에 업체명과 취급 작업을 밝힙니다",
+    introGuide: "궁금한 점에 바로 답하는 말투로 업체명과 이번 작업을 밝힙니다",
     areaGuide: "문답 한 쌍. 예: Q. 어느 지역까지 방문하나요? / A. 채움홈픽스는 {기준}과 {주변}까지 방문합니다",
     wideAreaGuide: "문답 한 쌍. 예: Q. 우리 지역도 방문이 되나요? / A. 됩니다. 채움홈픽스는 서울·경기 전지역으로 출장하며, 방문일은 일정에 맞춰 정합니다",
     wideConsultGuide: "사진으로 교체 가능 여부를 먼저 확인한 뒤 상담합니다",
     closingGuide: "독자가 먼저 확인할 점 하나를 짚고 닫습니다",
+    farewells: [
+      "이상 채움홈픽스였습니다. 감사합니다.",
+      "교체를 고민할 때 참고가 되면 좋겠습니다. 채움홈픽스였습니다.",
+      "끝까지 읽어 주셔서 감사합니다. 채움홈픽스였습니다.",
+    ],
     nearCount: 3,
   },
   {
@@ -172,11 +184,16 @@ export const BRANDS: Brand[] = [
     ],
     offScopeTerms: ["도어락", "대리석 복원", "벽지", "도배", "몰딩", "문짝"],
     bannedWork: HOME_BANNED_WORK,
-    introGuide: "첫 문장에 업체명과 이번 작업을 함께 적어 바로 본론으로 들어갑니다. 소개는 한 문장으로 끝냅니다",
+    introGuide: "업체명과 이번 작업을 한 문장으로 짧게 밝히고 바로 본론으로 들어갑니다",
     areaGuide: "군더더기 없는 짧은 메모 한 줄. 예: 케빈홈픽스는 {기준}에서 {주변}까지 출장 방문해 시공합니다",
     wideAreaGuide: "군더더기 없는 짧은 메모 한 줄. 예: 케빈홈픽스는 서울·경기 전지역으로 출장하고, 방문은 일정에 맞춰 잡습니다",
     wideConsultGuide: "사진 확인 후 상담, 그다음 방문 순서입니다",
     closingGuide: "작업 결과나 핵심 한 줄로 짧게 닫습니다",
+    farewells: [
+      "이상 케빈홈픽스였습니다. 감사합니다.",
+      "현장 기록은 여기까지입니다. 케빈홈픽스였습니다.",
+      "여기까지 케빈홈픽스 작업 기록이었어요. 감사합니다.",
+    ],
     nearCount: 2,
   },
   {
@@ -193,11 +210,16 @@ export const BRANDS: Brand[] = [
     styleRules: [{ label: "구어체 어미(~해요)", pattern: HAEYO_ENDING }],
     offScopeTerms: ["집수리", "타일", "인덕션", "가스레인지", "하이라이트", "후드", "세면대", "양변기", "수전", "욕실"],
     bannedWork: DOORLOCK_BANNED_WORK,
-    introGuide: "지금 겪는 문 상황을 침착하게 정리한 뒤, 도어락만 다루는 업체라는 점을 업체명과 함께 안내합니다",
+    introGuide: "도어락만 다루는 업체라는 점을 업체명과 함께 침착하게 안내합니다",
     areaGuide: "상황별 안내문. 예: {기준}에서 도어락 문제가 생겼다면 도어락히어로가 방문합니다. {주변}도 방문 지역에 포함됩니다",
     wideAreaGuide: "상황별 안내문. 거리와 시간을 조율할 수 있다는 점을 침착하게 알립니다. 예: 도어락 문제가 생긴 곳이 서울·경기라면 전지역 출장이 가능합니다. 도어락히어로는 거리와 시간을 조율한 뒤 일정에 맞춰 방문합니다",
     wideConsultGuide: "문 상태를 사진으로 확인한 뒤 상담하고 방문 시간을 안내합니다",
     closingGuide: "독자가 지금 할 일 하나를 안내하며 닫습니다",
+    farewells: [
+      "이상 도어락히어로였습니다. 감사합니다.",
+      "도어락 상태를 확인할 때 참고하시기 바랍니다. 도어락히어로였습니다.",
+      "문 앞에서 당황하지 않는 데 도움이 되기를 바랍니다. 도어락히어로였습니다.",
+    ],
     nearCount: 2,
   },
 ];
@@ -277,9 +299,9 @@ export const TARGET_REGIONS = [
 
 export const SLOTS = {
   A: {
-    A1: { label: "고장 증상 장면", guide: "도착 직후 눈으로 본 고장 증상을 한 장면으로 묘사하며 시작" },
-    A2: { label: "고객 질문", guide: "증상과 관련된 고객 질문 한 줄을 큰따옴표로 적으며 시작" },
-    A3: { label: "방치 시 불편", guide: "그대로 두면 흔히 겪는 불편을 한 줄로 적으며 시작" },
+    A1: { label: "현장 방문 요약", guide: "어디에서 어떤 작업을 했는지 요약하는 문장으로 시작하고, 증상과 업체 소개는 그 뒤에 적음" },
+    A2: { label: "증상·고민 질문", guide: "메모의 증상에서 나온 독자의 고민을 질문 한 줄로 던지며 시작하고, 업체 소개는 답을 한 뒤에 적음. '불편하시죠?' 같은 상투적인 질문은 쓰지 않음" },
+    A3: { label: "시공 판단 기준", guide: "이번 작업 범위를 정한 판단 기준 한 줄로 시작하고, 현장 위치와 업체 소개는 그 뒤에 적음" },
   },
   B: {
     B1: { label: "단계별 설명", guide: "소제목 구간마다 판단 기준을 먼저 적고 그다음 작업을 설명하는 방식으로 전개" },
@@ -297,6 +319,9 @@ export type SlotA = keyof typeof SLOTS.A;
 export type SlotB = keyof typeof SLOTS.B;
 export type SlotC = keyof typeof SLOTS.C;
 export type SlotCombo = { a: SlotA; b: SlotB; c: SlotC };
+
+/** 글마다 바꾸는 표현 묶음의 번호. 생성할 때 정해져 검수까지 그대로 쓰인다. */
+export type Style = { heading: number; related: number; area: number; farewell: number };
 
 export const FACT_FIELDS = [
   { key: "housing", label: "세부 지역/주거 형태", placeholder: "예: 풍덕천동 20년 차 아파트 24평" },
@@ -352,6 +377,7 @@ export type FieldInput = {
   facts: Facts;
   photoCount: number;
   slots: SlotCombo;
+  style: Style;
   warmup: boolean;
 };
 

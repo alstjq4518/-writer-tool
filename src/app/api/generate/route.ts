@@ -15,6 +15,7 @@ import { MEMO_MAX, sanitizeText } from "@/lib/memoParser";
 import { resolveServiceArea } from "@/lib/serviceArea";
 import { formatForMobile } from "@/lib/mobileFormat";
 import { buildDraftPrompt, buildReviewPrompt, type Prompt } from "@/lib/promptBuilder";
+import { toStyle } from "@/lib/variation";
 import { resolveThumbnail, thumbnailSchema } from "@/lib/thumbnail";
 import { TYPOS, stripTail } from "@/lib/bodyRules";
 import { findRegression, fixableIssues, validateDraft } from "@/lib/validator";
@@ -188,6 +189,7 @@ function parseInput(raw: unknown): GenerateInput | string {
     facts,
     photoCount,
     slots: { a: slots.a, b: slots.b, c: slots.c },
+    style: toStyle(v.style),
     warmup: v.warmup === true,
   };
 }

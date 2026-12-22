@@ -29,6 +29,7 @@ import {
 } from "@/lib/slotRotation";
 import { hidesBrandName, type Thumbnail } from "@/lib/thumbnail";
 import { farewell } from "@/lib/bodyRules";
+import { pickStyle } from "@/lib/variation";
 import { autoReview, reviewOnce, type Call } from "@/lib/pipeline";
 import { countBodyChars, hasError, validateDraft, type Severity } from "@/lib/validator";
 import ThumbnailMaker from "./ThumbnailMaker";
@@ -228,7 +229,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
         mode, brandId: brand.id, memo: resolved.memo, itemId: resolved.item?.id ?? "",
         title: resolved.title, keyword: resolved.keyword, region: resolved.region, location: resolved.location, area: resolved.area,
         facts: Object.fromEntries(FACT_FIELDS.map((f) => [f.key, sanitizeText(facts[f.key])])) as Facts,
-        photoCount, slots, warmup,
+        photoCount, slots, style: pickStyle(brand.id), warmup,
       };
     }
     setErrorMsg("");

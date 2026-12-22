@@ -13,9 +13,10 @@ import {
   type GenerateInput,
 } from "../config/brands";
 import { isRegionWord, mentionedAreas, regionTags } from "./serviceArea";
-import { unwrapMobile } from "./mobileFormat";
+import { splitSentences, unwrapMobile } from "./mobileFormat";
 import {
   AWKWARD,
+  CLICHE,
   EXAGGERATION,
   PRESENT_WORK,
   TYPOS,
@@ -23,10 +24,13 @@ import {
   findRepeats,
   isLongSection,
   photoPhases,
-  photoSections,
+  photoLayout,
+  titleNotes,
+  missingMeasures,
   titleSpaces,
   unconfirmedTerms,
 } from "./bodyRules";
+import { closingItems } from "./variation";
 import { UNIT_PATTERN, publicLocation, stripRegionSuffix } from "./location";
 
 export type Severity = "ERROR" | "WARNING" | "INFO";
@@ -43,6 +47,9 @@ export type Issue = {
 };
 
 const PHOTO_TAG = /\[사진\s*(\d+)\s*(?::\s*([^\]]*))?\]/g;
+
+/** 마무리에 적는 품목 수: 주 작업 1개와 연관 품목 최대 2개 */
+const CLOSING_ITEM_MAX = 3;
 
 /** 번호가 없는 선택 자리. 사진 수와 글자 수에 넣지 않는다. */
 const COMPARE_TAG = /\[전후 비교 사진[^\]]*\]/g;
@@ -165,6 +172,9 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
       }
     }
   }
+
+  // 제목은 고치지 않으므로 참고로만 알려 준다.
+  for (const note of titleNotes(draft.title)) add("INFO", "title", note, "제목을 직접 고치기", true);
 
   // 2. CTA
   const bodyCta = findAll(plainBody, CTA_PATTERN);
@@ -350,19 +360,33 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
       add("WARNING", "body", `같은 뜻 반복: ${repeats.slice(0, 4).join(", ")}`, "처음 한 번만 남기고 나머지 문장은 지우기. 지운 자리를 새 문장으로 채우지 않기");
     }
 
+    const cliches = findAll(plainBody, CLICHE);
+    if (cliches.length) {
+      add("WARNING", "body", `상투적인 일반론: ${quoteList(cliches)}`, "그 문장을 지우거나 메모에 적힌 규격·현장 조건 이야기로 바꾸기");
+    }
+    const unused = missingMeasures(plainBody, ctx);
+    if (unused.length) {
+      add("WARNING", "body", `메모의 규격·수치가 본문에 없음: ${unused.join(", ")}`, "메모에 적힌 숫자와 단위 그대로, 관련된 작업 설명에 넣기");
+    }
+
     const phases = photoPhases(ctx);
-    const sections = photoSections(draft.body, phases.map((p) => p.heading));
+    const { sections, headings } = photoLayout(draft.body);
     // 마지막 사진 뒤에는 마무리 문단이 이어지므로 세지 않는다.
     const long = sections.slice(0, -1).filter(isLongSection);
     if (long.length) {
       add("WARNING", "body", `설명이 긴 사진: ${long.map((s) => `사진${s.no}(${s.paragraphs}문단 ${s.sentences}문장)`).join(", ")}`, "사진마다 2문단, 2~3문장으로 줄이기");
     }
-    const absent = phases.filter((p) => !new RegExp(`^${p.heading}$`, "m").test(draft.body)).map((p) => p.heading);
-    const misplaced = sections.filter((s) => phases.some((p) => p.heading === s.heading && (s.no < p.from || s.no > p.to)));
-    const layout = phases.map((p) => `${p.heading}(사진${p.from}~${p.to})`).join(" → ");
-    if (absent.length) add("WARNING", "body", `없는 소제목: ${absent.join(", ")}`, `소제목을 ${layout} 순서로 두기`);
-    else if (misplaced.length) {
-      add("WARNING", "body", `소제목과 맞지 않는 사진: ${misplaced.map((s) => `사진${s.no}`).join(", ")}`, `문장은 그대로 두고 소제목 위치를 ${layout}에 맞추기`);
+    // 소제목 문구는 글마다 다르므로 개수와 사진 단계만 본다.
+    const layout = phases.map((p) => `"${p.heading}"(사진${p.from}~${p.to})`).join(" → ");
+    if (headings.length !== phases.length) {
+      add("WARNING", "body", `사진 앞 소제목 ${headings.length}개 (기준 ${phases.length}개)`, `소제목을 ${layout} 순서로 3개만 두기. 이미 있는 소제목은 단계가 맞으면 문구를 그대로 두기`);
+    } else {
+      // 첫 사진은 도입부에서 먼저 보여 줘도 된다.
+      const misplaced = headings.filter((h, i) => h.from !== phases[i].from && !(i === 0 && h.from === 2));
+      if (misplaced.length) {
+        const stages = phases.map((p) => `사진${p.from}~${p.to}`).join(" / ");
+        add("WARNING", "body", `사진 단계와 맞지 않는 소제목: ${misplaced.map((h) => `${h.heading}(사진${h.from}부터)`).join(", ")}`, `소제목 문구와 문장은 그대로 두고 위치만 ${stages} 구간의 첫 사진 앞으로 옮기기`);
+      }
     }
 
     if (spaces.unknown.length) {
@@ -374,8 +398,14 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
     }
 
     const tail = plainBody.trim().slice(-350);
-    if (brand && (!tail.includes(brand.name) || brand.items.filter((i) => i.hint.test(tail)).length < 2)) {
-      add("WARNING", "body", "본문 끝에 업체명이 든 방문 안내와 취급 품목 문장이 없음", `본문 맨 끝을 업체명이 든 방문 지역 안내, 취급 품목 1문장(${brand.items.map((i) => i.label).join(", ")}) 순서로 마치기`);
+    // 본문은 취급 품목 문장으로 끝나야 한다.
+    const lastSentence = splitSentences(plainBody.trim().split("\n").at(-1) ?? "").at(-1) ?? "";
+    const closingCount = brand?.items.filter((i) => i.hint.test(lastSentence)).length ?? 0;
+    if (brand && (!tail.includes(brand.name) || !closingCount)) {
+      add("WARNING", "body", "본문 끝에 업체명이 든 방문 안내와 취급 품목 문장이 없음", `본문 맨 끝을 업체명이 든 방문 지역 안내, 취급 품목 1문장(${closingItems(ctx).join(", ")}) 순서로 마치기`);
+    }
+    if (closingCount > CLOSING_ITEM_MAX) {
+      add("WARNING", "body", "마무리에 취급 품목을 모두 나열함", `${closingItems(ctx).join(", ")}만 남기기`);
     }
     if (/그리고\s[^.!?\n]{0,60}입니다/.test(tail)) {
       add("WARNING", "body", "방문 지역을 나열하는 문장", "'~에서 ~까지 방문해 시공합니다'처럼 서술형으로 바꾸기");
@@ -428,7 +458,7 @@ export function findRegression(before: string, after: string, ctx: GenerateInput
   if (invented.length) return `메모에 없는 도구·공법이 추가됨(${invented.join(", ")})`;
   if (ctx.mode === "field") {
     const longCount = (body: string) =>
-      photoSections(body).slice(0, -1).filter(isLongSection).length;
+      photoLayout(body).sections.slice(0, -1).filter(isLongSection).length;
     if (longCount(after) > longCount(before)) return "사진 설명이 길어짐";
   }
   return null;

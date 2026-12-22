@@ -1,5 +1,6 @@
 import { BRANDS, FACT_FIELDS, getBrand, type FieldInput, type GenerateInput } from "../config/brands";
-import { splitSentences, unwrapMobile } from "./mobileFormat";
+import { ITEM_START, splitSentences, unwrapMobile } from "./mobileFormat";
+import { headingSet } from "./variation";
 
 /** 사진 1장 아래에 쓸 수 있는 최대 문장 수. 2문단 × 2문장 */
 export const PHOTO_SENTENCE_MAX = 4;
@@ -10,23 +11,21 @@ export type Phase = { heading: string; from: number; to: number };
 
 /** 소제목별 사진 구간. 10장이면 1~2 / 3~6 / 7~10 */
 export function photoPhases(input: FieldInput): Phase[] {
-  const isRepair = input.itemId === "doorlock-repair" || input.itemId === "doorlock-open";
+  const [check, work, finish] = headingSet(input);
   const processEnd = Math.ceil(input.photoCount * 0.6);
   return [
-    { heading: "원인 진단", from: 1, to: 2 },
-    { heading: isRepair ? "작업 과정" : "교체 과정", from: 3, to: processEnd },
-    { heading: "마감 확인", from: processEnd + 1, to: input.photoCount },
+    { heading: check, from: 1, to: 2 },
+    { heading: work, from: 3, to: processEnd },
+    { heading: finish, from: processEnd + 1, to: input.photoCount },
   ];
 }
 
 /** 현장 글의 끝인사. AI가 쓰지 않고 복사할 때 붙인다. */
 export function farewell(input: GenerateInput): string {
-  const name = input.mode === "field" ? getBrand(input.brandId)?.name : undefined;
-  if (!name) return "";
-  const hasFinal = (name.charCodeAt(name.length - 1) - 0xac00) % 28 !== 0;
-  return `이상 ${name}${hasFinal ? "이었" : "였"}습니다. 감사합니다.`;
+  return input.mode === "field" ? getBrand(input.brandId)?.farewells[input.style.farewell] ?? "" : "";
 }
 
+const FAREWELLS = BRANDS.flatMap((b) => b.farewells);
 const FAREWELL = new RegExp(
   `이상,?\\s*(?:${BRANDS.map((b) => b.name).join("|")})(?:이었|였)습니다[.!]?(?:\\s*감사합니다[.!]?)?`,
   "g"
@@ -34,7 +33,7 @@ const FAREWELL = new RegExp(
 
 /** 해시태그와 끝인사는 따로 붙이므로 AI가 본문에 넣었으면 뺀다. */
 export function stripTail(text: string): string {
-  return text
+  return FAREWELLS.reduce((t, f) => t.replaceAll(f, ""), text)
     .replace(/^[^\S\n]*#[^\s#]+(?:\s+#[^\s#]+)*[^\S\n]*$/gm, "")
     .replace(FAREWELL, "")
     .replace(/(?:^|\n)\s*감사합니다[.!]?\s*$/, "")
@@ -125,24 +124,33 @@ export function findRepeats(plainBody: string): string[] {
 
 export const isLongSection = (s: PhotoSection) => s.sentences > PHOTO_SENTENCE_MAX || s.paragraphs > PHOTO_PARAGRAPH_MAX;
 
-type PhotoSection = { no: number; heading: string; sentences: number; paragraphs: number };
+type PhotoSection = { no: number; sentences: number; paragraphs: number };
+/** from: 소제목 뒤에 처음 나오는 사진 번호 */
+type HeadingStart = { heading: string; from: number };
 
-/** 사진별로 어느 소제목 아래에 있고 설명이 몇 문장인지 센다. */
-export function photoSections(body: string, headings: string[] = []): PhotoSection[] {
+/** 사진마다 설명이 얼마나 되는지, 사진 묶음 앞의 소제목이 어디서 시작하는지 센다. */
+export function photoLayout(body: string): { sections: PhotoSection[]; headings: HeadingStart[] } {
   const sections: PhotoSection[] = [];
-  let heading = "";
+  const headings: HeadingStart[] = [];
+  let pending = "";
   let current: PhotoSection | null = null;
   for (const block of unwrapMobile(body).split("\n\n")) {
     const tag = block.match(/^\[사진\s*(\d+)/);
     if (tag) {
-      current = { no: Number(tag[1]), heading, sentences: 0, paragraphs: 0 };
+      const no = Number(tag[1]);
+      if (pending) headings.push({ heading: pending, from: no });
+      pending = "";
+      current = { no, sentences: 0, paragraphs: 0 };
       sections.push(current);
       continue;
     }
-    const text = block.replace(/^(?:[QA]\d*\s*[.:]|\d{1,2}[).])\s*/, "");
-    const isHeading = text === block && !/[.!?…]["'”’)]*$/.test(text) && text.length <= 30;
-    if (/^\[전후 비교 사진/.test(block) || isHeading) {
-      if (isHeading) heading = headings.find((h) => block.includes(h)) ?? heading;
+    if (/^\[전후 비교 사진/.test(block)) {
+      current = null;
+      continue;
+    }
+    const text = block.replace(ITEM_START, "");
+    if (text === block && !/[.!?…]["'”’)]*$/.test(text) && text.length <= 30) {
+      pending = block;
       current = null;
       continue;
     }
@@ -151,7 +159,35 @@ export function photoSections(body: string, headings: string[] = []): PhotoSecti
       current.paragraphs += 1;
     }
   }
-  return sections;
+  return { sections, headings };
+}
+
+/** 뜻만 좋고 정보가 없는 상투적인 문장 */
+export const CLICHE =
+  /매일\s*(?:딛는|밟는|쓰는|사용하는)[^.!?\n]{0,15}(?:안전|중요)|기본\s*중의\s*기본|기초\s*[가-힣]{0,6}[가이은는]?\s*기본(?:입니다|이에요|이죠)|아무리\s*강조해도|(?:무엇|가장)\s*(?:보다\s*)?중요한\s*것은/g;
+
+const MEASURE =
+  /(?<![\d.])(?!(?:19|20)\d{2}\s*년)\d{1,4}(?:[.,]\d+)?\s*(?:각|mm|cm|시간|분|명|장|개월|년|구|인치|[WKm](?![A-Za-z]))/g;
+
+/** 메모에 적힌 규격·시간·인원·수량 가운데 본문에 없는 것 */
+export function missingMeasures(plainBody: string, input: GenerateInput): string[] {
+  if (input.mode === "info") return [];
+  const body = squash(plainBody).toLowerCase();
+  const found = Array.from(workText(input).replace(/^작업 위치:.*$/m, "").matchAll(MEASURE), (m) => m[0].trim());
+  return Array.from(new Set(found)).filter((m) => !body.includes(squash(m).toLowerCase()));
+}
+
+const TITLE_SYNONYMS = ["교체", "시공", "해결", "수리", "보수"];
+const TITLE_MAX = 38;
+
+/** 제목은 고치지 않고 참고로만 알려 줄 점 */
+export function titleNotes(title: string): string[] {
+  const words = TITLE_SYNONYMS.filter((w) => title.includes(w));
+  const length = Array.from(title.trim()).length;
+  return [
+    ...(words.length >= 3 ? [`제목에 비슷한 단어가 겹침: ${words.join(", ")}`] : []),
+    ...(length > TITLE_MAX ? [`제목이 ${length}자로 긺 (권장 ${TITLE_MAX}자 이내)`] : []),
+  ];
 }
 
 const SPACES = ["거실", "주방|부엌", "욕실|화장실", "베란다|발코니", "현관", "안방|침실", "다용도실|세탁실"];

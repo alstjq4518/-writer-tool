@@ -6,7 +6,7 @@ const CHUNK_MAX_LINES = 4;
 const CHUNK_MAX_SENTENCES = 2;
 
 const PHOTO_TAG_LINE = /\[(?:사진\s*\d+|전후 비교 사진)[^\]\n]*\]/g;
-const ITEM_START = /^(?:\d{1,2}[).]\s|[①-⑳✓✔•·-]\s*|[QA]\d*\s*[.:]\s*)/;
+export const ITEM_START = /^(?:\d{1,2}[).]\s|[①-⑳✓✔•·-]\s*|[QA]\d*\s*[.:]\s*)/;
 const SENTENCE_END = /[.!?…]["'”’)]*$/;
 const KNOWN_HEADING = /^(?:원인 진단|교체 기준|교체 과정|작업 과정|마감 확인)$/;
 
