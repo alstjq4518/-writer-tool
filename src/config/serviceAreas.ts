@@ -52,7 +52,7 @@ export const SERVICE_AREAS = ([1, 2, 3] as const).flatMap((tier) =>
 
 /** 글 1편에 쓸 방문 안내 지역 */
 export type ServiceArea = {
-  /** 기준 지역 (시·구·동) */
+  /** 제목에 적힌 기준 지역 (시·구·동) */
   base: string;
   /** 주변 지역 후보. 매핑에 없는 지역이면 비어 있다. */
   near: string[];

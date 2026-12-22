@@ -25,6 +25,7 @@ function positionOf(key: string, text: string, source: Source): number {
     return source === "memo" ? search(`${START}(?:경기도?\\s*광주시?|광주시)${END}`) : search(`${START}광주시?${END}`);
   }
   // "동작", "강남" 등은 구 이름을 다 적었거나 앞에 서울이 있을 때만 인정한다.
+  if (parent === "서울" && source === "title" && short !== "동작") return search(`${START}${short}구?${END}`);
   if (parent === "서울") return search(`${START}(?:${name}|서울(?:특별)?시?\\s*${short})${END}`);
 
   const full = search(`${START}${name}${END}`);
@@ -58,32 +59,48 @@ function areaOfDong(dong: string, city: string) {
   return key ? SERVICE_AREAS.find((a) => a.key === key) : undefined;
 }
 
-/** 위치, 제목, 메모 순서로 기준 지역을 찾아 주변 출장 지역을 붙인다. 지역이 전혀 없으면 null */
-export function resolveServiceArea(location: string, title: string, memo: string): ServiceArea | null {
-  const sources: [Source, string][] = [
-    ["location", location],
-    ["title", title],
-    ["memo", memo],
-  ];
-  const dong = sources.map(([source, text]) => findRegion(text, source === "location").dong).find(Boolean) ?? "";
-  for (const [source, text] of sources) {
-    const written = findArea(text, source);
-    // 시까지만 적혀 있으면 동 이름으로 구를 찾는다.
-    const area = written && !/구$/.test(written.key) ? (areaOfDong(dong, written.key) ?? written) : written;
-    if (area) return { base: [area.key, dong].filter(Boolean).join(" "), near: area.near, tier: area.tier };
-    // 매핑에 없는 시·구가 적혀 있으면 다른 곳에서 지역을 끌어오지 않는다.
-    const region = findRegion(text, source === "location");
-    const inCity = region.city && !region.district ? areaOfDong(dong, region.city) : undefined;
-    if (inCity) return { base: `${inCity.key} ${dong}`, near: inCity.near, tier: inCity.tier };
-    if (region.city || region.district) return { base: joinRegion({ ...region, dong: region.dong || dong }), near: [], tier: null };
-  }
-  if (!dong) return null;
+/** "동" 없이 쓰는 생활권 이름 */
+const LIVING_AREA = new RegExp(`${START}(판교|광교|죽전|동백|신갈|위례)${END}`);
+/** 매핑표에 없지만 제목에 있으면 지역명으로 보는 이름 */
+const UNMAPPED_AREA = new RegExp(
+  `${START}((?:종로|중|용산|성동|광진|동대문|중랑|성북|강북|도봉|노원|은평|서대문|마포|양천|강서|구로|금천|영등포|만세)구|구리시|[가-힣]{2,3}읍` +
+    `|(?:화성|부산|대구|인천|대전|울산|세종|고양|일산|부천|김포|파주|남양주|의정부|양주|안성|천안|청주|전주)시?)${END}`
+);
 
-  const all = sources.map(([, text]) => text).join("\n");
-  // "하동", "신동"처럼 짧은 이름은 일반 단어일 수 있어 위치 칸에 적힌 것만 인정한다.
-  const reliable = dong.length >= 3 || location.includes(dong);
-  const area = reliable && !OTHER_CITY.test(all) ? areaOfDong(dong, all.match(CITY_HINT)?.[1] ?? "") : undefined;
-  return area ? { base: `${area.key} ${dong}`, near: area.near, tier: area.tier } : { base: dong, near: [], tier: null };
+/**
+ * 제목에 적힌 지역을 기준으로 주변 출장 지역을 붙인다. 제목에 지역명이 없으면 null이고, 이때는 전지역 출장으로 안내한다.
+ * 작업 위치와 메모는 제목의 동 이름이 여러 구에 있을 때 구를 가리는 데만 쓴다.
+ */
+export function resolveServiceArea(title: string, location: string, memo: string): ServiceArea | null {
+  const { city, district, dong } = findRegion(title);
+  const all = [title, location, memo].join("\n");
+  const context = (findArea(location, "location") ?? findArea(memo, "memo"))?.key ?? "";
+  const inferDistrict = (name: string) => {
+    // "하동", "신동"처럼 짧은 이름은 일반 단어일 수 있어 작업 위치에도 적혀 있을 때만 인정한다.
+    if (OTHER_CITY.test(all) || (name.length < 3 && !location.includes(name))) return undefined;
+    const titleCity = title.match(CITY_HINT)?.[1];
+    if (titleCity) return areaOfDong(name, titleCity);
+    return (context && areaOfDong(name, context)) || areaOfDong(name, all.match(CITY_HINT)?.[1] ?? "") || areaOfDong(name, "");
+  };
+  const toArea = (area: (typeof SERVICE_AREAS)[number], detail: string): ServiceArea => ({
+    base: [area.key, detail].filter(Boolean).join(" "),
+    near: area.near,
+    tier: area.tier,
+  });
+  const living = title.match(LIVING_AREA)?.[1] ?? "";
+
+  const written = findArea(title, "title");
+  if (written) {
+    // 시까지만 적혀 있으면 동 이름으로 구를 찾는다.
+    const narrowed = /구$/.test(written.key) ? undefined : areaOfDong(dong || (living && `${living}동`), written.key);
+    return toArea(narrowed ?? written, dong || (narrowed ? living : ""));
+  }
+  if (city || district) return { base: joinRegion({ city, district, dong }), near: [], tier: null };
+
+  const inferred = (dong && inferDistrict(dong)) || (living && inferDistrict(`${living}동`));
+  if (inferred) return toArea(inferred, dong || living);
+  const base = [title.match(UNMAPPED_AREA)?.[1] ?? "", dong || living].filter(Boolean).join(" ");
+  return base ? { base, near: [], tier: null } : null;
 }
 
 const AREA_NAMES = Array.from(new Set(SERVICE_AREAS.map((a) => a.key.split(" ").at(-1) ?? a.key)));

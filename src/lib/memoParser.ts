@@ -180,7 +180,7 @@ export function resolveMemo(
     buildings: findBuildingNames(location, parsed.cleaned),
     keyword,
     location,
-    area: resolveServiceArea(location, parsed.title, parsed.cleaned),
+    area: resolveServiceArea(parsed.title, location, parsed.cleaned),
     title: parsed.title,
     memo: parsed.cleaned,
   };

@@ -39,6 +39,8 @@ export type Brand = {
   /** 업체마다 문장 구조가 겹치지 않도록 나눈 도입·방문 안내·마무리 틀 */
   introGuide: string;
   areaGuide: string;
+  /** 제목에 지역명이 없을 때 쓰는 전지역 출장 안내 */
+  wideAreaGuide: string;
   closingGuide: string;
   /** 방문 안내에 쓸 주변 지역 수 */
   nearCount: 2 | 3;
@@ -116,6 +118,7 @@ export const BRANDS: Brand[] = [
     bannedWork: HOME_BANNED_WORK,
     introGuide: "생활 속 불편에 공감하는 문장으로 시작한 뒤, 둘째나 셋째 문장에서 업체명과 함께 어떤 마음으로 살펴드리는 곳인지 부드럽게 밝힙니다",
     areaGuide: "이야기하듯 이어지는 한 문장. 기준 지역에서 시작해 주변 지역까지 찾아뵙는다는 흐름. 예: {기준}을 비롯해 {주변}에 계신 분들께도 단일홈솔루션이 찾아뵙고 있어요",
+    wideAreaGuide: "이야기하듯 이어지는 한 문장. 멀어서 망설이지 않아도 된다는 마음을 담습니다. 예: 서울·경기 전지역 어디든 일정에 맞춰 단일홈솔루션이 찾아뵙고 있어요",
     closingGuide: "안심이 되는 한마디로 닫습니다",
     nearCount: 3,
   },
@@ -142,6 +145,7 @@ export const BRANDS: Brand[] = [
     bannedWork: HOME_BANNED_WORK,
     introGuide: "독자가 궁금해할 점을 먼저 짚고 바로 답하면서, 그 답 안에 업체명과 취급 작업을 밝힙니다",
     areaGuide: "문답 한 쌍. 예: Q. 어느 지역까지 방문하나요? / A. 채움홈픽스는 {기준}과 {주변}까지 방문합니다",
+    wideAreaGuide: "문답 한 쌍. 예: Q. 우리 지역도 방문이 되나요? / A. 됩니다. 채움홈픽스는 서울·경기 전지역으로 출장 시공합니다",
     closingGuide: "독자가 먼저 확인할 점 하나를 짚고 닫습니다",
     nearCount: 3,
   },
@@ -166,6 +170,7 @@ export const BRANDS: Brand[] = [
     bannedWork: HOME_BANNED_WORK,
     introGuide: "첫 문장에 업체명과 이번 작업을 함께 적어 바로 본론으로 들어갑니다. 소개는 한 문장으로 끝냅니다",
     areaGuide: "군더더기 없는 짧은 메모 한 줄. 예: 방문 지역은 {기준}, 그리고 {주변}입니다",
+    wideAreaGuide: "군더더기 없는 짧은 메모 한 줄. 예: 출장 범위는 서울·경기 전지역입니다",
     closingGuide: "작업 결과나 핵심 한 줄로 짧게 닫습니다",
     nearCount: 2,
   },
@@ -185,6 +190,7 @@ export const BRANDS: Brand[] = [
     bannedWork: DOORLOCK_BANNED_WORK,
     introGuide: "지금 겪는 문 상황을 침착하게 정리한 뒤, 도어락만 다루는 업체라는 점을 업체명과 함께 안내합니다",
     areaGuide: "상황별 안내문. 예: {기준}에서 도어락 문제가 생겼다면 도어락히어로가 방문합니다. {주변}도 방문 지역에 포함됩니다",
+    wideAreaGuide: "상황별 안내문. 예: 도어락 문제가 생긴 곳이 서울·경기라면 지역에 상관없이 도어락히어로가 방문합니다. 전지역 출장으로 작업합니다",
     closingGuide: "독자가 지금 할 일 하나를 안내하며 닫습니다",
     nearCount: 2,
   },
@@ -333,7 +339,7 @@ export type FieldInput = {
   region: string;
   /** 메모에 적힌 작업 위치 원문. 본문에 그대로 한 번 이상 들어가야 한다. */
   location: string;
-  /** 마무리 방문 안내에 쓸 기준·주변 지역. 지역을 찾지 못하면 null */
+  /** 마무리 방문 안내에 쓸 기준·주변 지역. 제목에 지역명이 없으면 null(서울·경기 전지역 안내) */
   area: ServiceArea | null;
   facts: Facts;
   photoCount: number;

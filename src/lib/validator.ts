@@ -273,20 +273,22 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
       add("WARNING", "body", `업체명 ${nameCount}회 (기준 ${brandNameMin}~${brandNameMax}회)`, `도입과 마무리를 중심으로 "${brand.name}"을(를) ${brandNameMin}~${brandNameMax}회로 맞추기`);
     }
 
+    const near = ctx.area?.near ?? [];
+    const mentioned = mentionedAreas(plainBody);
     if (ctx.area) {
-      const near = ctx.area.near;
       const needed = near.slice(0, brand.nearCount);
       const lastName = (name: string) => name.split(" ").at(-1) ?? name;
-      const mentioned = mentionedAreas(plainBody);
       const used = near.filter((n) => mentioned.includes(lastName(n)));
       if (used.length < Math.min(2, needed.length)) {
         add("WARNING", "body", "마무리에 주변 방문 지역 안내가 부족함", `마무리에 ${needed.join(", ")} 방문 안내를 한 번 넣기`);
       }
-      const known = mentionedAreas([ctx.area.base, ...near, ctx.region, ctx.location, ctx.title, ctx.memo].join(" / "));
-      const extra = mentioned.filter((n) => !known.includes(n));
-      if (extra.length) {
-        add("WARNING", "body", `입력과 방문 안내에 없는 지역: ${extra.join(", ")}`, "해당 지역명을 빼기");
-      }
+    } else if (!/서울[^.!?\n]{0,8}경기/.test(plainBody)) {
+      add("WARNING", "body", "마무리에 서울·경기 전지역 출장 안내가 없음", "마무리에 서울·경기 전지역 출장 안내를 한 번 넣기");
+    }
+    const known = mentionedAreas([ctx.area?.base ?? "", ...near, ctx.region, ctx.location, ctx.title, ctx.memo].join(" / "));
+    const extra = mentioned.filter((n) => !known.includes(n));
+    if (extra.length) {
+      add("WARNING", "body", `입력과 방문 안내에 없는 지역: ${extra.join(", ")}`, "해당 지역명을 빼기");
     }
     if (plainBody.split(/[.!?\n]/).some((t) => (t.match(/인근/g) ?? []).length > 1)) {
       add("WARNING", "body", "한 문장에 '인근'이 두 번 나옴", "하나를 빼거나 다른 표현으로 바꾸기");

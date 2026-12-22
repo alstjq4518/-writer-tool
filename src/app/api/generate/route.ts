@@ -172,7 +172,7 @@ function parseInput(raw: unknown): GenerateInput | string {
     keyword: safe(v.keyword, 50),
     region,
     location,
-    area: resolveServiceArea(location, title, memo),
+    area: resolveServiceArea(title, location, memo),
     facts,
     photoCount,
     slots: { a: slots.a, b: slots.b, c: slots.c },
