@@ -17,10 +17,14 @@ import { countBodyChars, redactPhoneNumbers, type Issue } from "./validator";
 import { unwrapMobile } from "./mobileFormat";
 import { publicLocation } from "./location";
 import { thumbnailRules } from "./thumbnail";
-import { farewell, photoPhases, titleSpaces } from "./bodyRules";
+import { comparePosition, farewell, photoPhases, titleSpaces } from "./bodyRules";
 import { areaOrder, closingItems } from "./variation";
 
-export type Prompt = { system: string; user: string };
+/** headings: 응답에서 소제목 줄을 알아볼 때 쓴다. */
+export type Prompt = { system: string; user: string; headings: string[] };
+
+const headingsOf = (input: GenerateInput) =>
+  input.mode === "field" ? photoPhases(input).map((p) => p.heading) : [];
 
 function requireBrand(input: GenerateInput): Brand {
   const brand = getBrand(input.brandId);
@@ -41,6 +45,18 @@ function brandSection(brand: Brand): string {
 const countBasis = (input: GenerateInput) =>
   input.mode === "field" ? "공백을 포함하고 [사진N] 태그와 해시태그를 뺀 기준으로" : "공백과 [사진N] 태그를 뺀 기준으로";
 
+/** 코드가 정한 이번 글의 조합. 초안, 검수, 재보완에 똑같이 넘겨 단계마다 틀이 바뀌지 않게 한다. */
+function fixedCombo(input: FieldInput): string {
+  const opening = SLOTS.A[input.slots.a];
+  return `[이번 글에 확정된 조합] 스스로 고르거나 다른 틀로 바꾸지 않습니다.
+- 소제목 3개: ${photoPhases(input).map((p) => `"${p.heading}"(사진${p.from}~${p.to})`).join(" → ")}. 글자 그대로 씁니다.
+- 도입 시작 방식: ${opening.label}. ${opening.guide}.
+- 마무리 지역 안내 틀: ${areaOrder(input)}.
+- 마무리 취급 품목: ${closingItems(input).join(", ")}.
+- [전후 비교 사진] 위치: ${comparePosition(input)}.
+- 끝인사: "${farewell(input)}" (프로그램이 붙이므로 글에는 쓰지 않습니다)`;
+}
+
 /** 초안과 교정에 똑같이 적용하는 현장 글의 분량·표현·구조 규칙 */
 function siteRules(input: FieldInput): string {
   const phases = photoPhases(input);
@@ -48,12 +64,19 @@ function siteRules(input: FieldInput): string {
   const { unknown } = titleSpaces(input);
   // 도입과 마무리에 쓰는 약 400자를 뺀 나머지를 사진 수로 나눈다.
   const { min, max } = BODY_RANGE.field;
-  const perPhoto = Math.round(((min + max) / 2 - 400) / input.photoCount / 10) * 10;
+  const budget = (min + max) / 2 - 400;
+  const perPhoto = Math.min(130, Math.round(budget / input.photoCount / 10) * 10);
+  // 사진이 적으면 사진 설명을 늘리지 않고 소제목 아래 단계 설명으로 나머지를 채운다.
+  const perStage = Math.round((budget - perPhoto * input.photoCount) / phases.length / 10) * 10;
   return `[사진과 작업 단계]
 - 사진 순서는 작업 단계와 맞춥니다: ${phases.map((p) => `${p.heading} 단계 사진${p.from}~${p.to}`).join(" / ")}.
 - 소제목은 ${phases.map((p) => `"${p.heading}"`).join(", ")} 3개만 이 순서로 쓰고, 각 단계의 첫 사진 앞에 둡니다.
 - 입력에 작업 인원과 시간이 있으면 ${process} 단계에서 한 번만 적습니다.
-- 사진 하나 아래에는 최대 2문단, 모두 합쳐 2~3문장만 씁니다. 한 문장은 40자 안팎, 사진 하나당 ${perPhoto}자 정도입니다.
+- 사진 하나 아래에는 최대 2문단, 모두 합쳐 2~3문장만 씁니다. 한 문장은 40자 안팎, 사진 하나당 ${perPhoto}자 정도입니다.${
+    perStage >= 50
+      ? `\n- 사진이 적은 글이므로 소제목 바로 아래, 그 단계의 첫 사진 앞에 메모의 현장 조건과 판단 기준을 ${perStage}자 정도 먼저 적습니다.`
+      : ""
+  }
 - 같은 뜻을 말만 바꿔 다시 쓰지 않습니다. 바탕 정리와 접착의 관계, 줄눈이 물기를 막는 역할, 단차 없이 평평하다는 설명은 글 전체에서 각각 한 번이면 충분합니다.
 
 [표현]
@@ -152,7 +175,7 @@ function appealRules(input: FieldInput, brand: Brand): string {
 - 고객의 요청이나 불편은 현장 정보에 적힌 것만 사실대로 씁니다. "다른 업체는 다 거절했다", "사장님밖에 없다" 같은 고객 대화, 후기, 비교를 지어내지 않습니다. 고객 질문으로 시작하는 구성인데 적힌 질문이 없으면, 독자가 궁금해할 질문으로 쓰고 실제 고객이 한 말처럼 쓰지 않습니다.
 - 현장 정보에 부분 교체, 비파괴 해결, 당일 작업 같은 장점이 적혀 있으면 도입이나 중간 문단에서 고객 부담이 줄어드는 점으로 짚습니다. 적혀 있지 않으면 언급하지 않습니다.
 - 취급 품목은 ${brand.items.map((i) => i.label).join(", ")}뿐입니다. 다음은 할 수 있는 것처럼 쓰지도, 언급하지도 않습니다: ${brand.bannedWork.list}.
-- 도입부 직후나 마무리 바로 앞 중 어울리는 한 곳에 [전후 비교 사진]을 단독 줄로 1번만 넣습니다. 번호를 붙이지 않고, [사진N] 개수에 넣지 않습니다.
+- [전후 비교 사진]은 ${comparePosition(input)}에 단독 줄로 1번만 넣습니다. 번호를 붙이지 않고, [사진N] 개수에 넣지 않습니다.
 ${areaRules}
 - 방문 안내는 "방문 지역은 A, 그리고 B입니다" 같은 나열이 아니라 서술형 문장으로 씁니다.
 - 방문 안내의 어순: ${areaOrder(input)}. 위 예시와 다르면 이 어순을 따르고, 문체는 업체 말투를 지킵니다.
@@ -224,23 +247,24 @@ ${commonRules(input)}
 
 ${thumbnailRules(input)}`;
 
-  return { system, user: redactPhoneNumbers(inputSummary(input)) };
+  return { system, user: redactPhoneNumbers(inputSummary(input)), headings: [] };
 }
 
 function buildFieldPrompt(input: FieldInput): Prompt {
   const brand = requireBrand(input);
   const item = brand.items.find((i) => i.id === input.itemId);
 
-  const a = SLOTS.A[input.slots.a];
   const b = SLOTS.B[input.slots.b];
   const c = SLOTS.C[input.slots.c];
 
   const system = `당신은 집수리·도어락 현장 기록을 네이버 블로그 글로 정리하는 작성자입니다. 현장 정보 1건으로 ${brand.name}의 글 1편을 씁니다.
 
+${fixedCombo(input)}
+
 ${brandSection(brand)}
 
 [글 구성]
-- 도입: ${a.guide}. 업체 소개 방식은 아래 [업체 소개와 방문 안내]를 따릅니다.
+- 도입: 위 확정 조합의 시작 방식을 따르고, 업체 소개 말투는 아래 [업체 소개와 방문 안내]를 따릅니다.
 - 전개: ${b.guide}.
 - 마무리: ${c.guide}. 이어서 ${brand.closingGuide}. 본문 맨 끝은 방문 지역 안내와 취급 품목 문장입니다.${
     input.warmup ? "" : `\n- ctaLine: ${c.cta}. 업체 지침은 "${brand.ctaGuide}". 부담 없는 상담·사진 문의 유도를 1~2문장, 줄바꿈 없이 씁니다. 마무리 구성은 위 항목을 따르고, 말투와 내용은 업체 지침을 따릅니다.`
@@ -276,7 +300,7 @@ ${thumbnailRules(input)}`;
 사진 수: ${input.photoCount}장
 ${inputSummary(input)}`;
 
-  return { system, user: redactPhoneNumbers(user) };
+  return { system, user: redactPhoneNumbers(user), headings: headingsOf(input) };
 }
 
 /** scope가 full이면 원고 전체를 기준에 맞춰 검수하고, issues면 걸린 항목만 보완한다. */
@@ -301,13 +325,13 @@ export function buildReviewPrompt(input: GenerateInput, draft: Draft, issues: Is
 3. 구어, 방어적 표현, 과장. 예: "대충 덮지 않고", "마음 놓이고 편안한", "~실 때, 편하실 때"처럼 겹친 말, "확실하게 방지", "전혀 생기지 않도록".
 4. 입력에 없는 도구, 장비, 공법, 수치, 고객 대화, 후기. 있으면 지웁니다.
 5. 같은 뜻을 되풀이한 문장과 어느 글에나 쓸 수 있는 추상적인 문장. 되풀이한 말은 처음 한 번만 남기고, 추상적인 말은 입력의 규격·조건으로 바꿉니다.
-6. 소제목, 사진 순서, 마무리 순서가 아래 규칙과 맞는지.
+6. ${input.mode === "field" ? "소제목, 도입 시작 방식, 지역 안내, [전후 비교 사진] 위치가 확정된 조합과 같은지. 사진과 마무리 순서가 아래 규칙과 맞는지." : "소제목과 사진 순서가 자연스러운지."}
 7. 아래 "걸린 항목"을 모두 해결했는지.`
       : `[보완 범위] 이미 검수를 마친 원고입니다. 아래 "걸린 항목"만 고치고 나머지 문장은 그대로 둡니다.`;
 
   const system = `당신은 블로그 원고 편집자입니다. 원고를 새로 쓰지 않고 기준에 맞게 다듬습니다.
 
-${task}
+${input.mode === "field" ? `${fixedCombo(input)}\n\n` : ""}${task}
 
 [편집 원칙]
 - 문제가 없는 문장은 그대로 둡니다. 문장 중간에서 줄을 바꾸지 않습니다.
@@ -316,9 +340,7 @@ ${task}
     input.keyword ? ` 핵심 키워드의 단어(${input.keyword.split(/\s+/).join(", ")})는 여러 문단에 남겨 둡니다.` : ""
   }
 - 입력에 적힌 사실, 위치, 규격은 바꾸지 않습니다. 제목과 입력이 서로 달라 보여도 추측으로 맞추지 않습니다.
-- 문단은 1~2문장마다 빈 줄로 나눕니다.${
-    input.mode === "field" ? "\n- 소제목 3개가 이미 사진 단계에 맞게 있으면 문구를 바꾸지 않습니다." : ""
-  }
+- 문단은 1~2문장마다 빈 줄로 나눕니다.
 
 ${brandSection(brand)}${input.warmup ? "" : `\n- 링크 유도 지침: ${brand.ctaGuide}`}
 
@@ -334,5 +356,5 @@ ${redactPhoneNumbers(inputSummary(input))}
 원고 JSON:
 ${JSON.stringify({ body: unwrapMobile(draft.body), ctaLine: draft.ctaLine, hashtags: draft.hashtags })}`;
 
-  return { system, user };
+  return { system, user, headings: headingsOf(input) };
 }

@@ -63,8 +63,9 @@ const comboKey = (s: SlotCombo) => `${s.a}-${s.b}-${s.c}`;
  * 직전 값을 뺀 조합은 8개이고 최근 5회가 막는 것은 최대 4개라 후보는 항상 남는다.
  */
 export function recommendSlots(
-  logs: GenerationLog[],
+  logs: { brandId: BrandId; slots: SlotCombo }[],
   brandId: BrandId,
+  hints: { first: SlotA; usedToday: SlotA[] },
   random: () => number = Math.random
 ): SlotCombo {
   const recent = logs.filter((l) => l.brandId === brandId).slice(-RECENT_COMBO_COUNT).map((l) => l.slots);
@@ -88,7 +89,11 @@ export function recommendSlots(
   }
 
   const least = Math.min(...candidates.map((c) => c.used));
-  const pool = candidates.filter((c) => c.used === least);
+  let pool = candidates.filter((c) => c.used === least);
+  // 첫 글은 업체마다 다른 방식으로 시작하고, 그 뒤에는 오늘 다른 업체가 덜 쓴 방식을 먼저 고른다.
+  const uses = (a: SlotA) => (last ? hints.usedToday.filter((u) => u === a).length : Number(a !== hints.first));
+  const fewest = Math.min(...pool.map((c) => uses(c.slots.a)));
+  pool = pool.filter((c) => uses(c.slots.a) === fewest);
   return pool[Math.floor(random() * pool.length)].slots;
 }
 

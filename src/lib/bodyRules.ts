@@ -9,15 +9,29 @@ const PHOTO_PARAGRAPH_MAX = 3;
 
 export type Phase = { heading: string; from: number; to: number };
 
-/** 소제목별 사진 구간. 10장이면 1~2 / 3~6 / 7~10 */
+/** 확정된 소제목별 사진 구간. 실제 사진 수를 앞(확인) 2 : 중간(작업) 4 : 뒤(점검) 4 비율로 나눈다. */
 export function photoPhases(input: FieldInput): Phase[] {
   const [check, work, finish] = headingSet(input);
-  const processEnd = Math.ceil(input.photoCount * 0.6);
+  const checkEnd = Math.max(1, Math.round(input.photoCount * 0.2));
+  const workEnd = Math.ceil(input.photoCount * 0.6);
   return [
-    { heading: check, from: 1, to: 2 },
-    { heading: work, from: 3, to: processEnd },
-    { heading: finish, from: processEnd + 1, to: input.photoCount },
+    { heading: check, from: 1, to: checkEnd },
+    { heading: work, from: checkEnd + 1, to: workEnd },
+    { heading: finish, from: workEnd + 1, to: input.photoCount },
   ];
+}
+
+const COMPARE_POSITIONS = ["도입부 바로 뒤, 첫 소제목 앞", "마지막 사진 설명 뒤, 마무리 문단 앞"];
+
+export const comparePosition = (input: FieldInput) => COMPARE_POSITIONS[input.style.compare];
+
+/** [전후 비교 사진]이 정해진 자리와 다른 곳에 있는지. 넣지 않은 글은 문제 삼지 않는다. */
+export function isCompareMisplaced(body: string, input: FieldInput): boolean {
+  const at = body.indexOf("[전후 비교 사진");
+  if (at < 0) return false;
+  const photos = Array.from(body.matchAll(/\[사진\s*\d+/g), (m) => m.index);
+  if (photos.length < 2) return false;
+  return input.style.compare === 0 ? at > photos[1] : at < photos[photos.length - 1];
 }
 
 /** 현장 글의 끝인사. AI가 쓰지 않고 복사할 때 붙인다. */

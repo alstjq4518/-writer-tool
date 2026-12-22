@@ -26,10 +26,11 @@ import {
   recommendSlots,
   saveInfoLog,
   saveLog,
+  type GenerationLog,
 } from "@/lib/slotRotation";
 import { hidesBrandName, type Thumbnail } from "@/lib/thumbnail";
 import { farewell } from "@/lib/bodyRules";
-import { pickStyle } from "@/lib/variation";
+import { loadGenerated, openingHints, pickStyle, saveGenerated, type GeneratedRecord } from "@/lib/variation";
 import { autoReview, reviewOnce, type Call } from "@/lib/pipeline";
 import { countBodyChars, hasError, validateDraft, type Severity } from "@/lib/validator";
 import ThumbnailMaker from "./ThumbnailMaker";
@@ -115,11 +116,16 @@ function toPlainText(draft: Draft, input: GenerateInput): string {
     .join("\n\n");
 }
 
+/** 복사한 글과 생성만 한 글을 모두 반영해 다음 A/B/C를 추천한다. */
+const nextSlots = (logs: GenerationLog[], generated: GeneratedRecord[], brandId: BrandId) =>
+  recommendSlots([...logs, ...generated], brandId, openingHints(generated, brandId));
+
 type Props = { accessCode: string; role: string; onLogout: () => void };
 
 export default function Workspace({ accessCode, role, onLogout }: Props) {
   const brands = role === "admin" ? BRANDS : BRANDS.filter((b) => b.id === role);
   const [logs, setLogs] = useState(loadLogs);
+  const [generated, setGenerated] = useState(loadGenerated);
   const [infoLogs, setInfoLogs] = useState(loadInfoLogs);
   const [warmupByBrand, setWarmupByBrand] = useState(loadWarmup);
 
@@ -129,7 +135,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
   const [keyword, setKeyword] = useState("");
   const [memo, setMemo] = useState("");
   const [region, setRegion] = useState("");
-  const [slots, setSlots] = useState<SlotCombo>(() => recommendSlots(logs, brands[0].id));
+  const [slots, setSlots] = useState<SlotCombo>(() => nextSlots(logs, generated, brands[0].id));
   const [facts, setFacts] = useState<Facts>(EMPTY_FACTS);
   const [photoCount, setPhotoCount] = useState(LIMITS.photoDefault);
 
@@ -180,7 +186,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     setBrand(next);
     setItemId("");
     setKeyword("");
-    setSlots(recommendSlots(logs, next.id));
+    setSlots(nextSlots(logs, generated, next.id));
     setInfoItemId("");
   };
 
@@ -229,7 +235,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
         mode, brandId: brand.id, memo: resolved.memo, itemId: resolved.item?.id ?? "",
         title: resolved.title, keyword: resolved.keyword, region: resolved.region, location: resolved.location, area: resolved.area,
         facts: Object.fromEntries(FACT_FIELDS.map((f) => [f.key, sanitizeText(facts[f.key])])) as Facts,
-        photoCount, slots, style: pickStyle(brand.id), warmup,
+        photoCount, slots, style: pickStyle(generated, brand.id), warmup,
       };
     }
     setErrorMsg("");
@@ -241,6 +247,11 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
       setErrorMsg(reply.ok ? "AI 응답을 글로 읽지 못했습니다. 다시 시도해 주세요." : [reply.error, reply.detail].filter(Boolean).join("\n"));
       setBusy("");
       return;
+    }
+    if (input.mode === "field") {
+      const records = saveGenerated(generated, input.brandId, input.slots, input.style);
+      setGenerated(records);
+      setSlots(nextSlots(logs, records, input.brandId));
     }
     // 뒤 단계가 실패해도 초안이 남도록 먼저 화면에 띄운다.
     const base: Result = {
@@ -318,7 +329,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
       } else {
         const nextLogs = saveLog({ ...common, region: input.region, buildings: result.buildings, itemId: input.itemId, slots: input.slots });
         setLogs(nextLogs);
-        if (input.brandId === brand.id) setSlots(recommendSlots(nextLogs, brand.id));
+        if (input.brandId === brand.id) setSlots(nextSlots(nextLogs, generated, brand.id));
       }
     } catch {
       setErrorMsg("복사는 됐지만 생성 로그를 저장하지 못했습니다. 브라우저 저장 공간을 확인하세요.");
@@ -586,7 +597,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                       </div>
                       <button
                         type="button"
-                        onClick={() => setSlots(recommendSlots(logs, brand.id))}
+                        onClick={() => setSlots(nextSlots(logs, generated, brand.id))}
                         className="mt-2 text-xs text-slate-600 underline cursor-pointer"
                       >
                         다시 추천

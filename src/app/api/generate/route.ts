@@ -113,12 +113,12 @@ const TEXT_FIXES: [RegExp, string][] = [
   [/철거/g, "분리"],
 ];
 
-function parseDraft(text: string): { draft: Draft; thumbnail: unknown } | null {
+function parseDraft(text: string, headings: string[]): { draft: Draft; thumbnail: unknown } | null {
   try {
     const json = TEXT_FIXES.reduce((t, [pattern, to]) => t.replace(pattern, to), text);
     const parsed = JSON.parse(json.replace(/^```(?:json)?\s*|\s*```$/g, ""));
     const draft = toDraft(parsed);
-    return draft && { draft: { ...draft, body: formatForMobile(stripTail(draft.body)), ctaLine: stripTail(draft.ctaLine) }, thumbnail: parsed.thumbnail };
+    return draft && { draft: { ...draft, body: formatForMobile(stripTail(draft.body), headings), ctaLine: stripTail(draft.ctaLine) }, thumbnail: parsed.thumbnail };
   } catch {
     return null;
   }
@@ -189,7 +189,7 @@ function parseInput(raw: unknown): GenerateInput | string {
     facts,
     photoCount,
     slots: { a: slots.a, b: slots.b, c: slots.c },
-    style: toStyle(v.style),
+    style: toStyle(v.style, brand.id, `${title}\n${memo}`),
     warmup: v.warmup === true,
   };
 }
@@ -300,7 +300,7 @@ async function requestDraft(
         ?.map((p: { text?: string }) => p.text || "")
         .join("")
         .trim() || "";
-    const parsed = parseDraft(text);
+    const parsed = parseDraft(text, prompt.headings);
     if (parsed) return parsed;
     const finish = candidate?.finishReason ?? data?.promptFeedback?.blockReason ?? "내용 없음";
     return {

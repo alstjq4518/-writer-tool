@@ -321,7 +321,14 @@ export type SlotC = keyof typeof SLOTS.C;
 export type SlotCombo = { a: SlotA; b: SlotB; c: SlotC };
 
 /** 글마다 바꾸는 표현 묶음의 번호. 생성할 때 정해져 검수까지 그대로 쓰인다. */
-export type Style = { heading: number; related: number; area: number; farewell: number };
+export type Style = {
+  heading: number;
+  related: number;
+  area: number;
+  /** [전후 비교 사진] 위치. 0: 도입 직후, 1: 마무리 직전 */
+  compare: number;
+  farewell: number;
+};
 
 export const FACT_FIELDS = [
   { key: "housing", label: "세부 지역/주거 형태", placeholder: "예: 풍덕천동 20년 차 아파트 24평" },
@@ -345,7 +352,7 @@ export const BODY_RANGE = {
 };
 
 export const LIMITS = {
-  photoMin: 8,
+  photoMin: 4,
   photoMax: 15,
   photoDefault: 10,
   infoPhotoMin: 3,

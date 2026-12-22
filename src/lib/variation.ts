@@ -1,52 +1,112 @@
-import { getBrand, type BrandId, type FieldInput, type Style } from "../config/brands";
+import { getBrand, type BrandId, type FieldInput, type SlotA, type SlotCombo, type Style } from "../config/brands";
 
 const STORAGE_KEY = "writer_style_history";
+const HISTORY_MAX = 60;
 
-/** 항목별 선택지 수와, 다시 고르지 않을 최근 글 수 */
+/** 항목별 선택지 수와, 같은 업체에서 다시 고르지 않을 최근 글 수 */
 const CHOICES: Record<keyof Style, { count: number; avoid: number }> = {
   heading: { count: 4, avoid: 2 },
   related: { count: 3, avoid: 1 },
   area: { count: 3, avoid: 1 },
+  compare: { count: 2, avoid: 0 },
   farewell: { count: 3, avoid: 1 },
 };
 const KEYS = Object.keys(CHOICES) as (keyof Style)[];
-const HISTORY_MAX = Math.max(...KEYS.map((k) => CHOICES[k].avoid));
 
-/** 범위를 벗어났거나 없는 값은 0으로 본다. */
-export function toStyle(value: unknown): Style {
+/** 업체마다 다른 시작 번호. 첫 글부터 서로 다른 조합이 나오게 한다. */
+const OFFSET: Record<BrandId, number> = { danil: 0, chaeum: 1, kevin: 2, doorlockhero: 3 };
+const FIRST_OPENING: Record<BrandId, SlotA> = { danil: "A2", chaeum: "A3", kevin: "A1", doorlockhero: "A2" };
+
+/** 생성할 때마다 남기는 기록. 복사하지 않은 글도 포함한다. */
+export type GeneratedRecord = { brandId: BrandId; day: string; slots: SlotCombo; style: Style };
+
+const today = () => new Date().toLocaleDateString("sv-SE");
+
+function isRecord(value: unknown): value is GeneratedRecord {
+  const r = value as GeneratedRecord | null;
+  return (
+    !!getBrand(r?.brandId) &&
+    typeof r?.day === "string" &&
+    typeof r.slots?.a === "string" &&
+    typeof r.slots.b === "string" &&
+    typeof r.slots.c === "string" &&
+    KEYS.every((k) => Number.isInteger(r.style?.[k]))
+  );
+}
+
+export function loadGenerated(): GeneratedRecord[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+    return Array.isArray(parsed) ? parsed.filter(isRecord) : [];
+  } catch {
+    return [];
+  }
+}
+
+function hash(text: string): number {
+  let h = 2166136261;
+  for (const c of text) h = Math.imul(h ^ (c.codePointAt(0) ?? 0), 16777619);
+  return h >>> 0;
+}
+
+/** 요청에 조합이 없거나 값이 잘못됐으면 제목·메모와 업체 시작 번호로 정한다. 같은 입력이면 항상 같은 값이다. */
+export function toStyle(value: unknown, brandId: BrandId, seed: string): Style {
   const v = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
   return Object.fromEntries(
     KEYS.map((k) => {
-      const n = Number(v[k]);
-      return [k, Number.isInteger(n) && n >= 0 && n < CHOICES[k].count ? n : 0];
+      const { count } = CHOICES[k];
+      const n = v[k];
+      const isValid = typeof n === "number" && Number.isInteger(n) && n >= 0 && n < count;
+      return [k, isValid ? n : (hash(`${k}:${seed}`) + OFFSET[brandId]) % count];
     })
   ) as Style;
 }
 
-/** 같은 업체의 직전 글과 항목마다 다른 값을 고르고 기록한다. */
-export function pickStyle(brandId: BrandId, random: () => number = Math.random): Style {
-  let all: Partial<Record<BrandId, Style[]>> = {};
+/**
+ * 이번 글의 조합을 정한다. 같은 업체의 최근 글과 겹치지 않는 값 가운데 가장 적게 쓴 것을 고르고,
+ * 소제목은 집수리 업체끼리 같은 날 겹치지 않게 한다.
+ */
+export function pickStyle(records: GeneratedRecord[], brandId: BrandId, random: () => number = Math.random): Style {
+  const own = records.filter((r) => r.brandId === brandId);
+  const isHome = brandId !== "doorlockhero";
+  const day = today();
+  const others = records.filter((r) => isHome && r.brandId !== brandId && r.brandId !== "doorlockhero" && r.day === day);
+
+  const pick = (key: keyof Style): number => {
+    const { count, avoid } = CHOICES[key];
+    if (!own.length && !(key === "heading" && others.length)) return OFFSET[brandId] % count;
+    const recent = avoid ? own.slice(-avoid).map((r) => r.style[key]) : [];
+    // 피하는 순서: 직전 글 > 같은 날 다른 업체 > 그 전 글 > 많이 쓴 값
+    const cost = (i: number) =>
+      (recent.at(-1) === i ? 1000 : recent.includes(i) ? 50 : 0) +
+      (key === "heading" ? others.filter((r) => r.style.heading === i).length * 100 : 0) +
+      own.filter((r) => r.style[key] === i).length;
+    const options = Array.from({ length: count }, (_, i) => i);
+    const least = Math.min(...options.map(cost));
+    const pool = options.filter((i) => cost(i) === least);
+    return !own.length && pool.includes(OFFSET[brandId] % count) ? OFFSET[brandId] % count : pool[Math.floor(random() * pool.length)];
+  };
+  return Object.fromEntries(KEYS.map((k) => [k, pick(k)])) as Style;
+}
+
+export function saveGenerated(records: GeneratedRecord[], brandId: BrandId, slots: SlotCombo, style: Style): GeneratedRecord[] {
+  const next = [...records, { brandId, day: today(), slots, style }].slice(-HISTORY_MAX);
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
-    if (typeof parsed === "object" && parsed !== null) all = parsed;
-  } catch {
-    // 기록을 읽지 못하면 처음부터 고른다.
-  }
-  const saved = all[brandId];
-  const history = (Array.isArray(saved) ? saved : []).map(toStyle);
-  const style = Object.fromEntries(
-    KEYS.map((k) => {
-      const used = history.slice(-CHOICES[k].avoid).map((s) => s[k]);
-      const options = Array.from({ length: CHOICES[k].count }, (_, i) => i).filter((i) => !used.includes(i));
-      return [k, options[Math.floor(random() * options.length)]];
-    })
-  ) as Style;
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...all, [brandId]: [...history, style].slice(-HISTORY_MAX) }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
   } catch {
     // 저장하지 못해도 글 생성은 계속한다.
   }
-  return style;
+  return next;
+}
+
+/** 도입 방식을 추천할 때 쓰는 기준: 첫 글의 시작 방식과 오늘 다른 업체가 이미 쓴 방식 */
+export function openingHints(records: GeneratedRecord[], brandId: BrandId): { first: SlotA; usedToday: SlotA[] } {
+  const day = today();
+  return {
+    first: FIRST_OPENING[brandId],
+    usedToday: records.filter((r) => r.brandId !== brandId && r.day === day).map((r) => r.slots.a),
+  };
 }
 
 const inputText = (input: FieldInput) => [input.title, input.memo, ...Object.values(input.facts)].join("\n");
@@ -58,31 +118,48 @@ const SYMPTOMS: [RegExp, string][] = [
   [/누수|물이?\s*새/, "누수"],
   [/소음|시끄/, "소음"],
   [/깜빡|안\s*켜|점등/, "점등 이상"],
-  [/방전/, "방전"],
-  [/오류|에러/, "오류"],
 ];
 
-/** 상태 확인 → 작업 → 마감 순서의 소제목 3개 */
-export function headingSet(input: FieldInput): [string, string, string] {
-  const text = inputText(input);
-  const symptom = SYMPTOMS.find(([p]) => p.test(text))?.[1] ?? "증상";
-  if (input.brandId === "doorlockhero") {
-    const work = input.itemId === "doorlock-open" ? "개문" : input.itemId === "doorlock-repair" ? "수리" : "설치";
-    const sets: [string, string, string][] = [
-      ["문 상태 점검", `도어락 ${work} 작업`, "작동 테스트"],
-      ["현장 확인", `${work} 진행 순서`, "마무리 점검"],
-      [`${symptom} 살펴보기`, `${work} 과정 정리`, "작업 완료 확인"],
-      [`${symptom} 확인`, `문과 도어락 ${work}`, "최종 작동 확인"],
-    ];
-    return sets[input.style.heading];
-  }
-  const sets: [string, string, string][] = [
+type Headings = [string, string, string];
+
+/** 종합 집수리 3개 업체의 소제목 세트. 상태 확인 → 작업 → 마감 순서 */
+function homeHeadings(input: FieldInput, symptom: string, text: string): Headings[] {
+  return [
     ["상태 점검", "교체 작업", "마감과 확인"],
     ["현장 확인", /부분|일부/.test(text) ? "부분 시공 진행" : "시공 진행", "마무리 상태"],
     ["불편 원인 살펴보기", "시공 과정 정리", "작업 완료 점검"],
     [`${symptom} 확인`, input.itemId === "tile" ? "바탕 정리와 교체" : "기존 제품 분리와 교체", "최종 점검"],
   ];
-  return sets[input.style.heading];
+}
+
+/** 도어락히어로 전용 소제목 세트. 하지 않은 작업이 소제목에 나오지 않도록 가운데 문구는 품목에 맞춘다. */
+function doorlockHeadings(input: FieldInput, text: string): Headings[] {
+  const isNonDestructive = /비파괴/.test(text);
+  const work =
+    input.itemId === "doorlock-open"
+      ? ["개문 작업 진행", "도어락 개문 작업", "개문 과정", isNonDestructive ? "비파괴 개문" : "잠긴 문 개문"]
+      : input.itemId === "doorlock-repair"
+        ? ["분해·수리 진행", "도어락 수리 작업", "본체 수리 과정", "고장 부분 수리"]
+        : [
+            "분해·설치 진행",
+            /교체/.test(text) ? "도어락 교체 작업" : "도어락 설치 작업",
+            "본체 시공 과정",
+            isNonDestructive && /개문/.test(text) ? "비파괴 개문·교체" : "기존 본체 분리와 설치",
+          ];
+  return [
+    ["고장·잠금 상태 점검", work[0], "작동과 번호 확인"],
+    ["현장 확인 사항", work[1], "마무리 테스트"],
+    ["문제 원인 확인", work[2], "개폐 점검 완료"],
+    ["증상 살펴보기", work[3], "최종 보안 점검"],
+  ];
+}
+
+/** 이번 글에 확정된 소제목 3개 */
+export function headingSet(input: FieldInput): Headings {
+  const text = inputText(input);
+  if (input.brandId === "doorlockhero") return doorlockHeadings(input, text)[input.style.heading];
+  const symptom = SYMPTOMS.find(([p]) => p.test(text))?.[1] ?? "증상";
+  return homeHeadings(input, symptom, text)[input.style.heading];
 }
 
 const RELATED: Record<string, [string, string]> = {

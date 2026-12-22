@@ -8,14 +8,14 @@ const CHUNK_MAX_SENTENCES = 2;
 const PHOTO_TAG_LINE = /\[(?:사진\s*\d+|전후 비교 사진)[^\]\n]*\]/g;
 export const ITEM_START = /^(?:\d{1,2}[).]\s|[①-⑳✓✔•·-]\s*|[QA]\d*\s*[.:]\s*)/;
 const SENTENCE_END = /[.!?…]["'”’)]*$/;
-const KNOWN_HEADING = /^(?:원인 진단|교체 기준|교체 과정|작업 과정|마감 확인)$/;
 
 /** fixed: 자르지 않는 줄(소제목, 사진 태그, 해시태그), text: 일반 문단이나 목록 한 항목 */
 type Block = { kind: "fixed" | "text"; text: string };
 
 const lengthOf = (text: string) => Array.from(text).length;
 
-function parseBlocks(body: string): Block[] {
+/** headings: 이번 글에 확정된 소제목. 본문과 붙어 있어도 소제목으로 본다. */
+function parseBlocks(body: string, headings: string[] = []): Block[] {
   const blocks: Block[] = [];
   const paragraphs = body
     .replace(/\r\n?/g, "\n")
@@ -34,7 +34,7 @@ function parseBlocks(body: string): Block[] {
       // 이미 줄바꿈된 문단의 첫 줄을 소제목으로 오해하지 않도록, 혼자 있는 줄이거나
       // 뒤에 줄바꿈되지 않은 긴 문장이 이어질 때만 소제목으로 본다.
       const isHeading =
-        i === 0 && plain && (lines.length === 1 || KNOWN_HEADING.test(line) || lines.slice(1).some((l) => lengthOf(l) > 30));
+        i === 0 && plain && (lines.length === 1 || headings.includes(line) || lines.slice(1).some((l) => lengthOf(l) > 30));
       if (isHeading || /^\[(?:사진\s*\d+|전후 비교 사진)[^\]]*\]$/.test(line) || /^#[^\s#]/.test(line)) {
         flush();
         blocks.push({ kind: "fixed", text: line });
@@ -91,9 +91,9 @@ export function unwrapMobile(body: string): string {
 }
 
 /** 네이버 모바일용 짧은 줄바꿈. 여러 번 적용해도 결과가 같다. */
-export function formatForMobile(body: string): string {
+export function formatForMobile(body: string, headings: string[] = []): string {
   const chunks: string[] = [];
-  for (const block of parseBlocks(body)) {
+  for (const block of parseBlocks(body, headings)) {
     if (block.kind === "fixed") {
       chunks.push(block.text);
       continue;

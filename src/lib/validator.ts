@@ -20,7 +20,9 @@ import {
   EXAGGERATION,
   PRESENT_WORK,
   TYPOS,
+  comparePosition,
   farewell,
+  isCompareMisplaced,
   findRepeats,
   isLongSection,
   photoPhases,
@@ -376,17 +378,30 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
     if (long.length) {
       add("WARNING", "body", `설명이 긴 사진: ${long.map((s) => `사진${s.no}(${s.paragraphs}문단 ${s.sentences}문장)`).join(", ")}`, "사진마다 2문단, 2~3문장으로 줄이기");
     }
-    // 소제목 문구는 글마다 다르므로 개수와 사진 단계만 본다.
+    // 이번 글에 확정된 소제목 3개가 있는지, 실제 사진 단계와 맞는지 본다.
     const layout = phases.map((p) => `"${p.heading}"(사진${p.from}~${p.to})`).join(" → ");
-    if (headings.length !== phases.length) {
-      add("WARNING", "body", `사진 앞 소제목 ${headings.length}개 (기준 ${phases.length}개)`, `소제목을 ${layout} 순서로 3개만 두기. 이미 있는 소제목은 단계가 맞으면 문구를 그대로 두기`);
+    const absent = phases.filter((p) => !headings.some((h) => h.heading === p.heading));
+    if (absent.length || headings.length !== phases.length) {
+      add(
+        "WARNING",
+        "body",
+        absent.length
+          ? `이번 글의 소제목이 없음: ${absent.map((p) => p.heading).join(", ")}`
+          : `사진 앞 소제목 ${headings.length}개 (기준 ${phases.length}개)`,
+        `소제목을 ${layout} 순서로 3개만 두기. 같은 단계의 다른 소제목이 있으면 이 문구로 바꾸기`
+      );
     } else {
-      // 첫 사진은 도입부에서 먼저 보여 줘도 된다.
-      const misplaced = headings.filter((h, i) => h.from !== phases[i].from && !(i === 0 && h.from === 2));
+      // 사진이 적으면 한 장 차이는 자연스러운 배치로 본다. 첫 사진은 도입부에서 먼저 보여 줘도 된다.
+      const slack = ctx.photoCount < 10 ? 1 : 0;
+      const misplaced = headings.filter(
+        (h, i) => h.heading !== phases[i].heading || (Math.abs(h.from - phases[i].from) > slack && !(i === 0 && h.from === 2))
+      );
       if (misplaced.length) {
-        const stages = phases.map((p) => `사진${p.from}~${p.to}`).join(" / ");
-        add("WARNING", "body", `사진 단계와 맞지 않는 소제목: ${misplaced.map((h) => `${h.heading}(사진${h.from}부터)`).join(", ")}`, `소제목 문구와 문장은 그대로 두고 위치만 ${stages} 구간의 첫 사진 앞으로 옮기기`);
+        add("WARNING", "body", `사진 단계와 맞지 않는 소제목: ${misplaced.map((h) => `${h.heading}(사진${h.from}부터)`).join(", ")}`, `문장은 그대로 두고 소제목 위치만 ${layout}에 맞추기`);
       }
+    }
+    if (isCompareMisplaced(draft.body, ctx)) {
+      add("WARNING", "body", "[전후 비교 사진] 위치가 이번 글의 구성과 다름", `[전후 비교 사진] 줄만 ${comparePosition(ctx)}으로 옮기기`);
     }
 
     if (spaces.unknown.length) {
