@@ -1,0 +1,206 @@
+import {
+  EXCLUDED_ITEMS,
+  FACT_FIELDS,
+  FORBIDDEN_WORDS,
+  LIMITS,
+  SLOTS,
+  getBrand,
+  guessItem,
+  type Brand,
+  type Draft,
+  type FieldInput,
+  type GenerateInput,
+  type InfoInput,
+} from "../config/brands";
+import { countBodyChars, redactPhoneNumbers, type Issue } from "./validator";
+
+export type Prompt = { system: string; user: string };
+
+function requireBrand(input: GenerateInput): Brand {
+  const brand = getBrand(input.brandId);
+  if (!brand) throw new Error("알 수 없는 업체입니다.");
+  return brand;
+}
+
+function brandSection(brand: Brand): string {
+  return `[업체]
+- 업체명: ${brand.name} (${brand.category})
+- 설득 포인트: ${brand.persuasion}
+- 문체: ${brand.tone}
+- 호흡: ${brand.rhythm}
+- 자연스럽게 쓸 어휘: ${brand.vocabulary.join(", ")} (전부 넣을 필요 없음, 내용에 맞는 것만)
+- 피할 표현: ${brand.avoid.join(", ")}`;
+}
+
+function commonRules(input: GenerateInput): string {
+  const factRules =
+    input.mode === "info"
+      ? `- 특정 현장 후기가 아니라 일반 정보 글입니다. 실제로 다녀온 현장이나 고객이 있었던 것처럼 쓰지 않습니다.
+- 가격, 날짜, 아파트명, 통계, 고객 사례를 지어내지 않습니다. 원인은 단정하지 말고 가능성과 확인 방법으로 설명합니다.
+- "(미입력)" 항목은 글에서 언급하지 않습니다. 지역이 미입력이면 지역명을 쓰지 않습니다.`
+      : `- 현장 정보에 적힌 내용만 사실로 씁니다. 없는 수치, 모델명, 가격, 소요 시간, 보증, 고객 반응을 지어내지 않습니다. 공감 표현도 입력된 증상에서 짐작되는 불편까지만 씁니다.
+- "(미입력)" 항목은 글에서 언급하지 않습니다. 분량이 모자라면 입력된 증상과 원인을 풀어 설명하거나 일반적인 확인 방법을 적습니다.`;
+
+  return `[사실 원칙]
+${factRules}
+
+[절대 금지]
+- 전화번호와 연락처 표기.
+- 다음 품목은 부정문으로도 언급하지 않습니다: ${EXCLUDED_ITEMS.map((i) => i.label).join(", ")}.
+- "철거"라는 단어 대신 "기존 제품 분리"처럼 씁니다. 가스레인지는 교체만 다룹니다.
+- 금지어: ${FORBIDDEN_WORDS.join(", ")}.
+- 마크다운 기호(**, ##, -)와 HTML, 이모지.
+
+[출력]
+- JSON 하나만 출력합니다: titles(문자열 ${LIMITS.titleCount}개), body(문자열), ctaLine(문자열), hashtags(문자열 배열).
+- ctaLine: ${
+    input.warmup
+      ? '워밍업 모드이므로 반드시 빈 문자열(""). 본문에도 문의·상담·링크·안내글·사진 전달을 유도하는 문장을 넣지 않습니다.'
+      : "본문 아래 내부 문의 안내글 링크 카드 바로 위에 놓일 1줄. 이 유도 문장은 body에 넣지 않습니다."
+  }`;
+}
+
+export function buildDraftPrompt(input: GenerateInput): Prompt {
+  return input.mode === "info" ? buildInfoPrompt(input) : buildFieldPrompt(input);
+}
+
+function inputSummary(input: GenerateInput): string {
+  if (input.mode === "info") {
+    const brand = requireBrand(input);
+    const item = brand.items.find((i) => i.id === input.itemId) ?? guessItem(brand, input.topic);
+    return `제목/주제: ${input.topic}
+품목: ${item?.label ?? "(미입력)"}
+핵심 키워드: ${input.keyword || "(미입력)"}
+지역: ${input.region || "(미입력)"}
+현장 팁·주의사항: ${input.tip || "(미입력)"}`;
+  }
+  const facts = FACT_FIELDS.map((f) => `- ${f.label}: ${input.facts[f.key].trim() || "(미입력)"}`).join("\n");
+  return `지역: ${input.region}
+현장 정보:
+${facts}`;
+}
+
+function buildInfoPrompt(input: InfoInput): Prompt {
+  const brand = requireBrand(input);
+
+  const system = `당신은 집수리·도어락 정보를 네이버 블로그 글로 정리하는 작성자입니다. 입력된 제목/주제 하나로 ${brand.name}의 정보성 글 1편을 씁니다.
+
+[최우선 기준: 입력된 제목/주제]
+- 제목/주제 문장이 말하는 대상, 증상, 원인, 상황에 정확히 맞춰 씁니다. 본문, 소제목, 체크리스트, 사진 장면, 해시태그가 모두 그 문장에서 벗어나지 않아야 합니다.
+- 문장이 묻는 것에 본문 앞부분에서 먼저 답합니다. 품목 전반에 대한 일반론으로 넓히지 않습니다.
+- 품목은 참고용입니다. 제목/주제와 어긋나면 제목/주제를 따릅니다.
+- 제목/주제에 아래 금지 항목이 들어 있으면 그 표현만 빼거나 바꿔 씁니다.
+
+${brandSection(brand)}
+- 위 문체와 어미를 지키되, 작업 후기 말투는 정보를 설명하는 말투로 바꿔 씁니다.
+
+[글 구성]
+- 인사말과 자기소개 없이 주제의 증상이나 상황으로 바로 시작합니다.
+- 주제에 맞는 소제목 2~4개로 나눕니다. 소제목은 기호 없이 단독 줄에 씁니다.
+- 독자가 직접 확인할 수 있는 체크리스트 3~5개를 "1) " 형식으로 넣습니다.
+- ${
+    input.tip
+      ? "입력된 현장 팁·주의사항을 본문에 자연스럽게 녹입니다."
+      : "이 주제에 맞는 실전 작업자 기준 체크 팁 1~2가지를 스스로 판단해 본문에 자연스럽게 녹입니다. 널리 통용되는 확인 방법만 씁니다."
+  }${input.warmup ? "" : `\n- ctaLine: 업체 지침은 "${brand.ctaGuide}".`}
+
+[제목]
+- 정확히 ${LIMITS.titleCount}개. 첫 번째는 입력된 제목/주제 원문을 최대한 그대로 살린 버전, 두 번째는 같은 주제의 질문형, 세 번째는 같은 주제의 주의형입니다.
+- 키워드 나열과 구분 기호(|, /, 쉼표 나열)는 쓰지 않습니다.
+
+[본문]
+- 공백과 [사진N] 태그를 제외하고 ${LIMITS.bodyMin}~${LIMITS.bodyMax}자. 최대 ${LIMITS.bodyHardMax}자를 넘기지 않습니다.
+- ${
+    input.keyword
+      ? `핵심 키워드 "${input.keyword}"를 띄어쓰기까지 그대로`
+      : "제목/주제에서 뽑은 2~3단어짜리 핵심 표현 하나를"
+  } ${LIMITS.keywordBodyMin}~${LIMITS.keywordBodyMax}회 씁니다.
+- 1~2줄 문단과 3~4줄 문단을 불규칙하게 섞고, 문단 사이는 빈 줄로 띄웁니다.
+- 사진 태그는 [사진1: 장면] 형태로 단독 줄에 씁니다. 주제에 필요한 만큼 ${LIMITS.infoPhotoMin}~${LIMITS.infoPhotoMax}개를 1번부터 순서대로 넣고, 관련 설명 가까이에 둡니다.
+
+[해시태그]
+- 제목/주제의 품목·증상·상황 관련 ${LIMITS.hashtagMin}~${LIMITS.hashtagMax}개${input.region ? "(지역 포함)" : ""}. #으로 시작하고 띄어쓰기 없이 씁니다.
+
+${commonRules(input)}`;
+
+  return { system, user: redactPhoneNumbers(inputSummary(input)) };
+}
+
+function buildFieldPrompt(input: FieldInput): Prompt {
+  const brand = requireBrand(input);
+  const item = brand.items.find((i) => i.id === input.itemId);
+  if (!item) throw new Error("해당 업체가 취급하지 않는 품목입니다.");
+
+  const a = SLOTS.A[input.slots.a];
+  const b = SLOTS.B[input.slots.b];
+  const c = SLOTS.C[input.slots.c];
+
+  const system = `당신은 집수리·도어락 현장 기록을 네이버 블로그 글로 정리하는 작성자입니다. 현장 정보 1건으로 ${brand.name}의 글 1편을 씁니다.
+
+${brandSection(brand)}
+
+[글 구성]
+- 도입: ${a.guide}. 인사말과 자기소개 없이 바로 시작합니다.
+- 전개: ${b.guide}.
+- 마무리: ${c.guide}.${
+    input.warmup ? "" : `\n- ctaLine: ${c.cta}. 업체 지침은 "${brand.ctaGuide}". 마무리 구성은 위 항목을 따르고, 말투와 내용은 업체 지침을 따릅니다.`
+  }
+- 도입·전개·마무리 같은 구성 이름은 글에 적지 않습니다.
+
+[제목]
+- 후보 ${LIMITS.titleCount}개. 질문형, 증상형, 주의형을 하나씩 씁니다.
+- 세부 지역 + 증상/상황 + 작업 결과가 드러나는 문장형. 키워드 나열과 구분 기호(|, /, 쉼표 나열)는 쓰지 않습니다.
+- 각 제목에 핵심 키워드를 정확히 1회 넣습니다.
+
+[본문]
+- 공백과 [사진N] 태그를 제외하고 ${LIMITS.bodyMin}~${LIMITS.bodyMax}자. 최대 ${LIMITS.bodyHardMax}자를 넘기지 않습니다.
+- 핵심 키워드를 띄어쓰기까지 그대로 ${LIMITS.keywordBodyMin}~${LIMITS.keywordBodyMax}회 씁니다.
+- 1~2줄 문단과 3~4줄 문단을 불규칙하게 섞고, 문단 사이는 빈 줄로 띄웁니다.
+- 사진 태그는 [사진1: 장면] 형태로 단독 줄에 씁니다. 1번부터 순서대로 정확히 ${input.photoCount}개.
+- 사진 1~2장마다 설명 2~3문장을 붙입니다.
+
+[해시태그]
+- 세부 지역·품목·증상 관련 ${LIMITS.hashtagMin}~${LIMITS.hashtagMax}개. #으로 시작하고 띄어쓰기 없이 씁니다.
+
+${commonRules(input)}`;
+
+  const user = `핵심 키워드: ${input.keyword}
+품목: ${item.label}
+사진 수: ${input.photoCount}장
+${inputSummary(input)}`;
+
+  return { system, user: redactPhoneNumbers(user) };
+}
+
+export function buildFixPrompt(input: GenerateInput, draft: Draft, issues: Issue[]): Prompt {
+  const brand = requireBrand(input);
+  const keep =
+    input.mode === "info"
+      ? `${input.keyword ? `핵심 키워드 "${input.keyword}"는 본문 ${LIMITS.keywordBodyMin}~${LIMITS.keywordBodyMax}회, ` : ""}사진 태그는 ${LIMITS.infoPhotoMin}~${LIMITS.infoPhotoMax}개를 유지합니다. 첫 번째 제목은 입력된 제목/주제 원문을 살립니다.`
+      : `핵심 키워드 "${input.keyword}"는 본문 ${LIMITS.keywordBodyMin}~${LIMITS.keywordBodyMax}회·제목마다 1회, 사진 태그 ${input.photoCount}개를 유지합니다.`;
+
+  const system = `당신은 블로그 원고 교정자입니다. 검수에서 지적된 항목만 최소한으로 고칩니다.
+
+[교정 원칙]
+- 지적되지 않은 문장은 글자 하나도 바꾸지 않고 그대로 둡니다.
+- 글의 순서, 문단 나눔, 사진 태그는 지적된 경우에만 손댑니다.
+- 고치면서 다른 규칙을 새로 어기지 않습니다. 본문은 공백과 사진 태그 제외 ${LIMITS.bodyMin}~${LIMITS.bodyMax}자, ${keep}
+
+${brandSection(brand)}${input.warmup ? "" : `\n- 링크 유도 지침: ${brand.ctaGuide}`}
+
+${commonRules(input)}`;
+
+  const list = issues.map((i, n) => `${n + 1}. [${i.field}] ${i.message} → ${i.fix}`).join("\n");
+  const user = `고칠 항목:
+${list}
+
+현재 본문 글자 수(공백·사진 태그 제외): ${countBodyChars(draft.body)}자
+
+참고용 입력 정보:
+${redactPhoneNumbers(inputSummary(input))}
+
+원고 JSON:
+${JSON.stringify(draft)}`;
+
+  return { system, user };
+}
