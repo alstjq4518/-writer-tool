@@ -11,6 +11,7 @@ import {
   type Draft,
   type GenerateInput,
 } from "../config/brands";
+import { unwrapMobile } from "./mobileFormat";
 import { UNIT_PATTERN, publicLocation, stripRegionSuffix } from "./location";
 
 export type Severity = "ERROR" | "WARNING" | "INFO";
@@ -73,7 +74,9 @@ function sentenceCount(paragraph: string): number {
   return paragraph.split(/[.!?]+(?=\s|$)/).filter((s) => s.trim()).length;
 }
 
-export function validateDraft(draft: Draft, ctx: GenerateInput): Issue[] {
+export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
+  // 모바일 줄바꿈 때문에 문구가 끊겨 놓치거나 잘못 걸리지 않도록 문단을 이어 붙여 검사한다.
+  const draft: Draft = { ...source, body: unwrapMobile(source.body) };
   const issues: Issue[] = [];
   const add = (severity: Severity, field: DraftField, message: string, fix: string) =>
     issues.push({ severity, field, message, fix });
@@ -257,10 +260,8 @@ export function validateDraft(draft: Draft, ctx: GenerateInput): Issue[] {
 
   // 9. 문단 호흡
   const paragraphs = plainBody.split(/\n\s*\n/).map(sentenceCount).filter((n) => n > 0);
-  if (paragraphs.some((n) => n > 4)) {
-    add("INFO", "body", "4문장을 넘는 문단이 있음", "긴 문단 나누기");
-  } else if (paragraphs.filter((n) => n === 1).length > paragraphs.length / 2) {
-    add("INFO", "body", "한 문장짜리 문단이 많음", "2~3문장 단위로 문단 묶기");
+  if (paragraphs.some((n) => n > 3)) {
+    add("INFO", "body", "3문장을 넘는 문단이 있음", "1~2문장 단위로 문단 나누기");
   }
 
   const order: Record<Severity, number> = { ERROR: 0, WARNING: 1, INFO: 2 };

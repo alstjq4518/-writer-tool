@@ -12,6 +12,7 @@ import {
   type GenerateInput,
 } from "@/config/brands";
 import { MEMO_MAX, sanitizeText } from "@/lib/memoParser";
+import { formatForMobile } from "@/lib/mobileFormat";
 import { buildDraftPrompt, buildFixPrompt, type Prompt } from "@/lib/promptBuilder";
 import { resolveThumbnail, thumbnailSchema } from "@/lib/thumbnail";
 import { fixableIssues, validateDraft } from "@/lib/validator";
@@ -103,7 +104,7 @@ function parseDraft(text: string): { draft: Draft; thumbnail: unknown } | null {
     const json = TEXT_FIXES.reduce((t, [pattern, to]) => t.replace(pattern, to), text);
     const parsed = JSON.parse(json.replace(/^```(?:json)?\s*|\s*```$/g, ""));
     const draft = toDraft(parsed);
-    return draft && { draft, thumbnail: parsed.thumbnail };
+    return draft && { draft: { ...draft, body: formatForMobile(draft.body) }, thumbnail: parsed.thumbnail };
   } catch {
     return null;
   }

@@ -16,6 +16,7 @@ import {
   type GenerateInput,
   type SlotCombo,
 } from "@/config/brands";
+import { wrapLine } from "@/lib/mobileFormat";
 import { MEMO_MAX, parseMemo, resolveMemo, sanitizeText } from "@/lib/memoParser";
 import {
   findDuplicateTopics,
@@ -85,12 +86,12 @@ function loadWarmup(): Partial<Record<BrandId, boolean>> {
 
 /** 네이버 에디터에 붙여 넣을 순수 텍스트. 맨 마지막 줄이 ctaLine이다. */
 function toPlainText(draft: Draft): string {
-  return [draft.title, draft.body, draft.hashtags.join(" "), draft.ctaLine]
+  return [draft.title, draft.body, draft.hashtags.join(" "), wrapLine(draft.ctaLine).join("\n")]
     .map((part) =>
       part
         .replace(/<\/?[a-z][^>]*>/gi, "")
         .replace(/\*\*|__|`/g, "")
-        .replace(/^\s*#{1,6}\s+/gm, "")
+        .replace(/^[^\S\n]*#{1,6}[^\S\n]+/gm, "")
         .replace(/[\u200B-\u200D\uFEFF]/g, "")
         .replace(/\u00A0/g, " ")
         .replace(/[ \t]+$/gm, "")
@@ -127,6 +128,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
   const [result, setResult] = useState<Result | null>(null);
   const [busy, setBusy] = useState<"" | "generate" | "fix">("");
   const [errorMsg, setErrorMsg] = useState("");
+  const [mobileView, setMobileView] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const warmup = warmupByBrand[brand.id] ?? false;
@@ -676,8 +678,17 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                       rows={22}
                       value={result.draft.body}
                       onChange={(e) => editDraft({ body: e.target.value })}
-                      className={`${inputClass} font-normal leading-relaxed`}
+                      className={`${inputClass} font-normal leading-relaxed ${mobileView ? "mx-auto block max-w-[22rem] text-center" : ""}`}
                     />
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-600">
+                    <input
+                      type="checkbox"
+                      checked={mobileView}
+                      onChange={(e) => setMobileView(e.target.checked)}
+                      className="accent-slate-900"
+                    />
+                    모바일 폭·가운데 정렬로 보기 (정렬은 복사되지 않습니다)
                   </label>
 
                   <label className="block text-sm font-semibold">

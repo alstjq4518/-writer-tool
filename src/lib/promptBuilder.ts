@@ -13,6 +13,7 @@ import {
   type InfoInput,
 } from "../config/brands";
 import { countBodyChars, redactPhoneNumbers, type Issue } from "./validator";
+import { unwrapMobile } from "./mobileFormat";
 import { publicLocation } from "./location";
 import { thumbnailRules } from "./thumbnail";
 
@@ -130,7 +131,9 @@ ${brandSection(brand)}
 - ${
     input.keyword ? `핵심 키워드의 단어(${input.keyword.split(/\s+/).join(", ")})를` : "제목/주제의 주요 단어를"
   } 여러 문단에 자연스럽게 나눠 씁니다. 같은 문구를 통째로 반복하지 않습니다.
-- 2~3문장 단위로 문단을 묶고, 문단 사이는 빈 줄로 띄웁니다.
+- 1~2문장마다 문단을 끊고, 문단 사이는 빈 줄로 띄웁니다. 한 문장은 60자 안팎으로 짧게 씁니다.
+- 줄 길이는 프로그램이 맞추므로 문장 중간에서 줄을 바꾸지 않습니다. 소제목은 위아래를 빈 줄로 띄운 단독 줄에 쓰고 마침표를 붙이지 않습니다.
+- 같은 핵심 표현이나 뜻이 비슷한 문장을 연달아 쓰지 않습니다. 예: "줄눈재가 빈틈없이 채워져야"를 말만 바꿔 되풀이하지 않습니다. 이미 말한 내용은 다시 설명하지 말고 다음 단계나 다른 관리 포인트로 넘어갑니다.
 - 사진 태그는 [사진1: 장면] 형태로 단독 줄에 씁니다. 주제에 필요한 만큼 ${LIMITS.infoPhotoMin}~${LIMITS.infoPhotoMax}개를 1번부터 순서대로 넣고, 관련 설명 가까이에 둡니다.
 
 [해시태그]
@@ -170,7 +173,9 @@ ${brandSection(brand)}
 - ${
     input.keyword ? `핵심 키워드의 단어(${input.keyword.split(/\s+/).join(", ")})를` : "작업을 가리키는 주요 단어를"
   } 여러 문단에 자연스럽게 나눠 씁니다. 같은 문구를 통째로 반복하지 않습니다.
-- 2~3문장 단위로 문단을 묶고, 문단 사이는 빈 줄로 띄웁니다.
+- 1~2문장마다 문단을 끊고, 문단 사이는 빈 줄로 띄웁니다. 한 문장은 60자 안팎으로 짧게 씁니다.
+- 줄 길이는 프로그램이 맞추므로 문장 중간에서 줄을 바꾸지 않습니다. 소제목은 위아래를 빈 줄로 띄운 단독 줄에 쓰고 마침표를 붙이지 않습니다.
+- 같은 핵심 표현이나 뜻이 비슷한 문장을 연달아 쓰지 않습니다. 예: "줄눈재가 빈틈없이 채워져야"를 말만 바꿔 되풀이하지 않습니다. 이미 말한 내용은 다시 설명하지 말고 다음 단계나 다른 관리 포인트로 넘어갑니다.
 - 사진 태그는 [사진1: 장면] 형태로 단독 줄에 씁니다. 1번부터 순서대로 정확히 ${input.photoCount}개.
 - 사진 1~2장마다 설명 2~3문장을 붙입니다.
 
@@ -202,6 +207,7 @@ export function buildFixPrompt(input: GenerateInput, draft: Draft, issues: Issue
 [교정 원칙]
 - 지적되지 않은 문장은 글자 하나도 바꾸지 않고 그대로 둡니다.
 - 글의 순서, 문단 나눔, 사진 태그는 지적된 경우에만 손댑니다.
+- 분량을 늘릴 때 이미 있는 문장을 말만 바꿔 되풀이하지 않습니다. 문장 중간에서 줄을 바꾸지 않습니다.
 - 고치면서 다른 규칙을 새로 어기지 않습니다. 본문은 공백과 사진 태그 제외 ${LIMITS.bodyMin}~${LIMITS.bodyMax}자, ${keep}
 
 ${brandSection(brand)}${input.warmup ? "" : `\n- 링크 유도 지침: ${brand.ctaGuide}`}
@@ -218,7 +224,7 @@ ${list}
 ${redactPhoneNumbers(inputSummary(input))}
 
 원고 JSON:
-${JSON.stringify({ body: draft.body, ctaLine: draft.ctaLine, hashtags: draft.hashtags })}`;
+${JSON.stringify({ body: unwrapMobile(draft.body), ctaLine: draft.ctaLine, hashtags: draft.hashtags })}`;
 
   return { system, user };
 }
