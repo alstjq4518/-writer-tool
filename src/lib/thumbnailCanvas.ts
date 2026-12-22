@@ -71,9 +71,11 @@ export async function loadThumbnailFont(family: string, text: string): Promise<v
   }
 }
 
-/** 사진 위에 얹는 반투명 띠의 높이. 약 11%, 14% */
-const KEVIN_BAND = 120;
-const CHAEUM_BAR = 152;
+/** 사진 위에 얹는 반투명 띠의 높이. 약 21%, 24% */
+const KEVIN_BAND = 227;
+const CHAEUM_BAR = 259;
+/** 띠에서 사진 쪽 경계가 서서히 투명해지는 구간의 비율 */
+const BAND_FADE = 0.17;
 
 /** 브랜드별 사진 영역 */
 const PHOTO_RECTS: Record<BrandId, Rect> = {
@@ -295,31 +297,41 @@ export function drawThumbnail(
   if (brandId === "chaeum") {
     const barTop = S - CHAEUM_BAR;
     const x = 52;
-    const maxWidth = S - x * 2;
+    const maxWidth = S * 0.9;
     // 위쪽 경계만 부드럽게 옅어지는 흰 띠. 흐림 효과 없이 투명도만으로 읽히게 한다.
     const bar = ctx.createLinearGradient(0, barTop, 0, S);
     bar.addColorStop(0, "rgba(255, 255, 255, 0)");
-    bar.addColorStop(18 / CHAEUM_BAR, "rgba(255, 255, 255, 0.78)");
-    bar.addColorStop(1, "rgba(255, 255, 255, 0.78)");
+    bar.addColorStop(BAND_FADE, "rgba(255, 255, 255, 0.82)");
+    bar.addColorStop(1, "rgba(255, 255, 255, 0.82)");
     ctx.fillStyle = bar;
     ctx.fillRect(0, barTop, S, CHAEUM_BAR);
 
     const categoryText = [text.category.trim(), showBrand ? "채움홈픽스" : ""].filter(Boolean).join(" | ");
-    const category = fitLine(ctx, categoryText, weight(500), 22, 18, maxWidth);
-    const title = fitLine(ctx, text.title.trim(), weight(600), 42, 30, maxWidth);
-    line(category.value, x, barTop + 47, weight(500)(category.size), "#6B7178");
-    line(title.value, x, barTop + 97, weight(600)(title.size), "#2A2E33");
+    const category = fitLine(ctx, categoryText, weight(500), 30, 22, maxWidth);
+    const title = fitLine(ctx, text.title.trim(), weight(700), 55, 30, maxWidth);
+    line(category.value, x, barTop + 112, weight(500)(category.size), "#555A60");
+    line(title.value, x, barTop + 177, weight(700)(title.size), "#1F2428");
   }
 
   if (brandId === "kevin") {
-    ctx.fillStyle = "rgba(34, 44, 40, 0.55)";
+    const band = ctx.createLinearGradient(0, 0, 0, KEVIN_BAND);
+    band.addColorStop(0, "rgba(34, 44, 40, 0.6)");
+    band.addColorStop(1 - BAND_FADE, "rgba(34, 44, 40, 0.6)");
+    band.addColorStop(1, "rgba(34, 44, 40, 0)");
+    ctx.fillStyle = band;
     ctx.fillRect(0, 0, S, KEVIN_BAND);
-    const title = text.title.trim();
-    const size = fitSize(ctx, [title], weight(500), 46, S - 88);
+
+    // 입력칸의 '제목 | 케빈홈픽스'를 두 줄로 나눈다. 업체명을 지웠거나 숨기는 글이면 제목만 그린다.
+    const [, title, name = ""] = text.title.trim().match(/^(.*?)\s*\|?\s*(케빈홈픽스)?$/) ?? ["", text.title.trim()];
+    const size = fitSize(ctx, [title], weight(700), 60, S - 120);
+    const nameSize = showBrand && name ? Math.round(size * 0.65) : 0;
+    const gap = nameSize ? 18 : 0;
+    const top = 101 - (size + gap + nameSize) / 2;
     ctx.textAlign = "center";
     // 밝은 사진에서도 흰 글자가 묻히지 않게 한다.
     shadow("rgba(0, 0, 0, 0.5)", 8, 1);
-    line(title, S / 2, KEVIN_BAND / 2 + 2, weight(500)(size), "#FFFFFF");
+    line(title, S / 2, top + size / 2, weight(700)(size), "#FFFFFF");
+    if (nameSize) line(name, S / 2, top + size + gap + nameSize / 2, weight(500)(nameSize), "rgba(255, 255, 255, 0.88)");
     shadow("transparent", 0);
   }
 
