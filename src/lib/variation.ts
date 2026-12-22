@@ -136,8 +136,19 @@ function homeHeadings(input: FieldInput, symptom: string, text: string): Heading
 export function isNewInstall(input: FieldInput): boolean {
   if (input.brandId !== "doorlockhero") return false;
   const text = inputText(input);
-  if (/기존\s*(?:도어락|본체|제품|잠금\s*장치)[^.\n]{0,15}(?:분리|제거|떼|교체|철거)/.test(text)) return false;
-  return /(?:잠금\s*장치|도어락)[이가은는]?\s*(?:전혀\s*)?없|(?:신규|첫|처음)\s*(?:도어락\s*)?(?:설치|시공)|미설치|처음\s*(?:다는|달아)/.test(text);
+  if (/(?:잠금\s*장치|도어락|번호\s*키)[이가은는도]?\s*(?:전혀\s*|아예\s*)?없|미설치|설치(?:된|되어)\s*(?:적|있지)\s*(?:이\s*)?(?:없|않)/.test(text)) return true;
+  if (/기존\s*(?:도어락|본체|제품|잠금\s*장치)[^.\n]{0,15}(?:분리|제거|떼|교체|철거|탈거)/.test(text)) return false;
+  const device = "(?:디지털\\s*)?(?:도어락\\s*)?";
+  if (new RegExp(`(?:신규|첫|처음)(?:으?로)?\\s*${device}(?:설치|시공|다는|달아)`).test(text)) return true;
+  return !/교체/.test(text) && new RegExp(`(?:새로|새)\\s*${device}(?:설치|시공)`).test(text);
+}
+
+/** 도어락 글에서 "현관문"이라고 쓰면 안 되는지. 다른 문이거나, 첫 설치인데 문 종류가 적혀 있지 않은 경우 */
+export function isNotEntranceDoor(input: FieldInput): boolean {
+  if (input.brandId !== "doorlockhero") return false;
+  const text = inputText(input);
+  if (/현관/.test(text)) return false;
+  return isNewInstall(input) || /목문|미닫이|유리\s*문|강화\s*(?:유리|도어)|(?:사무실|상가|매장|창고)\s*(?:출입)?문/.test(text);
 }
 
 /** 도어락히어로 전용 소제목 세트. 하지 않은 작업이 소제목에 나오지 않도록 가운데 문구는 품목에 맞춘다. */
@@ -189,13 +200,30 @@ export function nearAreas(input: FieldInput): string[] {
   return pool.filter((name, i) => i < NEAR_FIXED || chosen.includes(name));
 }
 
+/** "수지구", "수원시 영통구"처럼 적힌 이름이 속한 시. 시 이름이 없으면 기준 지역과 같은 시다. */
+export const cityOfArea = (name: string, base: string) => (/ |시$/.test(name) ? name : base).split(" ")[0];
+
+/** 같은 시의 구를 한데 묶는다. 예: 수원시 영통구·팔달구 */
+export function groupAreas(names: string[], base: string): string[] {
+  const groups = new Map<string, string[]>();
+  for (const name of names) {
+    const city = cityOfArea(name, base);
+    groups.set(city, [...(groups.get(city) ?? []), name]);
+  }
+  return Array.from(groups.values(), ([first, ...rest]) =>
+    [first, ...rest.map((n) => n.split(" ").at(-1) ?? n)].join("·")
+  );
+}
+
 /** 방문 안내 문장의 어순과 연결어 */
 export function areaOrder(input: FieldInput): string {
   const orders = input.area
     ? [
         "기준 지역으로 시작해 주변 지역을 이어 붙이고 업체명은 그 뒤에 둡니다. 연결어는 '~을 비롯해'",
         "업체명으로 시작해 기준 지역, 주변 지역 순서로 씁니다. 연결어는 '~에서 ~까지'",
-        "두 문장으로 나눠 첫 문장에는 기준 지역 방문을, 둘째 문장에는 업체명과 주변 지역을 씁니다. 연결어는 '~은 물론 ~까지'",
+        input.brandId === "kevin"
+          ? "기준 지역으로 시작해 주변 지역과 업체명까지 한 문장으로 잇습니다. 연결어는 '~은 물론 ~까지'"
+          : "두 문장으로 나눠 첫 문장에는 기준 지역 방문을, 둘째 문장에는 업체명과 주변 지역을 씁니다. 연결어는 '~은 물론 ~까지'",
       ]
     : [
         "'서울·경기 전지역'으로 시작하고 업체명은 뒤에 둡니다",

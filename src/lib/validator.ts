@@ -16,6 +16,10 @@ import { isRegionWord, mentionedAreas, regionTags } from "./serviceArea";
 import { splitSentences, unwrapMobile } from "./mobileFormat";
 import {
   AWKWARD,
+  clumsyTags,
+  doubledWords,
+  misorderedSteps,
+  unrelatedSpaces,
   CLICHE,
   EXAGGERATION,
   PRESENT_WORK,
@@ -33,7 +37,7 @@ import {
   titleSpaces,
   unconfirmedTerms,
 } from "./bodyRules";
-import { nearAreas } from "./variation";
+import { cityOfArea, groupAreas, isNewInstall, isNotEntranceDoor, nearAreas } from "./variation";
 import { UNIT_PATTERN, publicLocation, stripRegionSuffix } from "./location";
 
 export type Severity = "ERROR" | "WARNING" | "INFO";
@@ -225,7 +229,8 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
     for (const field of ["body", "ctaLine"] as const) {
       const mixed = narrationOnly(texts[field])
         .split(/\n|(?<=[.!?])\s+/)
-        .filter((s) => s.search(isHaeyo ? NIDA_ENDING : HAEYO_ENDING) >= 0)
+        // 합니다체 글에서도 질문은 "~셨나요?"처럼 부드럽게 쓴다.
+        .filter((s) => (isHaeyo || !/\?["”’']?\s*$/.test(s)) && s.search(isHaeyo ? NIDA_ENDING : HAEYO_ENDING) >= 0)
         .map((s) => s.trim().slice(-14));
       if (!mixed.length) continue;
       add(
@@ -316,7 +321,7 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
       const lastName = (name: string) => name.split(" ").at(-1) ?? name;
       const used = near.filter((n) => mentioned.includes(lastName(n)));
       if (used.length < Math.min(NEAR_MIN, needed.length)) {
-        add("WARNING", "body", `마무리의 주변 방문 지역 ${used.length}곳 (기준 ${NEAR_MIN}~7곳)`, `"${ctx.area.base}"을(를) 맨 앞에 두고 ${needed.join(", ")} 순서로 방문 안내에 넣기`);
+        add("WARNING", "body", `마무리의 주변 방문 지역 ${used.length}곳 (기준 ${NEAR_MIN}~7곳)`, `"${ctx.area.base}"을(를) 맨 앞에 두고 ${groupAreas(needed, ctx.area.base).join(", ")} 순서로 방문 안내에 넣기`);
       }
       // 방문 안내에서 실제 현장 지역이 주변 지역보다 뒤로 밀리지 않았는지 본다.
       const sentences = plainBody.trim().split("\n").flatMap(splitSentences).slice(-8);
@@ -325,8 +330,18 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
       if (at >= 0) {
         const first = Math.min(...needed.map((n) => sentences[at].indexOf(lastName(n))).filter((i) => i >= 0));
         const base = sentences[at].indexOf(baseName);
-        const isBehind = base >= 0 ? base > first : !(sentences[at - 1] ?? "").includes(baseName);
-        if (isBehind) add("WARNING", "body", `방문 안내에서 현장 지역(${ctx.area.base})이 맨 앞이 아님`, `지역 이름 가운데 "${ctx.area.base}"을(를) 가장 먼저 쓰기`);
+        const isOneSentence = brand.id === "kevin";
+        const isBehind = base >= 0 ? base > first : isOneSentence || !(sentences[at - 1] ?? "").includes(baseName);
+        const cities = needed
+          .map((n) => ({ city: cityOfArea(n, ctx.area?.base ?? ""), at: sentences[at].indexOf(lastName(n)) }))
+          .filter((c) => c.at >= 0)
+          .sort((a, b) => a.at - b.at)
+          .map((c) => c.city)
+          .filter((c, i, all) => c !== all[i - 1]);
+        if (new Set(cities).size !== cities.length) {
+          add("WARNING", "body", "같은 시의 구 사이에 다른 시가 끼어 있음", `${groupAreas(needed, ctx.area.base).join(", ")}처럼 같은 시끼리 묶기`);
+        }
+        if (isBehind) add("WARNING", "body", `방문 안내에서 현장 지역(${ctx.area.base})이 맨 앞이 아님`, `${isOneSentence ? "한 문장 안에서 " : ""}지역 이름 가운데 "${ctx.area.base}"을(를) 가장 먼저 쓰기`);
       }
     } else if (!/서울[^.!?\n]{0,8}경기/.test(plainBody)) {
       add("INFO", "body", "마무리에 서울·경기 전지역 출장 안내가 없음", "마무리에 서울·경기 전지역 출장 안내를 한 번 넣기");
@@ -350,7 +365,7 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
     }
     for (const { pattern, to } of TYPOS) {
       const found = findAll(texts[field], pattern);
-      if (found.length) add("WARNING", field, `오타: ${quoteList(found)}`, `"${to}"(으)로 바꾸기`);
+      if (found.length) add("WARNING", field, `오타: ${quoteList(found)}`, to ? `"${to}"(으)로 바꾸기` : "그 말을 빼고 문장을 자연스럽게 잇기");
     }
     for (const { pattern, fix } of AWKWARD) {
       const found = findAll(field === "body" ? plainBody : texts[field], pattern);
@@ -436,6 +451,32 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
         add("WARNING", "body", "취급 범위 문장에 '도어락'이 되풀이됨", `'도어락'은 한두 번만 쓰고 ${brand.scope}을(를) 한 문장으로 묶기`);
       }
     }
+    const sentences = plainBody.trim().split("\n").flatMap(splitSentences);
+    // 취급 범위를 말하는 마지막 두 문장은 여러 공간과 문 종류를 함께 적는 자리라 뺀다.
+    const [story, ending] = [sentences.slice(0, -2), sentences.slice(-8, -2).join(" ")];
+    const doubled = doubledWords(story);
+    if (doubled.length) {
+      add("WARNING", "body", `한 문장에 같은 단어 반복: ${quoteList(doubled.slice(0, 4))}`, "한쪽을 빼거나 다른 말로 바꾸기");
+    }
+    for (const [field, text] of [["ctaLine", draft.ctaLine], ["body", ending]] as const) {
+      const spacesOut = unrelatedSpaces(text, ctx);
+      if (spacesOut.length) {
+        add("WARNING", field, `마무리에 이번 작업과 무관한 공간: ${spacesOut.join(", ")}`, "그 공간을 빼고 이번 작업 공간이나 품목 이름만 쓰기");
+      }
+    }
+    const misordered = misorderedSteps(draft.body);
+    if (misordered.length) {
+      add("WARNING", "body", `사진 장면이 시공 순서와 다름: ${misordered.join(", ")}`, "사진 번호는 1번부터 그대로 두고, 장면 설명과 그 아래 문장을 함께 시공 순서대로 옮기기");
+    }
+    if (isNewInstall(ctx)) {
+      const removed = findAll(plainBody, /기존\s*(?:도어락|본체|제품|잠금\s*장치)[^.!?\n]{0,12}(?:분리|제거|떼|철거|탈거)/g);
+      if (removed.length) {
+        add("WARNING", "body", `첫 설치 현장인데 기존 제품을 뗀 표현: ${quoteList(removed)}`, "그 표현을 빼고 새로 설치한 과정으로 고치기");
+      }
+    }
+    if (isNotEntranceDoor(ctx) && /현관문/.test(story.join(" "))) {
+      add("WARNING", "body", "입력에 없는 '현관문' 표현", "'설치할 문'이나 '문 안팎', 또는 입력에 적힌 문 종류로 바꾸기");
+    }
     const addressCount = fullAddressCount(draft.body, publicLocation(ctx.location));
     if (addressCount > 1) {
       add("WARNING", "body", `번지수가 든 전체 주소가 ${addressCount}번 나옴`, "처음 한 번만 남기고 뒤에서는 동 이름이나 '이번 현장'으로 바꾸기");
@@ -451,6 +492,10 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
     if (tags.length > LIMITS.wideRegionTagMax) {
       add("WARNING", "hashtags", `지역 태그 ${tags.length}개: ${tags.join(", ")}`, `지역 태그를 ${LIMITS.wideRegionTagMax}개 이하로 줄이고 품목·증상·시공 태그로 바꾸기`);
     }
+  }
+  const clumsy = clumsyTags(draft.hashtags);
+  if (clumsy.length) {
+    add("WARNING", "hashtags", `단어를 무리하게 이어 붙인 태그: ${clumsy.join(", ")}`, "실제로 검색할 법한 2~3단어 태그로 줄이기. 예: #언남동타일교체, #600각타일교체");
   }
   if (draft.hashtags.length < LIMITS.hashtagMin || draft.hashtags.length > LIMITS.hashtagMax) {
     add("WARNING", "hashtags", `해시태그 ${draft.hashtags.length}개 (기준 ${LIMITS.hashtagMin}~${LIMITS.hashtagMax}개)`, `${wide ? "품목·증상·시공" : "지역·품목·증상"} 관련 태그로 ${LIMITS.hashtagMin}~${LIMITS.hashtagMax}개 맞추기`);

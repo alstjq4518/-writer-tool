@@ -40,14 +40,19 @@ export function farewell(input: GenerateInput): string {
 }
 
 const FAREWELLS = BRANDS.flatMap((b) => b.farewells);
+/** 끝인사에서 업체명 앞에 오는 문장. AI가 이 부분만 따라 쓴 경우에도 뺀다. */
+const FAREWELL_LEADS = FAREWELLS.flatMap(splitSentences).filter(
+  (s) => s.length > 10 && !BRANDS.some((b) => s.includes(b.name))
+);
 const FAREWELL = new RegExp(
-  `(?<=^|\\n|[.!?]\\s*)(?:이상,?\\s*|여기까지\\s*)?(?:${BRANDS.map((b) => b.name).join("|")})(?:이었|였)(?:습니다|어요)[.!]?(?:\\s*(?:감사합니다|감사해요|고맙습니다)[.!]?)?`,
+  `(?<=^|\\n|[.!?]\\s*)(?:이상,?\\s*|여기까지\\s*)?(?:${BRANDS.map((b) => b.name).join("|")})(?:\\s*작업\\s*기록)?(?:이었|였)(?:습니다|어요)[.!]?(?:\\s*(?:감사합니다|감사해요|고맙습니다)[.!]?)?`,
   "g"
 );
 
 /** 해시태그와 끝인사는 따로 붙이므로 AI가 본문에 넣었으면 뺀다. */
 export function stripTail(text: string): string {
-  return FAREWELLS.reduce((t, f) => t.replaceAll(f, ""), text)
+  return [...FAREWELLS, ...FAREWELL_LEADS]
+    .reduce((t, f) => t.replaceAll(f, ""), text)
     .replace(/^[^\S\n]*#[^\s#]+(?:\s+#[^\s#]+)*[^\S\n]*$/gm, "")
     .replace(FAREWELL, "")
     .replace(/(?:^|\n)\s*감사합니다[.!]?\s*$/, "")
@@ -79,7 +84,8 @@ export const EXAGGERATION =
 
 /** 뜻이 바뀔 일이 없어 자동으로 바꾸는 오타. AI 출력에 바로 적용하고, 직접 고친 글에서는 경고한다. */
 export const TYPOS: { pattern: RegExp; to: string }[] = [
-  { pattern: /바닥\s*지문/g, to: "바닥 지면" },
+  { pattern: /바닥\s*지[문면]/g, to: "바닥면" },
+  { pattern: /(?<=\d(?:호|번지)?)\s*위치의(?=\s)|\s+위치의(?=\s+(?:세대|현장)(?:였|이었|입|에서|의|\s))/g, to: "" },
   { pattern: /바닥 면(?=[은이을에의과도\s,.]|$)/gm, to: "바닥면" },
   { pattern: /맞추어(?=집니다|졌|져|지)/g, to: "맞춰" },
   { pattern: /물려두/g, to: "물려 두" },
@@ -94,6 +100,8 @@ export const AWKWARD: { pattern: RegExp; fix: string }[] = [
   { pattern: /대충\s*덮지/g, fix: "그 표현을 빼거나 실제로 한 작업으로 바꾸기" },
   { pattern: /줄눈(?:재)?[를을]\s*주입/g, fix: "'줄눈을 채웠다'는 표현으로 바꾸기" },
   { pattern: /취급\s*(?:품목|범위|작업)[은는][^.!?\n]*(?:입니다|이에요|예요)/g, fix: "'~까지 맡고 있습니다'처럼 서술형 문장으로 바꾸기" },
+  { pattern: /까지\s*등(?=[\s,.]|$)/gm, fix: "'A, B 등 경기·서울 생활권까지'처럼 '등'을 앞에, '까지'를 뒤에 한 번씩만 쓰기" },
+  { pattern: /[가-힣]+니까\s*\?/g, fix: "'~셨나요?', '~없을까요?'처럼 부드러운 질문으로 바꾸기" },
   { pattern: /깨져\s*나가면서/g, fix: "'깨지면서'로 바꾸기" },
   { pattern: /마음\s*놓이고/g, fix: "그 표현을 빼고 담백하게 쓰기" },
   { pattern: /실\s*때,\s*편하실\s*때/g, fix: "'~실 때'를 한 번만 남기기" },
@@ -216,6 +224,74 @@ export function fullAddressCount(body: string, location: string): number {
 }
 
 const SPACES = ["거실", "주방|부엌", "욕실|화장실", "베란다|발코니", "현관", "안방|침실", "다용도실|세탁실"];
+
+/** 작업한 공간이 적혀 있는데, 글에 나온 그 밖의 공간 */
+export function unrelatedSpaces(text: string, input: GenerateInput): string[] {
+  if (input.mode === "info" || input.brandId === "doorlockhero") return [];
+  const source = `${input.title}\n${workText(input)}`;
+  const spaces = SPACES.map((s) => new RegExp(s === "현관" ? "현관(?!문)" : s));
+  if (!spaces.some((p) => p.test(source))) return [];
+  return spaces.filter((p) => !p.test(source)).flatMap((p) => text.match(p)?.[0] ?? []);
+}
+
+/** 앞 단계가 뒤 단계보다 늦게 나오면 안 되는 사진 장면의 짝 */
+const STEP_ORDER: { before: RegExp; after: RegExp; label: string }[] = [
+  { before: /(?:접착제|본드|몰탈)[^\]]*(?:도포|바르|바른|발라|펴)/, after: /클립|(?:새\s*)?타일[^\]]*(?:붙|부착|시공)/, label: "접착제 바르기 → 타일 붙이기·클립 고정" },
+  { before: /클립[^\]]*(?:고정|끼|설치)/, after: /줄눈[^\]]*(?:채|시공|작업|넣|메우)/, label: "클립 고정 → 줄눈 채우기" },
+  { before: /(?:기존|들뜬|깨진)[^\]]*(?:분리|제거|떼|걷어)/, after: /(?:접착제|본드|몰탈)[^\]]*(?:도포|바르|바른|발라|펴)/, label: "기존 타일 분리 → 접착제 바르기" },
+  { before: /줄눈[^\]]*(?:채|시공|작업|넣|메우)/, after: /줄눈[^\]]*(?:닦|잔여물)/, label: "줄눈 채우기 → 닦아내기" },
+];
+
+/** 사진 장면이 시공 순서와 뒤바뀐 곳 */
+export function misorderedSteps(body: string): string[] {
+  const captions = Array.from(body.matchAll(/\[사진\s*\d+\s*:\s*([^\]]*)\]/g), (m) => m[1]);
+  return STEP_ORDER.filter(({ before, after }) => {
+    const [first, next] = [before, after].map((p) => captions.findIndex((c) => p.test(c)));
+    return first >= 0 && next >= 0 && first > next;
+  }).map((s) => s.label);
+}
+
+/** 한 문장에서 가까이 되풀이된 단어 */
+export function doubledWords(sentences: string[]): string[] {
+  const pattern = /(표면|상태|마감|확인|정리|간격|모서리|단차|작업|손상|고정)(?=[^.!?\n]{1,18}\1)[^.!?\n]*/;
+  return sentences.flatMap((s) => s.match(pattern)?.[0] ?? []);
+}
+
+// 긴 낱말이 먼저 오도록 정렬해 "디지털도어락"을 한 단어로 센다.
+const TAG_WORDS = (
+  "디지털도어락 전자도어락 도어락 가스레인지 하이라이트 인덕션 주방후드 렌지후드 후드 LED조명 LED등 LED 조명 전등 세면대 양변기 변기 샤워기 수전 도기 " +
+  "타일 줄눈 바닥 벽면 벽 주방 욕실 화장실 거실 현관문 현관 베란다 목문 미닫이문 유리문 방화문 아파트 상가 사무실 빌라 주택 " +
+  "들뜸 깨짐 균열 크랙 누수 소음 고장 오류 방전 잠김 부분 신규 교체 시공 설치 수리 보수 점검 방문 출장 개문 작업 공사 업체 전문 추천 비용 가격 집수리 인테리어"
+)
+  .split(" ")
+  .sort((a, b) => b.length - a.length);
+const TAG_WORD_MAX = 3;
+const TAG_LENGTH_MAX = 12;
+
+function countTagWords(tag: string): number {
+  let rest = tag.replace(/^#/, "");
+  let count = 0;
+  let unknown = 0;
+  while (rest) {
+    const known: string | undefined =
+      TAG_WORDS.find((w) => rest.toUpperCase().startsWith(w)) ??
+      rest.match(/^\d+(?:각|평|구|인치|mm|cm)?/i)?.[0] ??
+      (unknown ? undefined : rest.match(/^[가-힣]{2,3}?\d?[시구동읍면](?=.)/)?.[0]);
+    if (known) {
+      // 목록에 없는 글자는 세 글자까지 한 단어로 센다. "용인언남"은 두 단어다.
+      count += Math.ceil(unknown / 3) + 1;
+      unknown = 0;
+    } else {
+      unknown += 1;
+    }
+    rest = rest.slice(known?.length ?? 1);
+  }
+  return count + Math.ceil(unknown / 3);
+}
+
+/** 단어를 무리하게 이어 붙인 해시태그 */
+export const clumsyTags = (tags: string[]) =>
+  tags.filter((t) => countTagWords(t) > TAG_WORD_MAX || t.replace(/^#/, "").length > TAG_LENGTH_MAX);
 
 /** 제목에 공간이 둘 이상 있을 때, 작업 내용에 적힌 것과 적히지 않은 것으로 나눈다. */
 export function titleSpaces(input: GenerateInput): { worked: RegExp[]; unknown: string[] } {
