@@ -1,4 +1,5 @@
 import { TARGET_REGIONS } from "../config/brands";
+import { isKnownDong } from "../config/dongDistricts";
 
 /** 세대나 점포를 특정하는 동·호수, 층·호수 (101동 1204호, 1층 102호) */
 export const UNIT_PATTERN = /(?:(?:\d{1,4}|(?<![A-Za-z])[A-Za-z])\s*동|(?:지하\s*)?\d{1,3}\s*층)\s*\d{1,4}\s*호(?!기|선|점|차)/g;
@@ -35,7 +36,10 @@ export function findRegion(text: string, loose = false): RegionParts {
     city ||= text.match(/(?<![가-힣])[가-힣]{2,4}시(?=\s|$)/)?.[0] ?? "";
     district ||= text.match(/(?<![가-힣])[가-힣]{1,4}구(?=\s|$)/)?.[0] ?? "";
   }
-  const dong = Array.from(text.matchAll(DONG), (m) => m[0]).find((d) => !NOT_DONG.test(d)) ?? "";
+  const dong = Array.from(text.matchAll(DONG), (m) => m[0]).find(
+    // "수진동", "둔전동"처럼 일반 단어와 끝이 같은 실제 동 이름은 살린다.
+    (d) => !NOT_DONG.test(d) || (d.length >= 3 && isKnownDong(d))
+  ) ?? "";
   return { city, district, dong };
 }
 

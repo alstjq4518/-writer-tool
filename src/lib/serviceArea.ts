@@ -1,4 +1,5 @@
 import { SERVICE_AREAS, type ServiceArea } from "../config/serviceAreas";
+import { districtOfDong } from "../config/dongDistricts";
 import { findRegion, joinRegion } from "./location";
 
 type Source = "location" | "title" | "memo";
@@ -29,10 +30,13 @@ function positionOf(key: string, text: string, source: Source): number {
   const full = search(`${START}${name}${END}`);
   if (full >= 0) return full;
   if (!AMBIGUOUS[source].includes(short)) return search(`${START}${short}${END}`);
-  const qualified = search(
-    `${parent ? `${START}${parent}시?\\s*${short}${END}|` : ""}${START}${short}(?=\\s+[가-힣]{1,4}\\d?동(?:\\s|$))`
-  );
-  if (qualified >= 0) return qualified;
+  if (parent) {
+    const withCity = search(`${START}${parent}시?\\s*${short}${END}`);
+    if (withCity >= 0) return withCity;
+  }
+  // 뒤에 동 이름이 이어질 때만 인정한다. "2시간 동안 이동"의 "이동"은 동 이름이 아니다.
+  const followed = new RegExp(`${START}${short}\\s+([가-힣]{1,4}\\d?동)(?=\\s|$)`).exec(text);
+  if (followed && findRegion(followed[1]).dong) return followed.index;
   return source === "title" ? search(`^\\s*${short}(?=\\s)`) : -1;
 }
 
@@ -41,6 +45,17 @@ function findArea(text: string, source: Source) {
   // 구까지 적혀 있으면 시보다 우선하고, 여러 곳이면 먼저 적힌 곳을 고른다.
   const specific = (key: string) => (/구$/.test(key) ? 0 : 1);
   return matches.sort((a, b) => specific(a.area.key) - specific(b.area.key) || a.at - b.at)[0]?.area;
+}
+
+const CITY_HINT = new RegExp(`${START}(용인|수원|성남|화성|안양|서울)(?=시|특별시|\\s|$)`);
+const OTHER_CITY = new RegExp(
+  `${START}(?:부산|대구|인천|대전|울산|세종|고양|일산|부천|김포|파주|남양주|구리|의정부|양주|안성|천안|청주|전주|광주광역시)(?=시|광역시|\\s|$)`
+);
+
+/** 동 이름만 있을 때 구를 찾는다. 시 이름이 함께 있으면 그 시 안에서만 찾는다. */
+function areaOfDong(dong: string, city: string) {
+  const key = dong && districtOfDong(dong, city);
+  return key ? SERVICE_AREAS.find((a) => a.key === key) : undefined;
 }
 
 /** 위치, 제목, 메모 순서로 기준 지역을 찾아 주변 출장 지역을 붙인다. 지역이 전혀 없으면 null */
@@ -52,13 +67,23 @@ export function resolveServiceArea(location: string, title: string, memo: string
   ];
   const dong = sources.map(([source, text]) => findRegion(text, source === "location").dong).find(Boolean) ?? "";
   for (const [source, text] of sources) {
-    const area = findArea(text, source);
+    const written = findArea(text, source);
+    // 시까지만 적혀 있으면 동 이름으로 구를 찾는다.
+    const area = written && !/구$/.test(written.key) ? (areaOfDong(dong, written.key) ?? written) : written;
     if (area) return { base: [area.key, dong].filter(Boolean).join(" "), near: area.near, tier: area.tier };
     // 매핑에 없는 시·구가 적혀 있으면 다른 곳에서 지역을 끌어오지 않는다.
     const region = findRegion(text, source === "location");
+    const inCity = region.city && !region.district ? areaOfDong(dong, region.city) : undefined;
+    if (inCity) return { base: `${inCity.key} ${dong}`, near: inCity.near, tier: inCity.tier };
     if (region.city || region.district) return { base: joinRegion({ ...region, dong: region.dong || dong }), near: [], tier: null };
   }
-  return dong ? { base: dong, near: [], tier: null } : null;
+  if (!dong) return null;
+
+  const all = sources.map(([, text]) => text).join("\n");
+  // "하동", "신동"처럼 짧은 이름은 일반 단어일 수 있어 위치 칸에 적힌 것만 인정한다.
+  const reliable = dong.length >= 3 || location.includes(dong);
+  const area = reliable && !OTHER_CITY.test(all) ? areaOfDong(dong, all.match(CITY_HINT)?.[1] ?? "") : undefined;
+  return area ? { base: `${area.key} ${dong}`, near: area.near, tier: area.tier } : { base: dong, near: [], tier: null };
 }
 
 const AREA_NAMES = Array.from(new Set(SERVICE_AREAS.map((a) => a.key.split(" ").at(-1) ?? a.key)));
