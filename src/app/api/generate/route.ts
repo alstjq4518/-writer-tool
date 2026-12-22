@@ -185,8 +185,8 @@ function parseInput(raw: unknown): GenerateInput | string {
   const item = brand.items.find((i) => i.id === v.itemId);
   if (v.itemId && !item) return `${brand.name}에서 취급하지 않는 품목입니다.`;
 
-  // 업체명과 상세 위치는 화면에서 지우고 보내지만, AI에 넘기기 전에 서버에서 한 번 더 걸러낸다.
-  const safe = (value: unknown, max?: number) => sanitizeText(str(value, max), brand);
+  // 업체명과 금지 표현은 화면에서 지우고 보내지만, AI에 넘기기 전에 서버에서 한 번 더 걸러낸다.
+  const safe = (value: unknown, max?: number) => sanitizeText(str(value, max));
   const memo = safe(v.memo, MEMO_MAX);
   const region = safe(v.region, 100);
 
@@ -217,7 +217,6 @@ function parseInput(raw: unknown): GenerateInput | string {
     title: safe(v.title, 200),
     keyword: safe(v.keyword, 50),
     region,
-    place: safe(v.place, 50),
     facts,
     photoCount,
     slots: { a: slots.a, b: slots.b, c: slots.c },

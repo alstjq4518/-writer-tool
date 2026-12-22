@@ -3,7 +3,15 @@ import { useEffect, useRef, useState, type DragEvent } from "react";
 import { Noto_Sans_KR } from "next/font/google";
 import type { Brand } from "@/config/brands";
 import { THUMBNAIL_SPECS, findThumbnailProblem, type Thumbnail } from "@/lib/thumbnail";
-import { THUMBNAIL_SIZE, drawThumbnail, loadThumbnailFont, thumbnailFileName } from "@/lib/thumbnailCanvas";
+import {
+  DEFAULT_FRAMING,
+  THUMBNAIL_SIZE,
+  drawThumbnail,
+  loadThumbnailFont,
+  photoSlack,
+  thumbnailFileName,
+  type PhotoFraming,
+} from "@/lib/thumbnailCanvas";
 
 const notoSansKr = Noto_Sans_KR({ preload: false });
 const FONT_FAMILY = notoSansKr.style.fontFamily;
@@ -23,9 +31,26 @@ export default function ThumbnailMaker({ brand, initial, showBrand }: {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [text, setText] = useState(initial);
   const [photo, setPhoto] = useState<Photo | null>(null);
+  const [framing, setFraming] = useState<PhotoFraming>(DEFAULT_FRAMING);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState("");
   const spec = THUMBNAIL_SPECS[brand.id];
+
+  const slack = photo ? photoSlack(photo.image, brand.id, framing.photoZoom) : { x: 0, y: 0 };
+  const sliders = [
+    {
+      key: "photoPosX", label: "좌우 위치", min: 0, max: 100, step: 1,
+      value: `${framing.photoPosX}%`, enabled: photo !== null && slack.x >= 1,
+    },
+    {
+      key: "photoPosY", label: "상하 위치", min: 0, max: 100, step: 1,
+      value: `${framing.photoPosY}%`, enabled: photo !== null && slack.y >= 1,
+    },
+    {
+      key: "photoZoom", label: "확대", min: 1, max: 2.5, step: 0.05,
+      value: `${framing.photoZoom.toFixed(2)}배`, enabled: photo !== null,
+    },
+  ] as const;
 
   const problems = [...text.tags, ...spec.fields.map((f) => text[f.key])]
     .map(findThumbnailProblem)
@@ -35,13 +60,13 @@ export default function ThumbnailMaker({ brand, initial, showBrand }: {
     let cancelled = false;
     void loadThumbnailFont(FONT_FAMILY, allText(brand, text)).then(() => {
       if (!cancelled && canvasRef.current) {
-        drawThumbnail(canvasRef.current, brand.id, text, photo?.image ?? null, FONT_FAMILY, showBrand);
+        drawThumbnail(canvasRef.current, brand.id, text, photo?.image ?? null, FONT_FAMILY, showBrand, framing);
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [brand, text, photo, showBrand]);
+  }, [brand, text, photo, showBrand, framing]);
 
   // 사진을 바꾸거나 화면을 떠날 때 이전 객체 URL을 해제한다.
   useEffect(() => {
@@ -54,7 +79,10 @@ export default function ThumbnailMaker({ brand, initial, showBrand }: {
     setError("");
     const url = URL.createObjectURL(file);
     const image = new Image();
-    image.onload = () => setPhoto({ image, url });
+    image.onload = () => {
+      setPhoto({ image, url });
+      setFraming(DEFAULT_FRAMING);
+    };
     image.onerror = () => {
       URL.revokeObjectURL(url);
       setError("이미지를 열지 못했습니다. JPG, PNG, WebP 파일을 사용하세요. (아이폰 HEIC는 JPG로 변환 필요)");
@@ -74,7 +102,7 @@ export default function ThumbnailMaker({ brand, initial, showBrand }: {
     setError("");
     // 방금 고친 문구까지 확실히 담기도록 저장 직전에 다시 그린다.
     await loadThumbnailFont(FONT_FAMILY, allText(brand, text));
-    drawThumbnail(canvas, brand.id, text, photo.image, FONT_FAMILY, showBrand);
+    drawThumbnail(canvas, brand.id, text, photo.image, FONT_FAMILY, showBrand, framing);
     canvas.toBlob(
       (blob) => {
         if (!blob) {
@@ -128,6 +156,41 @@ export default function ThumbnailMaker({ brand, initial, showBrand }: {
         aria-label={`${brand.name} 썸네일 미리보기`}
         className="mx-auto block aspect-square w-full max-w-md rounded-lg border border-slate-200 bg-slate-100"
       />
+
+      <fieldset className="space-y-3 rounded-lg border border-slate-200 p-3">
+        <legend className="px-1 text-xs font-semibold">사진 구도 조절</legend>
+        {sliders.map((s) => (
+          <label key={s.key} className="block text-xs font-medium">
+            <span className="mb-1 flex justify-between">
+              <span>{s.label}</span>
+              <span className="tabular-nums text-slate-600">{s.value}</span>
+            </span>
+            <input
+              type="range"
+              min={s.min}
+              max={s.max}
+              step={s.step}
+              value={framing[s.key]}
+              disabled={!s.enabled}
+              onChange={(e) => setFraming({ ...framing, [s.key]: Number(e.target.value) })}
+              className="w-full accent-slate-900 disabled:opacity-40"
+            />
+            {photo && !s.enabled && (
+              <span className="block font-normal text-slate-500">
+                이 방향은 사진이 꼭 맞습니다. 확대하면 움직일 수 있습니다.
+              </span>
+            )}
+          </label>
+        ))}
+        <button
+          type="button"
+          onClick={() => setFraming(DEFAULT_FRAMING)}
+          disabled={!photo}
+          className="rounded-md border border-slate-300 px-3 py-1 text-xs hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+        >
+          초기화
+        </button>
+      </fieldset>
 
       {text.tags.length > 0 && (
         <div className="grid grid-cols-3 gap-2">

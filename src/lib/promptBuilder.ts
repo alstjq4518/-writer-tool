@@ -34,7 +34,6 @@ function brandSection(brand: Brand): string {
 }
 
 function commonRules(input: GenerateInput): string {
-  const brand = requireBrand(input);
   const factRules =
     input.mode === "info"
       ? `- 특정 현장 후기가 아니라 일반 정보 글입니다. 실제로 다녀온 현장이나 고객이 있었던 것처럼 쓰지 않습니다.
@@ -50,8 +49,9 @@ function commonRules(input: GenerateInput): string {
 - 글 구성에 맞추려고 없던 고객 질문이나 대화를 실제 있었던 일처럼 쓰지 않습니다. 질문은 독자가 궁금해할 내용으로 씁니다.
 - 사진 장면은 입력된 작업 범위 안에서만 정합니다.
 - 작업 시간과 인원은 입력에 적힌 경우에만 씁니다.
-- 위치(제목, 본문, 해시태그, 썸네일 공통): ${brand.locationGuide}. 예시의 지역이 아니라 입력된 지역만 씁니다. 지역이 "(미입력)"이면 지역명을 쓰지 않습니다.
-- 번지, 도로명, 동·호수, 단지명, 건물명은 쓰지 않고, 빠진 정보를 짐작해 채우지도 않습니다.`;
+- 위치는 입력에 적힌 시·구·동, 지번·도로명, 단지명, 상가명을 그대로 써도 됩니다. 입력에 없는 위치는 짐작해 만들지 않습니다.
+- 세대를 특정하는 동·호수(예: 101동 1204호)는 쓰지 않습니다.
+- 지역이 "(미입력)"이고 현장 정보에도 위치가 없으면 지역명을 쓰지 않습니다.`;
 
   return `[사실 원칙]
 ${factRules}
@@ -91,7 +91,6 @@ function inputSummary(input: GenerateInput): string {
     .map((f) => `- ${f.label}: ${input.facts[f.key].trim() || "(미입력)"}`)
     .join("\n");
   return `${input.title ? `입력 제목: ${input.title}\n` : ""}지역: ${input.region || "(미입력)"}
-장소 표현: ${input.place || "(미입력)"}
 현장 정보:
 ${[input.memo, facts].filter(Boolean).join("\n")}`;
 }
@@ -167,7 +166,7 @@ ${brandSection(brand)}
 [제목]
 - 후보 ${LIMITS.titleCount}개. ${
     input.title
-      ? "첫 번째는 입력 제목을 그대로 쓰되 금지어와 위치 표현만 고칩니다. 두 번째는 같은 내용의 질문형, 세 번째는 주의형입니다."
+      ? "첫 번째는 입력 제목을 그대로 쓰되 금지어와 동·호수만 고칩니다. 두 번째는 같은 내용의 질문형, 세 번째는 주의형입니다."
       : "질문형, 증상형, 주의형을 하나씩 새로 씁니다."
   }
 - ${input.region ? "지역 + " : ""}증상/상황 + 작업 결과가 드러나는 문장형. 키워드 나열과 구분 기호(|, /, 쉼표 나열)는 쓰지 않습니다.

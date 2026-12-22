@@ -19,7 +19,7 @@ import {
 import { MEMO_MAX, parseMemo, resolveMemo, sanitizeText } from "@/lib/memoParser";
 import {
   findDuplicateTopics,
-  findSameDayDuplicates,
+  findSimilarLogs,
   loadInfoLogs,
   loadLogs,
   recommendSlots,
@@ -70,8 +70,8 @@ type Result = {
   input: GenerateInput;
   draft: Draft;
   thumbnail: Thumbnail;
-  /** 중복 확인용 전체 지역. 서버로 보내지 않는다. */
-  fullRegion: string;
+  /** 중복 비교용 단지명·건물명 */
+  buildings: string[];
 };
 
 function loadWarmup(): Partial<Record<BrandId, boolean>> {
@@ -140,11 +140,14 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
   );
   const parsedMemo = parseMemo(memo);
   const resolved = resolveMemo(parsedMemo, brand, { itemId, region, keyword });
+  // 방금 복사한 글 자신은 빼되, 업체를 바꿔 같은 현장을 다시 쓰려 하면 알린다.
   const duplicates = resolved.item
-    ? findSameDayDuplicates(logs, { brandId: brand.id, region: resolved.fullRegion, itemId: resolved.item.id })
+    ? findSimilarLogs(logs, { region: resolved.region, buildings: resolved.buildings, itemId: resolved.item.id }).filter(
+        (l) => !(l.id === result?.id && l.brandId === brand.id)
+      )
     : [];
-  const outsideTarget = resolved.fullRegion !== "" && !TARGET_REGIONS.some(
-    (r) => resolved.fullRegion.includes(r.city) || r.districts.some((d) => resolved.fullRegion.includes(d))
+  const outsideTarget = resolved.region !== "" && !TARGET_REGIONS.some(
+    (r) => resolved.region.includes(r.city) || r.districts.some((d) => resolved.region.includes(d))
   );
   const canGenerate =
     mode === "info"
@@ -207,15 +210,15 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     } else {
       input = {
         mode, brandId: brand.id, memo: resolved.memo, itemId: resolved.item?.id ?? "",
-        title: resolved.title, keyword: resolved.keyword, region: resolved.region, place: resolved.place,
-        facts: Object.fromEntries(FACT_FIELDS.map((f) => [f.key, sanitizeText(facts[f.key], brand)])) as Facts,
+        title: resolved.title, keyword: resolved.keyword, region: resolved.region,
+        facts: Object.fromEntries(FACT_FIELDS.map((f) => [f.key, sanitizeText(facts[f.key])])) as Facts,
         photoCount, slots, warmup,
       };
     }
     setBusy("generate");
     const data = await request({ action: "generate", input });
     if (data) {
-      setResult({ id: newResultId(), input, draft: data.draft, thumbnail: data.thumbnail, fullRegion: resolved.fullRegion });
+      setResult({ id: newResultId(), input, draft: data.draft, thumbnail: data.thumbnail, buildings: resolved.buildings });
       setTitleIndex(0);
       setCopied(false);
     }
@@ -263,7 +266,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
       if (input.mode === "info") {
         setInfoLogs(saveInfoLog({ ...common, topic: input.topic }));
       } else {
-        const nextLogs = saveLog({ ...common, region: result.fullRegion, itemId: input.itemId, slots: input.slots });
+        const nextLogs = saveLog({ ...common, region: input.region, buildings: result.buildings, itemId: input.itemId, slots: input.slots });
         setLogs(nextLogs);
         if (input.brandId === brand.id) setSlots(recommendSlots(nextLogs, brand.id));
       }
@@ -442,7 +445,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
 
                 {parsedMemo.cleaned && (
                   <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
-                    <p>글에 쓸 위치: {[resolved.region, resolved.place].filter(Boolean).join(" ") || "지역명 없이 작성"}</p>
+                    <p>지역: {resolved.region || "찾지 못함 (지역명 없이 작성)"}</p>
                     <p>제목: {resolved.title ? `"${resolved.title}" 살리기` : "새로 만들기"}</p>
                     <p>품목: {resolved.item?.label ?? `${brand.name} 취급 품목을 찾지 못함`}</p>
                     <p>핵심 키워드: {resolved.keyword || "찾지 못함 (AI가 메모에서 정합니다)"}</p>
@@ -463,11 +466,11 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                 )}
 
                 {duplicates.length > 0 && (
-                  <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-                    <p className="font-semibold">오늘 다른 업체에서 같은 지역·품목으로 쓴 글이 있습니다.</p>
+                  <div role="status" className="rounded-lg border border-slate-300 bg-slate-50 p-3 text-sm text-slate-700">
+                    <p className="font-semibold">참고: 최근 30일 안에 같은 동 또는 단지에서 같은 품목으로 쓴 글이 있습니다.</p>
                     {duplicates.map((d) => (
                       <p key={d.id} className="mt-1 text-xs">
-                        {getBrand(d.brandId)?.name}: {d.region}, {resolved.item?.label}
+                        {getBrand(d.brandId)?.name}: {[d.region, ...(d.buildings ?? [])].join(" ")}, {resolved.item?.label} ({new Date(d.createdAt).toLocaleDateString("ko-KR")})
                       </p>
                     ))}
                   </div>
@@ -507,7 +510,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                           onChange={(e) => setRegion(e.target.value)}
                           list="region-options"
                           maxLength={100}
-                          placeholder={resolved.fullRegion || "예: 용인 수지구 풍덕천동"}
+                          placeholder={resolved.region || "예: 용인 수지구 풍덕천동"}
                           className={inputClass}
                         />
                         <datalist id="region-options">

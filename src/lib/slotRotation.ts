@@ -1,14 +1,18 @@
 import { SLOTS, type BrandId, type SlotA, type SlotB, type SlotC, type SlotCombo } from "../config/brands";
+import { findRegion } from "./location";
 
 const STORAGE_KEY = "writer_generation_logs";
 const MAX_LOGS = 500;
 const RECENT_COMBO_COUNT = 5;
+const DUPLICATE_DAYS = 30;
 
 export type GenerationLog = {
   /** 초안 id. 같은 초안을 여러 번 복사해도 로그는 하나만 남는다. */
   id: string;
   brandId: BrandId;
   region: string;
+  /** 단지명·건물명. 이전 버전 로그에는 없다. */
+  buildings?: string[];
   itemId: string;
   slots: SlotCombo;
   warmup: boolean;
@@ -88,37 +92,22 @@ export function recommendSlots(
   return pool[Math.floor(random() * pool.length)].slots;
 }
 
-/** "용인시 수지구"와 "용인 수지구"를 같게 본다. */
-function regionTokens(region: string): string[] {
-  return region
-    .trim()
-    .split(/[\s,·/]+/)
-    .filter(Boolean)
-    .map((t) => (/^[가-힣]{2,}시$/.test(t) ? t.slice(0, -1) : t));
-}
-
-export function isSameRegion(a: string, b: string): boolean {
-  const ta = regionTokens(a);
-  const tb = regionTokens(b);
-  if (!ta.length || !tb.length) return false;
-  const [short, long] = ta.length <= tb.length ? [ta, tb] : [tb, ta];
-  return short.every((t) => long.includes(t));
-}
-
-/** 오늘 다른 업체로 기록된 동일 지역+품목 로그 */
-export function findSameDayDuplicates(
+/** 최근 30일 기록 중 같은 품목이면서 같은 동이나 같은 단지명인 글 (전체 업체) */
+export function findSimilarLogs(
   logs: GenerationLog[],
-  target: { brandId: BrandId; region: string; itemId: string },
+  target: { region: string; buildings: string[]; itemId: string },
   now: Date = new Date()
 ): GenerationLog[] {
-  const today = now.toDateString();
-  return logs.filter(
-    (l) =>
-      l.brandId !== target.brandId &&
-      l.itemId === target.itemId &&
-      new Date(l.createdAt).toDateString() === today &&
-      isSameRegion(l.region, target.region)
-  );
+  const since = now.getTime() - DUPLICATE_DAYS * 24 * 60 * 60 * 1000;
+  const here = findRegion(target.region, true);
+  return logs.filter((l) => {
+    if (l.itemId !== target.itemId || new Date(l.createdAt).getTime() < since) return false;
+    const there = findRegion(l.region, true);
+    // 수원 정자동과 성남 정자동처럼 이름만 같은 곳은 제외한다.
+    if (here.district && there.district && here.district !== there.district) return false;
+    const sameDong = here.dong !== "" && here.dong === there.dong;
+    return sameDong || (l.buildings ?? []).some((b) => target.buildings.includes(b));
+  });
 }
 
 const INFO_STORAGE_KEY = "writer_info_logs";

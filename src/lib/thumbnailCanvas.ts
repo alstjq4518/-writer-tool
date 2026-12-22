@@ -17,20 +17,55 @@ export async function loadThumbnailFont(family: string, text: string): Promise<v
   }
 }
 
-/** object-fit: cover, 중앙 크롭 */
-function drawPhoto(ctx: Ctx, photo: HTMLImageElement | null, { x, y, w, h }: Rect) {
-  if (!photo) {
+/** 브랜드별 사진 영역 */
+const PHOTO_RECTS: Record<BrandId, Rect> = {
+  danil: { x: 0, y: 0, w: 1080, h: 1080 },
+  chaeum: { x: 0, y: 0, w: 1080, h: 864 },
+  kevin: { x: 0, y: 184, w: 1080, h: 896 },
+  doorlockhero: { x: 0, y: 0, w: 1080, h: 842 },
+};
+
+export type PhotoFraming = {
+  /** 0~100. 50이면 가운데 */
+  photoPosX: number;
+  photoPosY: number;
+  /** 1.0~2.5 */
+  photoZoom: number;
+};
+
+export const DEFAULT_FRAMING: PhotoFraming = { photoPosX: 50, photoPosY: 50, photoZoom: 1 };
+
+function drawnSize(photo: HTMLImageElement, { w, h }: Rect, zoom: number) {
+  const baseScale = Math.max(w / photo.naturalWidth, h / photo.naturalHeight);
+  return { drawW: photo.naturalWidth * baseScale * zoom, drawH: photo.naturalHeight * baseScale * zoom };
+}
+
+/** 사진 영역 밖으로 남아 움직일 수 있는 길이(px) */
+export function photoSlack(photo: HTMLImageElement, brandId: BrandId, zoom: number): { x: number; y: number } {
+  const rect = PHOTO_RECTS[brandId];
+  const { drawW, drawH } = drawnSize(photo, rect, zoom);
+  return { x: drawW - rect.w, y: drawH - rect.h };
+}
+
+function drawPhoto(ctx: Ctx, photo: HTMLImageElement | null, rect: Rect, framing: PhotoFraming) {
+  const { x, y, w, h } = rect;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+  if (photo) {
+    const { drawW, drawH } = drawnSize(photo, rect, framing.photoZoom);
+    const drawX = x - (drawW - w) * (framing.photoPosX / 100);
+    const drawY = y - (drawH - h) * (framing.photoPosY / 100);
+    ctx.drawImage(photo, drawX, drawY, drawW, drawH);
+  } else {
     const bg = ctx.createLinearGradient(x, y, x, y + h);
     bg.addColorStop(0, "#C9CDD2");
     bg.addColorStop(1, "#AEB4BB");
     ctx.fillStyle = bg;
     ctx.fillRect(x, y, w, h);
-    return;
   }
-  const scale = Math.max(w / photo.naturalWidth, h / photo.naturalHeight);
-  const sw = w / scale;
-  const sh = h / scale;
-  ctx.drawImage(photo, (photo.naturalWidth - sw) / 2, (photo.naturalHeight - sh) / 2, sw, sh, x, y, w, h);
+  ctx.restore();
 }
 
 function widest(ctx: Ctx, lines: string[], font: (size: number) => string, size: number): number {
@@ -67,7 +102,8 @@ export function drawThumbnail(
   text: Thumbnail,
   photo: HTMLImageElement | null,
   family: string,
-  showBrand: boolean
+  showBrand: boolean,
+  framing: PhotoFraming
 ) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -78,6 +114,7 @@ export function drawThumbnail(
   ctx.imageSmoothingQuality = "high";
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
+  drawPhoto(ctx, photo, PHOTO_RECTS[brandId], framing);
 
   /** y는 글자 줄의 세로 중심 */
   const line = (value: string, x: number, y: number, font: string, color: string) => {
@@ -94,7 +131,6 @@ export function drawThumbnail(
   if (brandId === "danil") {
     const x = 48;
     const maxWidth = S - x * 2;
-    drawPhoto(ctx, photo, { x: 0, y: 0, w: S, h: S });
 
     const top = S * 0.65;
     const gradient = ctx.createLinearGradient(0, top, 0, S);
@@ -146,7 +182,6 @@ export function drawThumbnail(
     const barTop = 864;
     const x = 52;
     const maxWidth = S - x * 2;
-    drawPhoto(ctx, photo, { x: 0, y: 0, w: S, h: barTop });
     ctx.fillStyle = "#FFFFFF";
     ctx.fillRect(0, barTop, S, S - barTop);
     ctx.fillStyle = "#E8E4DC";
@@ -169,7 +204,6 @@ export function drawThumbnail(
 
   if (brandId === "kevin") {
     const bandHeight = 184;
-    drawPhoto(ctx, photo, { x: 0, y: bandHeight, w: S, h: S - bandHeight });
     ctx.fillStyle = "#3D4A44";
     ctx.fillRect(0, 0, S, bandHeight);
     const title = text.title.trim();
@@ -182,7 +216,6 @@ export function drawThumbnail(
     const barTop = 842;
     const x = 52;
     const maxWidth = S - x * 2;
-    drawPhoto(ctx, photo, { x: 0, y: 0, w: S, h: barTop });
     ctx.fillStyle = "#2A3441";
     ctx.fillRect(0, barTop, S, S - barTop);
     ctx.fillStyle = "#4B5B6D";

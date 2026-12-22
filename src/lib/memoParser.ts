@@ -1,13 +1,5 @@
 import { BRANDS, LEGACY_COMPANY_NAMES, guessItem, type Brand, type ServiceItem } from "../config/brands";
-import {
-  exposeRegion,
-  findBuildingNames,
-  findRegion,
-  joinRegion,
-  limitRegion,
-  placeWord,
-  stripPrivateLocation,
-} from "./location";
+import { findBuildingNames, findRegion, joinRegion } from "./location";
 
 export const MEMO_MAX = 3000;
 
@@ -39,9 +31,8 @@ export type ParsedMemo = {
   foreignCompany: string;
   titleText: string;
   keywordText: string;
-  /** 지역을 찾는 데만 쓰고 AI에는 보내지 않는다. */
   locationText: string;
-  /** 업체명, 상세 위치, 금지 표현을 정리한 메모 */
+  /** 업체명과 금지 표현을 정리한 메모. 위치는 적힌 그대로 둔다. */
   cleaned: string;
 };
 
@@ -54,15 +45,18 @@ function removeNames(text: string, names: string[]): string {
   );
 }
 
-/** 업체명, 상세 위치, "철거"를 정리한다. 여러 번 적용해도 결과가 같다. */
+/** 업체명과 "철거"를 정리한다. 여러 번 적용해도 결과가 같다. */
 function scrub(text: string, extraNames: string[] = []): string {
   const names = [...extraNames, ...LEGACY_COMPANY_NAMES, ...BRANDS.map((b) => b.name)];
-  return stripPrivateLocation(removeNames(text, names)).replace(/철거/g, "분리").trim();
+  return removeNames(text, names)
+    .replace(/철거/g, "분리")
+    .replace(/[^\S\n]{2,}/g, " ")
+    .trim();
 }
 
 /** AI에 보내는 모든 자유 입력에 적용한다. */
-export function sanitizeText(text: string, brand: Brand): string {
-  return limitRegion(scrub(text), brand).trim();
+export function sanitizeText(text: string): string {
+  return scrub(text);
 }
 
 export function parseMemo(raw: string): ParsedMemo {
@@ -93,10 +87,10 @@ export function parseMemo(raw: string): ParsedMemo {
   const company = (values.company ?? "").replace(/[(,/].*$/, "").trim();
   const brand = BRANDS.find((b) => company.replace(/\s/g, "").includes(b.name));
   const foreignCompany = brand ? "" : company;
-  const locationText = values.location ?? "";
-  const hidden = [...(foreignCompany.length >= 2 ? [foreignCompany] : []), ...findBuildingNames(locationText)];
+  const hidden = foreignCompany.length >= 2 ? [foreignCompany] : [];
   const get = (kind: LabelKind) => scrub(values[kind] ?? "", hidden);
 
+  const locationText = get("location");
   const titleText = get("title") || get("keyword");
   const keywordText = get("keyword") || get("title");
   const cleaned = [
@@ -104,6 +98,7 @@ export function parseMemo(raw: string): ParsedMemo {
     ["품목", get("item")],
     ["작업 시간", get("time")],
     ["작업 인원", get("people")],
+    ["작업 위치", locationText],
     ["작업 내용", get("detail")],
     ["", scrub(free.join("\n"), hidden)],
   ]
@@ -129,11 +124,9 @@ export function isCompleteTitle(text: string): boolean {
 
 export type ResolvedMemo = {
   item?: ServiceItem;
-  /** 중복 확인용 전체 지역. AI에는 보내지 않는다. */
-  fullRegion: string;
-  /** 업체 노출 범위에 맞춘 지역 */
   region: string;
-  place: string;
+  /** 최근 글과의 중복 비교에만 쓰는 단지명·건물명 */
+  buildings: string[];
   keyword: string;
   /** 살려 쓸 완성형 제목. 키워드 나열이면 빈 문자열 */
   title: string;
@@ -159,13 +152,13 @@ export function resolveMemo(
   let parts = findRegion(location, true);
   if (!joinRegion(parts)) parts = findRegion(parsed.keywordText);
   if (!joinRegion(parts)) parts = findRegion(parsed.cleaned);
-  const region = exposeRegion(parts, brand);
+  const region = manual.region.trim() || joinRegion(parts) || parsed.locationText.slice(0, 100);
 
   const complete = isCompleteTitle(parsed.titleText);
-  const words = limitRegion(parsed.keywordText, brand).split(/\s+/).filter(Boolean);
-  let keyword = sanitizeText(manual.keyword, brand);
+  const words = parsed.keywordText.split(/\s+/).filter(Boolean);
+  let keyword = sanitizeText(manual.keyword);
   if (!keyword) {
-    const near = region.split(" ").at(-1) ?? "";
+    const near = parts.dong || parts.district || parts.city;
     if (words.length > 0 && words.length <= 3 && !isCompleteTitle(parsed.keywordText)) {
       keyword = words.join(" ");
     } else {
@@ -180,11 +173,10 @@ export function resolveMemo(
 
   return {
     item,
-    fullRegion: joinRegion(parts),
     region,
-    place: placeWord(`${location} ${parsed.cleaned}`, brand),
+    buildings: findBuildingNames(location, parsed.cleaned),
     keyword,
-    title: complete ? limitRegion(parsed.titleText, brand) : "",
-    memo: limitRegion(parsed.cleaned, brand),
+    title: complete ? parsed.titleText : "",
+    memo: parsed.cleaned,
   };
 }

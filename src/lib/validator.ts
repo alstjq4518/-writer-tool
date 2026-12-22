@@ -11,7 +11,7 @@ import {
   type Draft,
   type GenerateInput,
 } from "../config/brands";
-import { ADDRESS_PATTERNS, COMPLEX_PATTERN, limitRegion } from "./location";
+import { UNIT_PATTERN } from "./location";
 
 export type Severity = "ERROR" | "WARNING" | "INFO";
 export type DraftField = keyof Draft;
@@ -47,11 +47,6 @@ const REGION_PATTERN = new RegExp(
 
 export function stripPhotoTags(text: string): string {
   return text.replace(PHOTO_TAG, "");
-}
-
-/** 사진 번호와 괄호만 떼고 장면 설명은 남긴다. */
-function stripPhotoTagMarks(text: string): string {
-  return text.replace(PHOTO_TAG, (_, _n, scene?: string) => scene ?? "");
 }
 
 /** 공백과 [사진N] 태그를 제외한 글자 수 */
@@ -120,14 +115,10 @@ export function validateDraft(draft: Draft, ctx: GenerateInput): Issue[] {
       add("ERROR", field, `다른 업체명 노출: ${otherNames.join(", ")}`, "다른 업체명을 삭제하고 문장을 자연스럽게 잇기");
     }
 
-    const located = stripPhotoTagMarks(text);
-    const places = [...ADDRESS_PATTERNS, COMPLEX_PATTERN].flatMap((p) => findAll(located, p));
-    if (places.length) {
-      add("ERROR", field, `상세 위치 노출: ${places.join(", ")}`, "번지·도로명·동호수·단지명을 빼고 '인근 세대'처럼 무난하게 쓰기");
-    }
-    const squash = (t: string) => t.replace(/\s/g, "");
-    if (ctx.mode === "field" && brand && squash(limitRegion(located, brand)) !== squash(located)) {
-      add("WARNING", field, `${brand.name} 노출 범위를 넘는 지역명이 있음`, brand.locationGuide);
+    // 위치는 메모대로 쓰되, 세대를 특정하는 동·호수만 알려 준다. 복사는 막지 않는다.
+    const units = findAll(text, UNIT_PATTERN);
+    if (units.length) {
+      add("WARNING", field, `동·호수 노출: ${units.join(", ")}`, "동·호수만 빼고 나머지 위치 표현은 그대로 두기");
     }
 
     const words = FORBIDDEN_WORDS.filter((w) => text.includes(w));
