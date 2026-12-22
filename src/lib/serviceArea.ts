@@ -53,14 +53,18 @@ const OTHER_CITY = new RegExp(
   `${START}(?:부산|대구|인천|대전|울산|세종|고양|일산|부천|김포|파주|남양주|구리|의정부|양주|안성|천안|청주|전주|광주광역시)(?=시|광역시|\\s|$)`
 );
 
-/** 동 이름만 있을 때 구를 찾는다. 시 이름이 함께 있으면 그 시 안에서만 찾는다. */
-function areaOfDong(dong: string, city: string) {
+type AreaInfo = { key: string; near: string[]; tier: ServiceArea["tier"] };
+
+/** 동·읍·면 이름만 있을 때 구를 찾는다. 시 이름이 함께 있으면 그 시 안에서만 찾는다. */
+function areaOfDong(dong: string, city: string): AreaInfo | undefined {
   const key = dong && districtOfDong(dong, city);
-  return key ? SERVICE_AREAS.find((a) => a.key === key) : undefined;
+  if (!key) return undefined;
+  // 만세구처럼 매핑표에 없는 구는 주변 지역 없이 구 이름만 쓴다.
+  return SERVICE_AREAS.find((a) => a.key === key) ?? { key, near: [], tier: null };
 }
 
-/** "동" 없이 쓰는 생활권 이름 */
-const LIVING_AREA = new RegExp(`${START}(판교|광교|죽전|동백|신갈|위례)${END}`);
+/** "동", "읍" 없이 쓰는 생활권 이름 */
+const LIVING_AREA = new RegExp(`${START}(판교|광교|죽전|동백|신갈|위례|봉담|향남|포곡|모현)${END}`);
 /** 매핑표에 없지만 제목에 있으면 지역명으로 보는 이름 */
 const UNMAPPED_AREA = new RegExp(
   `${START}((?:종로|중|용산|성동|광진|동대문|중랑|성북|강북|도봉|노원|은평|서대문|마포|양천|강서|구로|금천|영등포|만세)구|구리시|[가-힣]{2,3}읍` +
@@ -82,24 +86,25 @@ export function resolveServiceArea(title: string, location: string, memo: string
     if (titleCity) return areaOfDong(name, titleCity);
     return (context && areaOfDong(name, context)) || areaOfDong(name, all.match(CITY_HINT)?.[1] ?? "") || areaOfDong(name, "");
   };
-  const toArea = (area: (typeof SERVICE_AREAS)[number], detail: string): ServiceArea => ({
+  const toArea = (area: AreaInfo, detail: string): ServiceArea => ({
     base: [area.key, detail].filter(Boolean).join(" "),
     near: area.near,
     tier: area.tier,
   });
   const living = title.match(LIVING_AREA)?.[1] ?? "";
+  const livingName = living && `${living}${/^(?:봉담|향남|포곡|모현)$/.test(living) ? "읍" : "동"}`;
 
   const written = findArea(title, "title");
   if (written) {
     // 시까지만 적혀 있으면 동 이름으로 구를 찾는다.
-    const narrowed = /구$/.test(written.key) ? undefined : areaOfDong(dong || (living && `${living}동`), written.key);
+    const narrowed = /구$/.test(written.key) ? undefined : areaOfDong(dong || livingName, written.key);
     return toArea(narrowed ?? written, dong || (narrowed ? living : ""));
   }
   if (city || district) return { base: joinRegion({ city, district, dong }), near: [], tier: null };
 
-  const inferred = (dong && inferDistrict(dong)) || (living && inferDistrict(`${living}동`));
+  const inferred = (dong && inferDistrict(dong)) || (livingName && inferDistrict(livingName));
   if (inferred) return toArea(inferred, dong || living);
-  const base = [title.match(UNMAPPED_AREA)?.[1] ?? "", dong || living].filter(Boolean).join(" ");
+  const base = Array.from(new Set([title.match(UNMAPPED_AREA)?.[1] ?? "", dong || living])).filter(Boolean).join(" ");
   return base ? { base, near: [], tier: null } : null;
 }
 
@@ -114,7 +119,7 @@ export function mentionedAreas(text: string): string[] {
 const TAG_AREA = new RegExp(
   `^(?:서울|경기|${AREA_NAMES.map((n) =>
     /^(?:수정|중원|동안|동작|오산|이천|광명|장안)/.test(n) ? n : n.slice(0, -1)
-  ).join("|")}|판교|광교|죽전|동백|신갈|위례)`
+  ).join("|")}|판교|광교|죽전|동백|신갈|위례|봉담|향남|포곡|모현)`
 );
 
 /** 지역명으로 시작하는 해시태그 */
@@ -122,7 +127,7 @@ export function regionTags(tags: string[], region: string): string[] {
   const names = region.split(/\s+/).filter((n) => n.length >= 2);
   return tags.filter((tag) => {
     const text = tag.replace(/^#/, "");
-    const dong = text.match(/^[가-힣]{2,4}?\d?동/)?.[0] ?? "";
+    const dong = text.match(/^[가-힣]{2,4}?\d?[동읍면]/)?.[0] ?? "";
     return TAG_AREA.test(text) || isKnownDong(dong) || names.some((n) => text.startsWith(n));
   });
 }

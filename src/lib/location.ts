@@ -1,5 +1,5 @@
 import { TARGET_REGIONS } from "../config/brands";
-import { isKnownDong } from "../config/dongDistricts";
+import { findTown, isKnownDong } from "../config/dongDistricts";
 
 /** 세대나 점포를 특정하는 동·호수, 층·호수 (101동 1204호, 1층 102호) */
 export const UNIT_PATTERN = /(?:(?:\d{1,4}|(?<![A-Za-z])[A-Za-z])\s*동|(?:지하\s*)?\d{1,3}\s*층)\s*\d{1,4}\s*호(?!기|선|점|차)/g;
@@ -17,6 +17,7 @@ const DONG = /(?<![가-힣\d])[가-힣]{1,4}\d?동(?=\s|$|[,.)·]|에서|에|의
 /** "수정"과 "중원"은 일반 단어로도 쓰이므로 "구"까지 있어야 인정한다. */
 const districtSource = (name: string) => (/^(?:수정|중원)구$/.test(name) ? name : `${name.slice(0, -1)}구?`);
 
+/** dong에는 읍·면도 들어간다. */
 export type RegionParts = { city: string; district: string; dong: string };
 
 /** loose는 위치 칸처럼 주소라는 것이 확실한 글에만 쓴다. 타겟 지역 밖의 시·구도 찾는다. */
@@ -39,7 +40,7 @@ export function findRegion(text: string, loose = false): RegionParts {
   const dong = Array.from(text.matchAll(DONG), (m) => m[0]).find(
     // "수진동", "둔전동"처럼 일반 단어와 끝이 같은 실제 동 이름은 살린다.
     (d) => !NOT_DONG.test(d) || (d.length >= 3 && isKnownDong(d))
-  ) ?? "";
+  ) ?? findTown(text);
   return { city, district, dong };
 }
 
@@ -48,7 +49,7 @@ export const joinRegion = (r: RegionParts) => [r.city, r.district, r.dong].filte
 /** 동→구→시 순으로 가장 좁은 지역 하나 */
 const nearestRegion = (r: RegionParts) => r.dong || r.district || r.city;
 
-const AREA_NAME = /(?<![가-힣])(?:동백|죽전|광교|판교|위례|신갈|동탄)(?![가-힣])/;
+const AREA_NAME = /(?<![가-힣])(?:동백|죽전|광교|판교|위례|신갈|동탄|봉담|향남|포곡|모현)(?![가-힣])/;
 
 /** 문구에 지역명이 없을 때만 가장 좁은 지역을 앞에 붙인다. */
 export function prefixRegion(phrase: string, parts: RegionParts): string {

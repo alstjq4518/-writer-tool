@@ -18,6 +18,7 @@ const DONGS: Record<string, string> = {
   "화성시 동탄구": "동탄 능 반송 석우 오산 여울 청계 영천 중 신 목 산척 장지 송 방교 금곡",
   "화성시 병점구": "진안 병점 능 기산 반월 반정 황계 송산 안녕 화산",
   "화성시 효행구": "기배 배양 기안",
+  "화성시 만세구": "새솔",
   "안양시 동안구": "비산 부흥 달안 관양 인덕원 부림 평촌 평안 귀인 호계 범계 신촌 갈산",
   "안양시 만안구": "안양 명학 병목안 석수 충훈 박달 호현",
   "서울 서초구": "방배 양재 우면 원지 잠원 반포 서초 내곡 염곡 신원",
@@ -28,9 +29,16 @@ const DONGS: Record<string, string> = {
   "서울 강동구": "명일 고덕 상일 길 둔촌 암사 성내 천호 강일",
 };
 
-/** 표에 없는 다른 시·구에도 있는 동. 시 이름이 함께 적혀 있을 때만 구를 정한다. */
+/** 구별 읍·면. 읍으로 승격한 곳은 예전 면 이름도 함께 둔다. */
+const TOWNS: Record<string, string> = {
+  "용인시 처인구": "포곡읍 모현읍 이동읍 남사읍 양지읍 원삼면 백암면 포곡면 모현면 이동면 남사면 양지면",
+  "화성시 효행구": "봉담읍 매송면 비봉면 정남면",
+  "화성시 만세구": "우정읍 향남읍 남양읍 마도면 송산면 서신면 팔탄면 장안면 양감면",
+};
+
+/** 표에 없는 다른 시·구에도 있는 동·읍·면. 시 이름이 함께 적혀 있을 때만 구를 정한다. */
 const SHARED = new Set(
-  "은행 신천 청계 오산 탑 갈현 부림 갈산 율현 고덕 목 장지 중앙 반월 장안 시흥 신사 논현 신원".split(" ").map((n) => `${n}동`)
+  "은행 신천 청계 오산 탑 갈현 부림 갈산 율현 고덕 목 장지 중앙 반월 장안 시흥 신사 논현 신원".split(" ").map((n) => `${n}동`).concat("이동면", "비봉면", "장안면")
 );
 
 const DISTRICTS_BY_DONG = new Map<string, string[]>();
@@ -41,11 +49,19 @@ for (const [district, names] of Object.entries(DONGS)) {
   }
 }
 
+for (const [district, names] of Object.entries(TOWNS)) {
+  for (const town of names.split(" ")) DISTRICTS_BY_DONG.set(town, [district]);
+}
+
+/** 글에 적힌 읍·면. "바닥면", "벽면" 같은 일반 단어와 섞이지 않도록 표에 있는 이름만 찾는다. */
+const TOWN = new RegExp(`(?<![가-힣\\d])(?:${Object.values(TOWNS).join(" ").split(" ").join("|")})(?=$|[^가-힣]|에서|에|의)`);
+export const findTown = (text: string) => text.match(TOWN)?.[0] ?? "";
+
 const withoutNumber = (dong: string) => dong.replace(/\d+동$/, "동");
 
 export const isKnownDong = (dong: string) => DISTRICTS_BY_DONG.has(withoutNumber(dong));
 
-/** 동 이름으로 구를 찾는다. 후보가 하나로 좁혀지지 않으면 추측하지 않고 null */
+/** 동·읍·면 이름으로 구를 찾는다. 후보가 하나로 좁혀지지 않으면 추측하지 않고 null */
 export function districtOfDong(dong: string, city: string): string | null {
   const name = withoutNumber(dong);
   const prefix = city.replace(/시$/, "");
