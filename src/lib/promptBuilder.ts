@@ -17,6 +17,7 @@ import { countBodyChars, redactPhoneNumbers, type Issue } from "./validator";
 import { unwrapMobile } from "./mobileFormat";
 import { publicLocation } from "./location";
 import { thumbnailRules } from "./thumbnail";
+import { farewell, photoPhases, titleSpaces } from "./bodyRules";
 
 export type Prompt = { system: string; user: string };
 
@@ -34,6 +35,39 @@ function brandSection(brand: Brand): string {
 - 호흡: ${brand.rhythm}
 - 자연스럽게 쓸 어휘: ${brand.vocabulary.join(", ")} (전부 넣을 필요 없음, 내용에 맞는 것만)
 - 피할 표현: ${brand.avoid.join(", ")}`;
+}
+
+const countBasis = (input: GenerateInput) =>
+  input.mode === "field" ? "공백을 포함하고 [사진N] 태그와 해시태그를 뺀 기준으로" : "공백과 [사진N] 태그를 뺀 기준으로";
+
+/** 초안과 교정에 똑같이 적용하는 현장 글의 분량·표현·구조 규칙 */
+function siteRules(input: FieldInput): string {
+  const phases = photoPhases(input);
+  const process = phases[1].heading;
+  const { unknown } = titleSpaces(input);
+  // 도입과 마무리에 쓰는 약 400자를 뺀 나머지를 사진 수로 나눈다.
+  const { min, max } = BODY_RANGE.field;
+  const perPhoto = Math.round(((min + max) / 2 - 400) / input.photoCount / 10) * 10;
+  return `[사진과 작업 단계]
+- 사진 순서는 작업 단계와 맞춥니다: ${phases.map((p) => `${p.heading} 단계 사진${p.from}~${p.to}`).join(" / ")}.
+- ${
+    input.slots.b === "B1"
+      ? `소제목은 ${phases.map((p) => `"${p.heading}"`).join(", ")} 3개를 이 순서로 쓰고, 각 단계의 첫 사진 앞에 둡니다.`
+      : "소제목을 쓴다면 이 단계 구분과 어긋나지 않게 합니다."
+  }
+- 입력에 작업 인원과 시간이 있으면 ${process} 단계에서 한 번만 적습니다.
+- 사진 하나 아래에는 최대 2문단, 모두 합쳐 2~3문장만 씁니다. 한 문장은 40자 안팎, 사진 하나당 ${perPhoto}자 정도입니다.
+- 같은 뜻을 말만 바꿔 다시 쓰지 않습니다. 바탕 정리와 접착의 관계, 줄눈이 물기를 막는 역할, 단차 없이 평평하다는 설명은 글 전체에서 각각 한 번이면 충분합니다.
+
+[표현]
+- 입력에 없는 도구, 장비, 공법명을 쓰지 않습니다. 예: 흡입 장비, 샌딩, 수평계, 고무 헤라, 스펀지. 사진 태그의 장면에도 쓰지 않습니다. 입력에 "연삭"이나 "갈아내기"만 있으면 그 말 그대로 씁니다.
+- 접착제 주입 같은 보수 방식은 입력에 적혀 있을 때만 언급합니다.
+- 이 현장에서 한 작업은 업체 말투를 지킨 과거형으로 씁니다. 예: 발랐습니다, 붙였어요. 일반적인 기준이나 관리 방법을 설명할 때만 현재형을 씁니다.
+- "대충 덮지 않고", "맞추어집니다"는 쓰지 않습니다. 줄눈을 닦아 마무리할 때는 "줄눈 가루"가 아니라 "줄눈 잔여물"로 씁니다.${
+    unknown.length
+      ? `\n- 제목에 있는 ${unknown.join(", ")}은(는) 작업 내용에 없습니다. 그곳을 작업했다고 쓰지 말고, 작업 내용에 적힌 공간만 다룹니다.`
+      : ""
+  }`;
 }
 
 function commonRules(input: GenerateInput): string {
@@ -68,11 +102,15 @@ ${factRules}
 - 다음 품목은 부정문으로도 언급하지 않습니다: ${EXCLUDED_ITEMS.map((i) => i.label).join(", ")}.
 - "철거"라는 단어 대신 "기존 제품 분리"처럼 씁니다. 가스레인지는 교체만 다룹니다.
 - 금지어: ${FORBIDDEN_WORDS.join(", ")}.
+- "확실하게 방지", "전혀 생기지 않도록", "완전히 비워냈습니다" 같은 과장·절대 표현. 한 작업만 담백하게 씁니다.
 - 마크다운 기호(**, ##, -)와 HTML, 이모지.
 
 [출력]
 - JSON 하나만 출력합니다: body(문자열), ctaLine(문자열), hashtags(문자열 배열).
 - 글 제목은 이미 정해져 있으므로 출력하지 않고, 본문 첫 줄에도 적지 않습니다. 본문은 그 제목이 말하는 내용에 맞춥니다.
+- 해시태그는 hashtags에만 넣고 body에는 쓰지 않습니다.${
+    farewell(input) ? ` "${farewell(input)}" 끝인사는 프로그램이 붙이므로 body와 ctaLine에 쓰지 않습니다.` : ""
+  }
 - ctaLine: ${
     input.warmup
       ? '워밍업 모드이므로 반드시 빈 문자열(""). 본문에도 문의·상담·링크·안내글·사진 전달을 유도하는 문장을 넣지 않습니다.'
@@ -98,7 +136,7 @@ function appealRules(input: FieldInput, brand: Brand): string {
       ? '"신속하게 방문", "가까운 생활권" 같은 표현을 써도 됩니다.'
       : '"가까운", "신속하게", "바로"처럼 거리나 속도를 내세우는 표현 없이 "일정에 맞춰 방문", "출장 방문해 시공"처럼 담백하게 씁니다.';
   const areaRules = !area
-    ? `- 마무리에 "서울·경기 전지역" 출장 안내를 한 번만 넣습니다. 이 안내에는 다른 시·구·동 이름을 붙이지 않습니다. 본문 현장 소개의 작업 위치는 원문 그대로 유지합니다.
+    ? `- 본문 맨 끝 문단에 업체명과 함께 "서울·경기 전지역" 출장 안내를 한 번만 넣습니다. 이 안내에는 다른 시·구·동 이름을 붙이지 않습니다. 본문 현장 소개의 작업 위치는 원문 그대로 유지합니다.
 - 안내 방식: ${brand.wideAreaGuide}. 예시를 그대로 옮기지 말고 이번 글에 맞게 새로 씁니다. ${tone}
 - ${
         input.warmup
@@ -106,18 +144,20 @@ function appealRules(input: FieldInput, brand: Brand): string {
           : `이어서 상담 진행 방식을 짧게 녹입니다. 예: ${brand.wideConsultGuide}. 어떻게 진행하는지 설명만 하고, "보내 주세요", "문의해 주세요"처럼 권하는 말은 ctaLine에만 씁니다.`
       }`
     : near.length
-      ? `- 마무리에 방문 지역 안내를 한 번만 넣습니다. 기준 지역은 "${area.base}", 주변 지역은 ${near.map((n) => `"${n}"`).join(", ")}입니다. 이 밖의 지역은 덧붙이지 않고, 적힌 행정 명칭을 바꾸지 않습니다.
+      ? `- 본문 맨 끝 문단에 업체명과 함께 방문 지역 안내를 한 번만 넣습니다. 기준 지역은 "${area.base}", 주변 지역은 ${near.map((n) => `"${n}"`).join(", ")}입니다. 이 밖의 지역은 덧붙이지 않고, 적힌 행정 명칭을 바꾸지 않습니다.
 - 안내 방식: ${brand.areaGuide}. 예시의 {기준}, {주변}을 채우되 문장은 이번 글에 맞게 새로 씁니다. ${tone}`
-      : `- 마무리에 "${area.base}" 생활권을 중심으로 방문한다는 안내를 한 번만 넣습니다. 주변의 다른 시·구·동 이름은 쓰지 않습니다. ${tone}`;
+      : `- 본문 맨 끝 문단에 업체명과 함께 "${area.base}" 생활권을 중심으로 방문한다는 안내를 한 번만 넣습니다. 주변의 다른 시·구·동 이름은 쓰지 않습니다. ${tone}`;
 
   return `[업체 소개와 방문 안내]
 - 도입부 업체 소개는 1~2문장입니다. ${brand.introGuide}. "안녕하세요"는 쓰지 않습니다.
-- 업체명 "${brand.name}"은 도입과 마무리를 중심으로 글 전체에 ${LIMITS.brandNameMin}~${LIMITS.brandNameMax}회만 씁니다.
+- 업체명 "${brand.name}"은 도입 소개와 맨 끝 방문 안내에 한 번씩 쓰고, 더 쓰더라도 한 번까지만 더합니다.
 - 고객의 요청이나 불편은 현장 정보에 적힌 것만 사실대로 씁니다. "다른 업체는 다 거절했다", "사장님밖에 없다" 같은 고객 대화, 후기, 비교를 지어내지 않습니다. 고객 질문으로 시작하는 구성인데 적힌 질문이 없으면, 독자가 궁금해할 질문으로 쓰고 실제 고객이 한 말처럼 쓰지 않습니다.
 - 현장 정보에 부분 교체, 비파괴 해결, 당일 작업 같은 장점이 적혀 있으면 도입이나 중간 소제목에서 고객 부담이 줄어드는 점으로 짚습니다. 적혀 있지 않으면 언급하지 않습니다.
 - 취급 품목은 ${brand.items.map((i) => i.label).join(", ")}뿐입니다. 다음은 할 수 있는 것처럼 쓰지도, 언급하지도 않습니다: ${brand.bannedWork.list}.
 - 도입부 직후나 마무리 바로 앞 중 어울리는 한 곳에 [전후 비교 사진]을 단독 줄로 1번만 넣습니다. 번호를 붙이지 않고, [사진N] 개수에 넣지 않습니다.
 ${areaRules}
+- 방문 안내는 "방문 지역은 A, 그리고 B입니다" 같은 나열이 아니라 서술형 문장으로 씁니다.
+- 방문 안내 바로 뒤에 취급 품목을 1문장으로 적고 본문을 마칩니다. 그 뒤에는 아무 문장도 쓰지 않습니다.
 - 한 문장에 "인근"을 두 번 쓰지 않습니다.`;
 }
 
@@ -203,23 +243,24 @@ ${brandSection(brand)}
 [글 구성]
 - 도입: ${a.guide}. 업체 소개 방식은 아래 [업체 소개와 방문 안내]를 따릅니다.
 - 전개: ${b.guide}.
-- 마무리: ${c.guide}. 그 뒤에 방문 지역 안내를 넣고, ${brand.closingGuide}.${
+- 마무리: ${c.guide}. 이어서 ${brand.closingGuide}. 본문 맨 끝은 방문 지역 안내와 취급 품목 문장입니다.${
     input.warmup ? "" : `\n- ctaLine: ${c.cta}. 업체 지침은 "${brand.ctaGuide}". 부담 없는 상담·사진 문의 유도를 1~2문장, 줄바꿈 없이 씁니다. 마무리 구성은 위 항목을 따르고, 말투와 내용은 업체 지침을 따릅니다.`
   }
 - 도입·전개·마무리 같은 구성 이름은 글에 적지 않습니다.
 
 [본문]
-- 공백과 [사진N] 태그를 제외하고 ${BODY_RANGE.field.min}~${BODY_RANGE.field.max}자. 최대 ${BODY_RANGE.field.hardMax}자를 넘기지 않습니다.
-- 메모에 적힌 작업 단계를 순서대로 다루고, 단계마다 왜 필요한지, 왜 그 순서로 진행하는지, 이후 관리할 때 볼 점을 풀어 써서 분량을 채웁니다. 이 설명은 일반적으로 통하는 내용으로만 쓰고, 이 현장에서 있었던 일처럼 꾸미지 않습니다.
+- ${countBasis(input)} ${BODY_RANGE.field.min}~${BODY_RANGE.field.max}자. ${BODY_RANGE.field.max}자를 넘기지 않습니다.
+- 메모에 적힌 작업 단계를 순서대로 다루고, 단계마다 왜 필요한지나 이후 관리할 때 볼 점을 한 가지씩만 덧붙입니다. 이 설명은 일반적으로 통하는 내용으로만 쓰고, 이 현장에서 있었던 일처럼 꾸미지 않습니다.
 - 메모의 오타, 띄어쓰기, 메모체는 자연스러운 문장으로 고쳐 씁니다. 예: "분리 진행후" → "분리한 뒤", "깨끗히" → "깨끗이". 위치와 규격·수치는 고치지 않습니다.
 - ${
     input.keyword ? `핵심 키워드의 단어(${input.keyword.split(/\s+/).join(", ")})를` : "작업을 가리키는 주요 단어를"
   } 여러 문단에 자연스럽게 나눠 씁니다. 같은 문구를 통째로 반복하지 않습니다.
-- 1~2문장마다 문단을 끊고, 문단 사이는 빈 줄로 띄웁니다. 한 문장은 60자 안팎으로 짧게 씁니다.
+- 1~2문장마다 문단을 끊고, 문단 사이는 빈 줄로 띄웁니다. 
 - 줄 길이는 프로그램이 맞추므로 문장 중간에서 줄을 바꾸지 않습니다. 소제목은 위아래를 빈 줄로 띄운 단독 줄에 쓰고 마침표를 붙이지 않습니다.
-- 같은 핵심 표현이나 뜻이 비슷한 문장을 연달아 쓰지 않습니다. 예: "줄눈재가 빈틈없이 채워져야"를 말만 바꿔 되풀이하지 않습니다. 이미 말한 내용은 다시 설명하지 말고 다음 단계나 다른 관리 포인트로 넘어갑니다.
+- 이미 말한 내용은 다시 설명하지 말고 다음 단계로 넘어갑니다.
 - 사진 태그는 [사진1: 장면] 형태로 단독 줄에 씁니다. 1번부터 순서대로 정확히 ${input.photoCount}개.
-- 사진 1~2장마다 설명 2~3문장을 붙입니다.
+
+${siteRules(input)}
 
 [해시태그]
 - ${hashtagScope(input)} ${LIMITS.hashtagMin}~${LIMITS.hashtagMax}개. #으로 시작하고 띄어쓰기 없이 씁니다.
@@ -241,29 +282,31 @@ ${inputSummary(input)}`;
 export function buildFixPrompt(input: GenerateInput, draft: Draft, issues: Issue[]): Prompt {
   const brand = requireBrand(input);
   const range = BODY_RANGE[input.mode];
+  const chars = countBodyChars(draft.body, input.mode);
   const photos =
     input.mode === "info" ? `${LIMITS.infoPhotoMin}~${LIMITS.infoPhotoMax}개` : `${input.photoCount}개`;
   const keep = `사진 태그는 ${photos}를 유지합니다.${
     input.keyword ? ` 핵심 키워드의 단어(${input.keyword.split(/\s+/).join(", ")})는 여러 문단에 남겨 둡니다.` : ""
   }`;
 
-  const system = `당신은 블로그 원고 교정자입니다. 검수에서 지적된 항목만 최소한으로 고칩니다.
+  const system = `당신은 블로그 원고 교정자입니다. 지적된 항목을 최소한으로 고치고, 어투와 맞춤법을 다듬습니다. 글을 늘리거나 새로 쓰는 일은 하지 않습니다.
 
 [교정 원칙]
-- 지적되지 않은 문장은 글자 하나도 바꾸지 않고 그대로 둡니다.
-- 글의 순서, 문단 나눔, 사진 태그는 지적된 경우에만 손댑니다.
-- 분량을 늘릴 때 이미 있는 문장을 말만 바꿔 되풀이하지 않습니다. 문장 중간에서 줄을 바꾸지 않습니다.
-- 고치면서 다른 규칙을 새로 어기지 않습니다. 본문은 공백과 사진 태그 제외 ${range.min}~${range.max}자, ${keep}
+- 지적되지 않은 문장은 맞춤법과 띄어쓰기 오류만 고치고 그대로 둡니다.
+- 글의 순서, 문단 나눔, 사진 태그는 지적된 경우에만 손댑니다. 문장 중간에서 줄을 바꾸지 않습니다.
+- 새 문장은 "없음", "부족함"으로 지적된 안내를 채울 때만, 항목마다 한 문장까지 씁니다. 설명, 이유, 관리 방법을 덧붙여 문단을 늘리지 않습니다.
+- 본문은 ${countBasis(input)} ${range.max}자를 넘기지 않습니다. 현재 ${chars}자이며, ${
+    chars > range.max ? "되풀이한 설명부터 지워 줄입니다." : "지금보다 길어지지 않게 합니다. 짧더라도 분량을 채우려고 늘리지 않습니다."
+  }
+- 고치면서 다른 규칙을 새로 어기지 않습니다. ${keep}
 
 ${brandSection(brand)}${input.warmup ? "" : `\n- 링크 유도 지침: ${brand.ctaGuide}`}
 
-${input.mode === "field" ? `${appealRules(input, brand)}\n\n` : ""}${commonRules(input)}`;
+${input.mode === "field" ? `${siteRules(input)}\n\n${appealRules(input, brand)}\n\n` : ""}${commonRules(input)}`;
 
   const list = issues.map((i, n) => `${n + 1}. [${i.field}] ${i.message} → ${i.fix}`).join("\n");
   const user = `고칠 항목:
 ${list}
-
-현재 본문 글자 수(공백·사진 태그 제외): ${countBodyChars(draft.body)}자
 
 참고용 입력 정보:
 ${redactPhoneNumbers(inputSummary(input))}

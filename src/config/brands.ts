@@ -160,7 +160,7 @@ export const BRANDS: Brand[] = [
     persuasion: "실력·깔끔한 마감 기대. 말이 길지 않고 핵심만 짚는 현장감",
     tone: "담백하고 실용적인 메모형. ~했어요와 ~입니다를 섞어 사용",
     rhythm: "짧은 2~3줄 단락 위주, 결과 중심",
-    vocabulary: ["바로 잡아", "핵심은", "대충 덮지 않고", "실제로 보면"],
+    vocabulary: ["바로 잡아", "핵심은", "실제로 보면"],
     avoid: ["장황한 서론", "감정적 공감 멘트"],
     ctaGuide: "2줄 현장 팁 요약 아래에 이어지는 간결한 1줄. 상태와 사이즈 확인에 참고하라는 내용",
     items: HOME_REPAIR_ITEMS,
@@ -173,8 +173,8 @@ export const BRANDS: Brand[] = [
     offScopeTerms: ["도어락", "대리석 복원", "벽지", "도배", "몰딩", "문짝"],
     bannedWork: HOME_BANNED_WORK,
     introGuide: "첫 문장에 업체명과 이번 작업을 함께 적어 바로 본론으로 들어갑니다. 소개는 한 문장으로 끝냅니다",
-    areaGuide: "군더더기 없는 짧은 메모 한 줄. 예: 방문 지역은 {기준}, 그리고 {주변}입니다",
-    wideAreaGuide: "군더더기 없는 짧은 메모 한 줄. 예: 출장 범위는 서울·경기 전지역, 방문은 일정에 맞춰 잡습니다",
+    areaGuide: "군더더기 없는 짧은 메모 한 줄. 예: 케빈홈픽스는 {기준}에서 {주변}까지 출장 방문해 시공합니다",
+    wideAreaGuide: "군더더기 없는 짧은 메모 한 줄. 예: 케빈홈픽스는 서울·경기 전지역으로 출장하고, 방문은 일정에 맞춰 잡습니다",
     wideConsultGuide: "사진 확인 후 상담, 그다음 방문 순서입니다",
     closingGuide: "작업 결과나 핵심 한 줄로 짧게 닫습니다",
     nearCount: 2,
@@ -282,7 +282,7 @@ export const SLOTS = {
     A3: { label: "방치 시 불편", guide: "그대로 두면 흔히 겪는 불편을 한 줄로 적으며 시작" },
   },
   B: {
-    B1: { label: "3단 소제목", guide: "소제목 3개로 전개: 원인 진단 → 교체 기준 → 마감 확인" },
+    B1: { label: "3단 소제목", guide: "소제목 3개로 전개. 소제목 이름과 순서는 아래 [사진과 작업 단계]를 따름" },
     B2: { label: "작업 중 Q&A", guide: "작업 중 나온 Q&A 2개(Q. / A. 형식)와 사진 설명으로 전개" },
     B3: { label: "시간 순 메모", guide: "시간 순서대로 짧은 현장 메모처럼 전개" },
   },
@@ -312,10 +312,10 @@ export type Facts = Record<FactKey, string>;
 
 /**
  * 본문 글자 수 기준. min~max가 목표이고 warnMin 미만이나 hardMax 초과일 때만 WARNING을 띄운다.
- * 현장 글은 업체 소개와 방문 안내가 들어가 정보성 글보다 길다.
+ * 현장 글은 공백을 포함해서, 정보성 글은 공백을 빼고 센다.
  */
 export const BODY_RANGE = {
-  field: { warnMin: 1250, min: 1350, max: 1750, hardMax: 1900 },
+  field: { warnMin: 1250, min: 1350, max: 1750, hardMax: 1750 },
   info: { warnMin: 1200, min: 1200, max: 1600, hardMax: 1800 },
 };
 

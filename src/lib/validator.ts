@@ -14,6 +14,18 @@ import {
 } from "../config/brands";
 import { isRegionWord, mentionedAreas, regionTags } from "./serviceArea";
 import { unwrapMobile } from "./mobileFormat";
+import {
+  AWKWARD,
+  EXAGGERATION,
+  PHOTO_SENTENCE_MAX,
+  PRESENT_WORK,
+  farewell,
+  findRepeats,
+  photoPhases,
+  photoSections,
+  titleSpaces,
+  unconfirmedTerms,
+} from "./bodyRules";
 import { UNIT_PATTERN, publicLocation, stripRegionSuffix } from "./location";
 
 export type Severity = "ERROR" | "WARNING" | "INFO";
@@ -25,6 +37,8 @@ export type Issue = {
   message: string;
   /** 자동 교정 프롬프트에 넘길 수정 지시 */
   fix: string;
+  /** 사용자가 직접 판단할 항목. 자동 교정에 넘기지 않는다. */
+  manual?: boolean;
 };
 
 const PHOTO_TAG = /\[사진\s*(\d+)\s*(?::\s*([^\]]*))?\]/g;
@@ -55,9 +69,9 @@ export function stripPhotoTags(text: string): string {
   return text.replace(PHOTO_TAG, "").replace(COMPARE_TAG, "");
 }
 
-/** 공백과 [사진N] 태그를 제외한 글자 수 */
-export function countBodyChars(body: string): number {
-  return stripPhotoTags(body).replace(/\s/g, "").length;
+/** [사진N] 태그를 뺀 글자 수. 현장 글은 공백을 포함하고(줄바꿈은 공백 1자), 정보성 글은 뺀다. */
+export function countBodyChars(body: string, mode: GenerateInput["mode"]): number {
+  return stripPhotoTags(body).replace(/\s+/g, mode === "field" ? " " : "").trim().length;
 }
 
 export function redactPhoneNumbers(text: string): string {
@@ -83,8 +97,8 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
   // 모바일 줄바꿈 때문에 문구가 끊겨 놓치거나 잘못 걸리지 않도록 문단을 이어 붙여 검사한다.
   const draft: Draft = { ...source, body: unwrapMobile(source.body) };
   const issues: Issue[] = [];
-  const add = (severity: Severity, field: DraftField, message: string, fix: string) =>
-    issues.push({ severity, field, message, fix });
+  const add = (severity: Severity, field: DraftField, message: string, fix: string, manual = false) =>
+    issues.push({ severity, field, message, fix, manual });
 
   const brand = getBrand(ctx.brandId);
   const texts: Record<DraftField, string> = {
@@ -209,13 +223,13 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
   }
 
   // 4. 글자 수
-  const chars = countBodyChars(draft.body);
+  const chars = countBodyChars(draft.body, ctx.mode);
   const range = BODY_RANGE[ctx.mode];
   const target = `${range.min}~${range.max}자`;
   if (chars < range.min) {
-    add(chars < range.warnMin ? "WARNING" : "INFO", "body", `글자 수 ${chars}자 (기준 ${target})`, `입력된 작업 단계 설명을 보강해 ${range.min}자 이상으로 늘리기`);
+    add(chars < range.warnMin ? "WARNING" : "INFO", "body", `글자 수 ${chars}자 (기준 ${target})`, "메모에 작업 내용을 더 적고 새로 생성하기", true);
   } else if (chars > range.max) {
-    add(chars > range.hardMax ? "WARNING" : "INFO", "body", `글자 수 ${chars}자 (기준 ${target})`, `중복 설명을 줄여 ${range.max}자 이내로 맞추기`);
+    add(chars > range.hardMax ? "WARNING" : "INFO", "body", `글자 수 ${chars}자 (기준 ${target})`, `되풀이한 설명과 군더더기 문장을 지워 ${range.max}자 이내로 줄이기`);
   }
 
   // 5. 사진
@@ -235,13 +249,16 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
     add("INFO", "body", "장면 설명이 없는 사진 태그가 있음", "[사진N: 장면] 형태로 장면 채우기");
   }
   if (/(?:\[사진[^\]]*\]\s*){3,}/.test(draft.body)) {
-    add("INFO", "body", "설명 없이 사진이 3장 이상 이어짐", "사진 1~2장마다 설명 2~3문장 넣기");
+    add("INFO", "body", "설명 없이 사진이 3장 이상 이어짐", "사진마다 설명 1~2문장 넣기");
   }
 
   // 6. 핵심 키워드: 붙은 문구의 횟수가 아니라 주요 단어가 본문에 흩어져 있는지 본다.
   // 제목에 지역명이 없는 현장 글은 지역명이 빠지거나 달라도 경고하지 않는다.
   const wide = ctx.mode === "field" && !ctx.area;
-  const words = ctx.keyword.split(/\s+/).filter((w) => w.length >= 2 && !(wide && isRegionWord(w)));
+  const spaces = titleSpaces(ctx);
+  const words = ctx.keyword
+    .split(/\s+/)
+    .filter((w) => w.length >= 2 && !(wide && isRegionWord(w)) && !spaces.unknown.includes(w));
   const squash = (t: string) => t.replace(/\s/g, "").toLowerCase();
   const blocks = plainBody.split(/\n\s*\n/).map(squash);
   // "기흥구"는 본문에 "기흥"만 있어도 통과시킨다.
@@ -270,9 +287,9 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
     }
 
     const { brandNameMin, brandNameMax } = LIMITS;
-    const nameCount = squash(`${plainBody}${draft.ctaLine}`).split(brand.name).length - 1;
+    const nameCount = squash(`${plainBody}${draft.ctaLine}${farewell(ctx)}`).split(brand.name).length - 1;
     if (nameCount < brandNameMin || nameCount > brandNameMax) {
-      add("WARNING", "body", `업체명 ${nameCount}회 (기준 ${brandNameMin}~${brandNameMax}회)`, `도입과 마무리를 중심으로 "${brand.name}"을(를) ${brandNameMin}~${brandNameMax}회로 맞추기`);
+      add("WARNING", "body", `업체명 ${nameCount}회, 끝인사 포함 (기준 ${brandNameMin}~${brandNameMax}회)`, `본문과 유도 멘트를 합쳐 "${brand.name}"을(를) 도입과 마무리에 한 번씩만 남기기`);
     }
 
     const near = ctx.area?.near ?? [];
@@ -297,7 +314,67 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
     }
   }
 
-  // 8. 해시태그
+  // 8. 표현과 구조
+  const quoteList = (found: string[]) => `"${found.join('", "')}"`;
+  for (const field of ["body", "ctaLine"] as const) {
+    const exaggerated = findAll(texts[field], EXAGGERATION);
+    if (exaggerated.length) {
+      add("WARNING", field, `과장·절대 표현: ${quoteList(exaggerated)}`, "그 표현을 빼고 한 작업만 담백하게 적기");
+    }
+  }
+  if (ctx.mode === "field") {
+    const invented = unconfirmedTerms(draft.body, ctx);
+    if (invented.length) {
+      add("WARNING", "body", `메모에 없는 도구·공법: ${invented.join(", ")}`, "그 명칭을 빼고 메모에 적힌 작업 표현(예: 연삭, 갈아내기)으로만 쓰기");
+    }
+    for (const { pattern, fix } of AWKWARD) {
+      const found = findAll(plainBody, pattern);
+      if (found.length) add("WARNING", "body", `어색한 표현: ${quoteList(found)}`, fix);
+    }
+    const present = Array.from(narrationOnly(draft.body).matchAll(PRESENT_WORK), (m) => m[0].trim());
+    if (present.length >= 2) {
+      add("WARNING", "body", `시공 과정이 현재형: ${quoteList(Array.from(new Set(present)))}`, "이 현장에서 한 작업이면 업체 말투의 과거형으로 바꾸기");
+    }
+    const repeats = findRepeats(plainBody);
+    if (repeats.length) {
+      add("WARNING", "body", `같은 뜻 반복: ${repeats.slice(0, 4).join(", ")}`, "처음 한 번만 남기고 나머지 문장은 지우기. 지운 자리를 새 문장으로 채우지 않기");
+    }
+
+    const phases = photoPhases(ctx);
+    const sections = photoSections(draft.body, phases.map((p) => p.heading));
+    // 마지막 사진 뒤에는 마무리 문단이 이어지므로 세지 않는다.
+    const long = sections.slice(0, -1).filter((s) => s.sentences > PHOTO_SENTENCE_MAX);
+    if (long.length) {
+      add("WARNING", "body", `설명이 긴 사진: ${long.map((s) => `사진${s.no}(${s.sentences}문장)`).join(", ")}`, "사진마다 2문단, 2~3문장으로 줄이기");
+    }
+    if (ctx.slots.b === "B1") {
+      const absent = phases.filter((p) => !new RegExp(`^${p.heading}$`, "m").test(draft.body)).map((p) => p.heading);
+      const misplaced = sections.filter((s) => phases.some((p) => p.heading === s.heading && (s.no < p.from || s.no > p.to)));
+      const layout = phases.map((p) => `${p.heading}(사진${p.from}~${p.to})`).join(" → ");
+      if (absent.length) add("WARNING", "body", `없는 소제목: ${absent.join(", ")}`, `소제목을 ${layout} 순서로 두기`);
+      else if (misplaced.length) {
+        add("WARNING", "body", `소제목과 맞지 않는 사진: ${misplaced.map((s) => `사진${s.no}`).join(", ")}`, `문장은 그대로 두고 소제목 위치를 ${layout}에 맞추기`);
+      }
+    }
+
+    if (spaces.unknown.length) {
+      add("WARNING", "title", `제목의 공간이 메모 작업 내용에 없음: ${spaces.unknown.join(", ")}. 실제 작업 범위인지 확인하세요`, "제목이나 메모를 직접 고치기", true);
+    }
+    const unmentioned = spaces.worked.filter((p) => !p.test(plainBody)).map((p) => ctx.title.match(p)?.[0]);
+    if (unmentioned.length) {
+      add("WARNING", "body", `작업한 공간이 본문에 없음: ${unmentioned.join(", ")}`, "작업 공간을 소개하는 문장에 함께 적기");
+    }
+
+    const tail = plainBody.trim().slice(-350);
+    if (brand && (!tail.includes(brand.name) || brand.items.filter((i) => i.hint.test(tail)).length < 2)) {
+      add("WARNING", "body", "본문 끝에 업체명이 든 방문 안내와 취급 품목 문장이 없음", `본문 맨 끝을 업체명이 든 방문 지역 안내, 취급 품목 1문장(${brand.items.map((i) => i.label).join(", ")}) 순서로 마치기`);
+    }
+    if (/그리고\s[^.!?\n]{0,60}입니다/.test(tail)) {
+      add("WARNING", "body", "방문 지역을 나열하는 문장", "'~에서 ~까지 방문해 시공합니다'처럼 서술형으로 바꾸기");
+    }
+  }
+
+  // 9. 해시태그
   if (wide) {
     const tags = regionTags(draft.hashtags, ctx.region);
     if (tags.length > LIMITS.wideRegionTagMax) {
@@ -308,7 +385,7 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
     add("WARNING", "hashtags", `해시태그 ${draft.hashtags.length}개 (기준 ${LIMITS.hashtagMin}~${LIMITS.hashtagMax}개)`, `${wide ? "품목·증상·시공" : "지역·품목·증상"} 관련 태그로 ${LIMITS.hashtagMin}~${LIMITS.hashtagMax}개 맞추기`);
   }
 
-  // 9. 문단 호흡
+  // 10. 문단 호흡
   const paragraphs = plainBody.split(/\n\s*\n/).map(sentenceCount).filter((n) => n > 0);
   if (paragraphs.some((n) => n > 3)) {
     add("INFO", "body", "3문장을 넘는 문단이 있음", "1~2문장 단위로 문단 나누기");
@@ -324,5 +401,23 @@ export function hasError(issues: Issue[]): boolean {
 
 /** 자동 교정 대상. INFO는 참고용이고, 제목은 사용자가 직접 고친다. */
 export function fixableIssues(issues: Issue[]): Issue[] {
-  return issues.filter((i) => i.severity !== "INFO" && i.field !== "title");
+  return issues.filter((i) => i.severity !== "INFO" && i.field !== "title" && !i.manual);
+}
+
+/** 교정으로 늘어나도 되는 글자 수. 빠진 안내 문장 1~2개 분량 */
+const FIX_GROWTH_MAX = 150;
+
+/** 교정본이 원고보다 나빠졌으면 이유를 돌려준다. */
+export function findRegression(before: string, after: string, ctx: GenerateInput): string | null {
+  const [from, to] = [before, after].map((b) => countBodyChars(b, ctx.mode));
+  if (to > from + FIX_GROWTH_MAX || (to > BODY_RANGE[ctx.mode].max && to > from)) return `본문이 ${from}자에서 ${to}자로 늘어남`;
+  const known = unconfirmedTerms(before, ctx);
+  const invented = unconfirmedTerms(after, ctx).filter((t) => !known.includes(t));
+  if (invented.length) return `메모에 없는 도구·공법이 추가됨(${invented.join(", ")})`;
+  if (ctx.mode === "field") {
+    const longCount = (body: string) =>
+      photoSections(body).slice(0, -1).filter((s) => s.sentences > PHOTO_SENTENCE_MAX).length;
+    if (longCount(after) > longCount(before)) return "사진 설명이 길어짐";
+  }
+  return null;
 }

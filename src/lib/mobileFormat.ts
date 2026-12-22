@@ -8,7 +8,7 @@ const CHUNK_MAX_SENTENCES = 2;
 const PHOTO_TAG_LINE = /\[(?:사진\s*\d+|전후 비교 사진)[^\]\n]*\]/g;
 const ITEM_START = /^(?:\d{1,2}[).]\s|[①-⑳✓✔•·-]\s*|[QA]\d*\s*[.:]\s*)/;
 const SENTENCE_END = /[.!?…]["'”’)]*$/;
-const KNOWN_HEADING = /^(?:원인 진단|교체 기준|마감 확인)$/;
+const KNOWN_HEADING = /^(?:원인 진단|교체 기준|교체 과정|작업 과정|마감 확인)$/;
 
 /** fixed: 자르지 않는 줄(소제목, 사진 태그, 해시태그), text: 일반 문단이나 목록 한 항목 */
 type Block = { kind: "fixed" | "text"; text: string };
@@ -83,7 +83,7 @@ export function wrapLine(text: string): string[] {
   return lines;
 }
 
-const splitSentences = (text: string) => text.split(/(?<=[가-힣)\]"”'’%][.!?…]+["”'’)]*)\s+(?!(?:하고|라고|라는|이라는|하며)\s)/).filter(Boolean);
+export const splitSentences = (text: string) => text.split(/(?<=[가-힣)\]"”'’%][.!?…]+["”'’)]*)\s+(?!(?:하고|라고|라는|이라는|하며)\s)/).filter(Boolean);
 
 /** 줄바꿈된 본문을 문단당 한 줄로 되돌린다. 검수와 자동 교정은 이 형태를 기준으로 한다. */
 export function unwrapMobile(body: string): string {

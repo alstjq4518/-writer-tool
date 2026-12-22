@@ -16,7 +16,8 @@ import { resolveServiceArea } from "@/lib/serviceArea";
 import { formatForMobile } from "@/lib/mobileFormat";
 import { buildDraftPrompt, buildFixPrompt, type Prompt } from "@/lib/promptBuilder";
 import { resolveThumbnail, thumbnailSchema } from "@/lib/thumbnail";
-import { fixableIssues, validateDraft } from "@/lib/validator";
+import { stripTail } from "@/lib/bodyRules";
+import { findRegression, fixableIssues, validateDraft } from "@/lib/validator";
 
 export const maxDuration = 60;
 
@@ -105,7 +106,7 @@ function parseDraft(text: string): { draft: Draft; thumbnail: unknown } | null {
     const json = TEXT_FIXES.reduce((t, [pattern, to]) => t.replace(pattern, to), text);
     const parsed = JSON.parse(json.replace(/^```(?:json)?\s*|\s*```$/g, ""));
     const draft = toDraft(parsed);
-    return draft && { draft: { ...draft, body: formatForMobile(draft.body) }, thumbnail: parsed.thumbnail };
+    return draft && { draft: { ...draft, body: formatForMobile(stripTail(draft.body)), ctaLine: stripTail(draft.ctaLine) }, thumbnail: parsed.thumbnail };
   } catch {
     return null;
   }
@@ -379,13 +380,18 @@ export async function POST(req: NextRequest) {
       // 지적되지 않은 필드는 AI가 바꿨더라도 원본을 유지한다.
       const touched = new Set(issues.map((i) => i.field));
       const fixed = result.draft;
+      // 교정하면서 본문이 불어나거나 없던 사실이 붙으면 원래 본문을 지킨다.
+      const regression = touched.has("body") ? findRegression(draft.body, fixed.body, input) : null;
       const merged: Draft = {
         title: draft.title,
-        body: touched.has("body") ? fixed.body : draft.body,
+        body: touched.has("body") && !regression ? fixed.body : draft.body,
         ctaLine: input.warmup ? "" : touched.has("ctaLine") ? fixed.ctaLine : draft.ctaLine,
         hashtags: touched.has("hashtags") ? fixed.hashtags : draft.hashtags,
       };
-      return NextResponse.json({ draft: merged });
+      return NextResponse.json({
+        draft: merged,
+        notice: regression ? `본문은 교정하지 않고 그대로 두었습니다. 다시 누르거나 직접 고쳐 주세요.\n[교정본 제외 사유: ${regression}]` : undefined,
+      });
     }
 
     const result = await callGemini(apiKey, buildDraftPrompt(input), 0.7, withThumbnail(input.brandId));

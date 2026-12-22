@@ -28,6 +28,7 @@ import {
   saveLog,
 } from "@/lib/slotRotation";
 import { hidesBrandName, type Thumbnail } from "@/lib/thumbnail";
+import { farewell } from "@/lib/bodyRules";
 import { countBodyChars, fixableIssues, hasError, validateDraft, type Severity } from "@/lib/validator";
 import ThumbnailMaker from "./ThumbnailMaker";
 
@@ -84,9 +85,9 @@ function loadWarmup(): Partial<Record<BrandId, boolean>> {
   }
 }
 
-/** 네이버 에디터에 붙여 넣을 순수 텍스트. 맨 마지막 줄이 ctaLine이다. */
-function toPlainText(draft: Draft): string {
-  return [draft.title, draft.body, draft.hashtags.join(" "), wrapLine(draft.ctaLine).join("\n")]
+/** 네이버 에디터에 붙여 넣을 순수 텍스트. 본문 → 유도 멘트 → 끝인사 → 해시태그 순서로 놓는다. */
+function toPlainText(draft: Draft, input: GenerateInput): string {
+  return [draft.title, draft.body, wrapLine(draft.ctaLine).join("\n"), farewell(input), draft.hashtags.join(" ")]
     .map((part) =>
       part
         .replace(/<\/?[a-z][^>]*>/gi, "")
@@ -180,7 +181,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     localStorage.setItem(WARMUP_KEY, JSON.stringify(next));
   };
 
-  const request = async (payload: object): Promise<{ draft: Draft; thumbnail: Thumbnail } | null> => {
+  const request = async (payload: object): Promise<{ draft: Draft; thumbnail: Thumbnail; notice?: string } | null> => {
     setErrorMsg("");
     try {
       const res = await fetch("/api/generate", {
@@ -232,8 +233,9 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     setBusy("fix");
     const data = await request({ action: "fix", input: result.input, draft: result.draft });
     if (data) {
-      const { draft } = data;
+      const { draft, notice } = data;
       setResult({ ...result, draft });
+      if (notice) setErrorMsg(notice);
       setCopied(false);
     }
     setBusy("");
@@ -259,7 +261,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     if (!result || blocked) return;
     setErrorMsg("");
     try {
-      await navigator.clipboard.writeText(toPlainText(result.draft));
+      await navigator.clipboard.writeText(toPlainText(result.draft, result.input));
     } catch {
       setErrorMsg("클립보드에 복사하지 못했습니다. 브라우저의 클립보드 권한을 확인하세요.");
       return;
@@ -677,7 +679,8 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                     <span className="mb-2 block">
                       본문{" "}
                       <span className="font-normal text-slate-500">
-                        (공백·사진 태그 제외 {countBodyChars(result.draft.body).toLocaleString()}자)
+                        ({result.input.mode === "field" ? "공백 포함, 사진 태그 제외" : "공백·사진 태그 제외"}{" "}
+                        {countBodyChars(result.draft.body, result.input.mode).toLocaleString()}자)
                       </span>
                     </span>
                     <textarea
@@ -706,9 +709,12 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                       className={`${inputClass} font-normal`}
                     />
                   </label>
+                  {farewell(result.input) && (
+                    <p className="text-xs text-slate-600">끝인사(복사할 때 자동으로 붙음): {farewell(result.input)}</p>
+                  )}
 
                   <div>
-                    <h2 className="mb-2 text-sm font-semibold">해시태그</h2>
+                    <h2 className="mb-2 text-sm font-semibold">해시태그 (맨 마지막 줄)</h2>
                     <p className="text-sm text-slate-700">{result.draft.hashtags.join(" ")}</p>
                   </div>
                 </fieldset>
