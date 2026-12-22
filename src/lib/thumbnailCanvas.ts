@@ -25,15 +25,38 @@ const PHOTO_RECTS: Record<BrandId, Rect> = {
   doorlockhero: { x: 0, y: 0, w: 1080, h: 842 },
 };
 
-export type PhotoFraming = {
+export type PhotoAdjust = {
   /** 0~100. 50이면 가운데 */
   photoPosX: number;
   photoPosY: number;
   /** 1.0~2.5 */
   photoZoom: number;
+  /** 85~115 (%) */
+  photoBrightness: number;
+  photoContrast: number;
+  /** -20~20. 음수는 쿨톤, 양수는 웜톤 */
+  photoTemp: number;
 };
 
-export const DEFAULT_FRAMING: PhotoFraming = { photoPosX: 50, photoPosY: 50, photoZoom: 1 };
+export const DEFAULT_ADJUST: PhotoAdjust = {
+  photoPosX: 50,
+  photoPosY: 50,
+  photoZoom: 1,
+  photoBrightness: 100,
+  photoContrast: 100,
+  photoTemp: 0,
+};
+
+const randomInt = (min: number, max: number) => min + Math.floor(Math.random() * (max - min + 1));
+
+/** 눈에 거슬리지 않는 범위의 무작위 색감. 위치와 확대는 포함하지 않는다. */
+export function randomTone(): Pick<PhotoAdjust, "photoBrightness" | "photoContrast" | "photoTemp"> {
+  return {
+    photoBrightness: randomInt(94, 106),
+    photoContrast: randomInt(94, 106),
+    photoTemp: randomInt(-8, 8),
+  };
+}
 
 function drawnSize(photo: HTMLImageElement, { w, h }: Rect, zoom: number) {
   const baseScale = Math.max(w / photo.naturalWidth, h / photo.naturalHeight);
@@ -47,17 +70,26 @@ export function photoSlack(photo: HTMLImageElement, brandId: BrandId, zoom: numb
   return { x: drawW - rect.w, y: drawH - rect.h };
 }
 
-function drawPhoto(ctx: Ctx, photo: HTMLImageElement | null, rect: Rect, framing: PhotoFraming) {
+function drawPhoto(ctx: Ctx, photo: HTMLImageElement | null, rect: Rect, adjust: PhotoAdjust) {
   const { x, y, w, h } = rect;
   ctx.save();
   ctx.beginPath();
   ctx.rect(x, y, w, h);
   ctx.clip();
   if (photo) {
-    const { drawW, drawH } = drawnSize(photo, rect, framing.photoZoom);
-    const drawX = x - (drawW - w) * (framing.photoPosX / 100);
-    const drawY = y - (drawH - h) * (framing.photoPosY / 100);
+    const { drawW, drawH } = drawnSize(photo, rect, adjust.photoZoom);
+    const drawX = x - (drawW - w) * (adjust.photoPosX / 100);
+    const drawY = y - (drawH - h) * (adjust.photoPosY / 100);
+    ctx.filter = `brightness(${adjust.photoBrightness}%) contrast(${adjust.photoContrast}%)`;
     ctx.drawImage(photo, drawX, drawY, drawW, drawH);
+    ctx.filter = "none";
+    if (adjust.photoTemp !== 0) {
+      const alpha = (Math.abs(adjust.photoTemp) / 20) * 0.25;
+      ctx.globalCompositeOperation = "soft-light";
+      ctx.fillStyle = adjust.photoTemp > 0 ? `rgba(255, 140, 40, ${alpha})` : `rgba(60, 150, 255, ${alpha})`;
+      ctx.fillRect(x, y, w, h);
+      ctx.globalCompositeOperation = "source-over";
+    }
   } else {
     const bg = ctx.createLinearGradient(x, y, x, y + h);
     bg.addColorStop(0, "#C9CDD2");
@@ -103,7 +135,7 @@ export function drawThumbnail(
   photo: HTMLImageElement | null,
   family: string,
   showBrand: boolean,
-  framing: PhotoFraming
+  adjust: PhotoAdjust
 ) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -114,7 +146,7 @@ export function drawThumbnail(
   ctx.imageSmoothingQuality = "high";
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  drawPhoto(ctx, photo, PHOTO_RECTS[brandId], framing);
+  drawPhoto(ctx, photo, PHOTO_RECTS[brandId], adjust);
 
   /** y는 글자 줄의 세로 중심 */
   const line = (value: string, x: number, y: number, font: string, color: string) => {

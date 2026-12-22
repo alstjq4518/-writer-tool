@@ -4,13 +4,14 @@ import { Noto_Sans_KR } from "next/font/google";
 import type { Brand } from "@/config/brands";
 import { THUMBNAIL_SPECS, findThumbnailProblem, type Thumbnail } from "@/lib/thumbnail";
 import {
-  DEFAULT_FRAMING,
+  DEFAULT_ADJUST,
   THUMBNAIL_SIZE,
   drawThumbnail,
   loadThumbnailFont,
   photoSlack,
+  randomTone,
   thumbnailFileName,
-  type PhotoFraming,
+  type PhotoAdjust,
 } from "@/lib/thumbnailCanvas";
 
 const notoSansKr = Noto_Sans_KR({ preload: false });
@@ -31,24 +32,36 @@ export default function ThumbnailMaker({ brand, initial, showBrand }: {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [text, setText] = useState(initial);
   const [photo, setPhoto] = useState<Photo | null>(null);
-  const [framing, setFraming] = useState<PhotoFraming>(DEFAULT_FRAMING);
+  const [adjust, setAdjust] = useState<PhotoAdjust>(DEFAULT_ADJUST);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState("");
   const spec = THUMBNAIL_SPECS[brand.id];
 
-  const slack = photo ? photoSlack(photo.image, brand.id, framing.photoZoom) : { x: 0, y: 0 };
+  const slack = photo ? photoSlack(photo.image, brand.id, adjust.photoZoom) : { x: 0, y: 0 };
   const sliders = [
     {
       key: "photoPosX", label: "좌우 위치", min: 0, max: 100, step: 1,
-      value: `${framing.photoPosX}%`, enabled: photo !== null && slack.x >= 1,
+      value: `${adjust.photoPosX}%`, enabled: photo !== null && slack.x >= 1,
     },
     {
       key: "photoPosY", label: "상하 위치", min: 0, max: 100, step: 1,
-      value: `${framing.photoPosY}%`, enabled: photo !== null && slack.y >= 1,
+      value: `${adjust.photoPosY}%`, enabled: photo !== null && slack.y >= 1,
     },
     {
       key: "photoZoom", label: "확대", min: 1, max: 2.5, step: 0.05,
-      value: `${framing.photoZoom.toFixed(2)}배`, enabled: photo !== null,
+      value: `${adjust.photoZoom.toFixed(2)}배`, enabled: photo !== null,
+    },
+    {
+      key: "photoBrightness", label: "밝기", min: 85, max: 115, step: 1,
+      value: `${adjust.photoBrightness}%`, enabled: photo !== null,
+    },
+    {
+      key: "photoContrast", label: "대비", min: 85, max: 115, step: 1,
+      value: `${adjust.photoContrast}%`, enabled: photo !== null,
+    },
+    {
+      key: "photoTemp", label: "색온도 (쿨톤 ↔ 웜톤)", min: -20, max: 20, step: 1,
+      value: `${adjust.photoTemp > 0 ? "+" : ""}${adjust.photoTemp}`, enabled: photo !== null,
     },
   ] as const;
 
@@ -60,13 +73,13 @@ export default function ThumbnailMaker({ brand, initial, showBrand }: {
     let cancelled = false;
     void loadThumbnailFont(FONT_FAMILY, allText(brand, text)).then(() => {
       if (!cancelled && canvasRef.current) {
-        drawThumbnail(canvasRef.current, brand.id, text, photo?.image ?? null, FONT_FAMILY, showBrand, framing);
+        drawThumbnail(canvasRef.current, brand.id, text, photo?.image ?? null, FONT_FAMILY, showBrand, adjust);
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [brand, text, photo, showBrand, framing]);
+  }, [brand, text, photo, showBrand, adjust]);
 
   // 사진을 바꾸거나 화면을 떠날 때 이전 객체 URL을 해제한다.
   useEffect(() => {
@@ -81,7 +94,7 @@ export default function ThumbnailMaker({ brand, initial, showBrand }: {
     const image = new Image();
     image.onload = () => {
       setPhoto({ image, url });
-      setFraming(DEFAULT_FRAMING);
+      setAdjust(DEFAULT_ADJUST);
     };
     image.onerror = () => {
       URL.revokeObjectURL(url);
@@ -102,7 +115,7 @@ export default function ThumbnailMaker({ brand, initial, showBrand }: {
     setError("");
     // 방금 고친 문구까지 확실히 담기도록 저장 직전에 다시 그린다.
     await loadThumbnailFont(FONT_FAMILY, allText(brand, text));
-    drawThumbnail(canvas, brand.id, text, photo.image, FONT_FAMILY, showBrand, framing);
+    drawThumbnail(canvas, brand.id, text, photo.image, FONT_FAMILY, showBrand, adjust);
     canvas.toBlob(
       (blob) => {
         if (!blob) {
@@ -158,7 +171,7 @@ export default function ThumbnailMaker({ brand, initial, showBrand }: {
       />
 
       <fieldset className="space-y-3 rounded-lg border border-slate-200 p-3">
-        <legend className="px-1 text-xs font-semibold">사진 구도 조절</legend>
+        <legend className="px-1 text-xs font-semibold">사진 구도·색감 조절</legend>
         {sliders.map((s) => (
           <label key={s.key} className="block text-xs font-medium">
             <span className="mb-1 flex justify-between">
@@ -170,9 +183,9 @@ export default function ThumbnailMaker({ brand, initial, showBrand }: {
               min={s.min}
               max={s.max}
               step={s.step}
-              value={framing[s.key]}
+              value={adjust[s.key]}
               disabled={!s.enabled}
-              onChange={(e) => setFraming({ ...framing, [s.key]: Number(e.target.value) })}
+              onChange={(e) => setAdjust({ ...adjust, [s.key]: Number(e.target.value) })}
               className="w-full accent-slate-900 disabled:opacity-40"
             />
             {photo && !s.enabled && (
@@ -182,14 +195,24 @@ export default function ThumbnailMaker({ brand, initial, showBrand }: {
             )}
           </label>
         ))}
-        <button
-          type="button"
-          onClick={() => setFraming(DEFAULT_FRAMING)}
-          disabled={!photo}
-          className="rounded-md border border-slate-300 px-3 py-1 text-xs hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
-        >
-          초기화
-        </button>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setAdjust({ ...adjust, ...randomTone() })}
+            disabled={!photo}
+            className="rounded-md border border-slate-300 px-3 py-1 text-xs hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+          >
+            색감 미세 변주
+          </button>
+          <button
+            type="button"
+            onClick={() => setAdjust(DEFAULT_ADJUST)}
+            disabled={!photo}
+            className="rounded-md border border-slate-300 px-3 py-1 text-xs hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+          >
+            초기화
+          </button>
+        </div>
       </fieldset>
 
       {text.tags.length > 0 && (
