@@ -186,9 +186,11 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ accessCode, ...payload }),
       });
-      const data = await res.json();
-      if (res.ok && data.draft) return data;
-      setErrorMsg(data.error || "오류가 발생했습니다.");
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.draft) return data;
+      const message = data?.error || `서버가 응답을 끝내지 못했습니다(${res.status}). 잠시 후 다시 시도해 주세요.`;
+      // 둘째 줄부터는 화면에 작게 표시한다.
+      setErrorMsg([message, data?.detail].filter(Boolean).join("\n"));
     } catch {
       setErrorMsg("네트워크 오류가 발생했습니다.");
     }
@@ -591,7 +593,10 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
           <section className={`${cardClass} space-y-4`} aria-live="polite">
             {errorMsg && (
               <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-                {errorMsg}
+                {errorMsg.split("\n")[0]}
+                {errorMsg.includes("\n") && (
+                  <span className="mt-1 block break-all text-xs text-red-600">{errorMsg.split("\n").slice(1).join(" ")}</span>
+                )}
               </div>
             )}
 

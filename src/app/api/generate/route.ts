@@ -227,29 +227,77 @@ function parseInput(raw: unknown): GenerateInput | string {
 }
 
 /** thumbnail은 AI가 준 원본이라 resolveThumbnail로 정리해서 써야 한다. */
-type GeminiResult = { draft: Draft; thumbnail: unknown } | { error: string; status: number };
+type GeminiResult = { draft: Draft; thumbnail: unknown } | { error: string; status: number; detail?: string };
 
-const BUSY_MESSAGE = "AI 서버 혼잡으로 실패했습니다. 잠시 후 다시 눌러주세요.";
-const RETRY_DELAYS = [1500, 3000];
-const ATTEMPT_TIMEOUT = 25000;
-// maxDuration(60초) 안에서 예비 모델까지 쓸 수 있도록 전체 시간을 제한한다.
+// maxDuration(60초) 안에서 예비 모델까지 쓸 수 있도록 시간을 나눈다.
 const TOTAL_BUDGET = 56000;
+const ATTEMPT_TIMEOUT = 34000;
 const FALLBACK_RESERVE = 20000;
+const RETRY_DELAY = 1000;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** retry: 같은 모델 재시도, fallback: 예비 모델로 전환, stop: 다시 해도 소용없는 오류 */
-type Attempt = GeminiResult & { next?: "retry" | "fallback" | "stop" };
+type GeminiErrorBody = {
+  message?: string;
+  status?: string;
+  details?: { violations?: { quotaId?: string }[] }[];
+};
+
+type Failure = {
+  error: string;
+  status: number;
+  /** 화면에 표시할 상태. 예: 503, 시간 초과 */
+  label: string;
+  /** retry: 같은 모델로 1회 재시도, fallback: 예비 모델로 전환, stop: 다시 해도 소용없는 오류 */
+  next: "retry" | "fallback" | "stop";
+};
+
+/** 구글 오류 메시지를 짧게 줄이고 API 키로 보이는 값은 가린다. */
+function shortReason(body: GeminiErrorBody | undefined): string {
+  const text = [body?.status, body?.message].filter(Boolean).join(": ") || "사유 없음";
+  return text.replace(/AIza[\w-]+/g, "(키 숨김)").replace(/\s+/g, " ").slice(0, 160);
+}
+
+function classifyFailure(status: number, body: GeminiErrorBody | undefined): Failure {
+  const message = body?.message ?? "";
+  const reason = shortReason(body);
+  const label = String(status);
+
+  if (status === 429 || body?.status === "RESOURCE_EXHAUSTED") {
+    const daily = body?.details?.some((d) => d.violations?.some((v) => /PerDay/i.test(v.quotaId ?? "")));
+    return {
+      error: daily
+        ? "API 일일 호출 한도(429)를 모두 사용했습니다. 한도가 초기화된 뒤 다시 시도해 주세요."
+        : "API 호출 한도(429)를 초과했습니다. 잠시 후 다시 시도해 주세요.",
+      status: 429,
+      label,
+      next: "fallback",
+    };
+  }
+  if (status === 503 || /high demand|overloaded/i.test(message)) {
+    return { error: "AI 서버 혼잡으로 실패했습니다. 잠시 후 다시 눌러주세요.", status: 503, label, next: "retry" };
+  }
+  if (status === 401 || status === 403 || /api key/i.test(message)) {
+    return { error: `API 키 인증·권한 오류(${status})입니다. ${reason}`, status, label, next: "stop" };
+  }
+  if (status === 404 || /not found|not supported/i.test(message)) {
+    cachedFlashModels = null;
+    return { error: `AI 모델을 사용할 수 없습니다(${status}). ${reason}`, status, label, next: "fallback" };
+  }
+  if (status === 400) {
+    return { error: `AI 요청 형식 오류(400)입니다. ${reason}`, status, label, next: "stop" };
+  }
+  return { error: `AI 서버 오류(${status})입니다. ${reason}`, status, label, next: "fallback" };
+}
 
 async function requestDraft(
   apiKey: string,
   model: string,
-  thinkingLevel: "MEDIUM" | "LOW",
   timeout: number,
   prompt: Prompt,
   temperature: number,
   responseSchema: object
-): Promise<Attempt> {
+): Promise<{ draft: Draft; thumbnail: unknown } | Failure> {
   try {
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: "POST",
@@ -263,38 +311,51 @@ async function requestDraft(
           maxOutputTokens: 8192,
           responseMimeType: "application/json",
           responseSchema,
-          thinkingConfig: { thinkingLevel },
+          // 단계가 높을수록 응답이 느려져 시간 초과가 나기 쉽다.
+          thinkingConfig: { thinkingLevel: "LOW" },
         },
       }),
     });
 
-    const data = await res.json();
-    if (res.ok) {
-      const text =
-        data?.candidates?.[0]?.content?.parts
-          ?.map((p: { text?: string }) => p.text || "")
-          .join("")
-          .trim() || "";
-      const parsed = parseDraft(text);
-      if (parsed) return parsed;
-      return { error: "AI 응답 형식이 올바르지 않습니다. 다시 시도해 주세요.", status: 502, next: "retry" };
+    const raw = await res.text();
+    let data;
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      data = null;
     }
+    if (!res.ok) return classifyFailure(res.status, data?.error);
 
-    const message: string = data?.error?.message || "Gemini 호출 실패";
-    if (res.status === 404 || /not found|not supported/i.test(message)) {
-      cachedFlashModels = null;
-      return { error: message, status: res.status, next: "fallback" };
+    const candidate = data?.candidates?.[0];
+    const text =
+      candidate?.content?.parts
+        ?.map((p: { text?: string }) => p.text || "")
+        .join("")
+        .trim() || "";
+    const parsed = parseDraft(text);
+    if (parsed) return parsed;
+    const finish = candidate?.finishReason ?? data?.promptFeedback?.blockReason ?? "내용 없음";
+    return {
+      error: `AI 응답을 글로 읽지 못했습니다(${finish}). 다시 시도해 주세요.`,
+      status: 502,
+      label: `형식 오류 ${finish}`,
+      next: "fallback",
+    };
+  } catch (e) {
+    if (e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError")) {
+      const seconds = Math.round(timeout / 1000);
+      return {
+        error: "AI 응답 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.",
+        status: 504,
+        label: `시간 초과 ${seconds}초`,
+        next: "fallback",
+      };
     }
-    if (res.status === 429 || res.status >= 500 || /high demand|overloaded/i.test(message)) {
-      return { error: BUSY_MESSAGE, status: 503, next: "retry" };
-    }
-    return { error: message, status: res.status, next: "stop" };
-  } catch {
-    // 시간 초과는 같은 모델을 다시 기다리지 않고 예비 모델로 넘어간다.
-    return { error: BUSY_MESSAGE, status: 503, next: "fallback" };
+    return { error: "AI 서버에 연결하지 못했습니다.", status: 502, label: "연결 실패", next: "fallback" };
   }
 }
 
+/** 한 번 누를 때 최대 3회 호출한다: 기본 모델, 과부하일 때만 1회 재시도, 예비 모델 1회 */
 async function callGemini(
   apiKey: string,
   prompt: Prompt,
@@ -305,31 +366,31 @@ async function callGemini(
   const [primary, ...others] = await resolveFastFlashModels(apiKey);
   // "-latest"는 기본 모델과 같은 모델을 가리킬 수 있어 버전이 적힌 모델을 먼저 고른다.
   const fallback = others.find((m) => !m.endsWith("-latest")) ?? others[0];
-  const attempt = (model: string, level: "MEDIUM" | "LOW", reserve: number) =>
-    requestDraft(
-      apiKey,
-      model,
-      level,
-      Math.max(1000, Math.min(ATTEMPT_TIMEOUT, deadline - Date.now() - reserve)),
-      prompt,
-      temperature,
-      responseSchema
-    );
 
-  let result = await attempt(primary, "MEDIUM", FALLBACK_RESERVE);
-  for (const delay of RETRY_DELAYS) {
-    if (!("error" in result) || result.next !== "retry") break;
-    if (deadline - Date.now() - delay < FALLBACK_RESERVE) break;
-    await sleep(delay);
-    result = await attempt(primary, "MEDIUM", FALLBACK_RESERVE);
+  const tried: { model: string; label: string }[] = [];
+  const attempt = async (model: string, reserve: number) => {
+    const timeout = Math.max(1000, Math.min(ATTEMPT_TIMEOUT, deadline - Date.now() - reserve));
+    const result = await requestDraft(apiKey, model, timeout, prompt, temperature, responseSchema);
+    if ("error" in result) tried.push({ model, label: result.label });
+    return result;
+  };
+
+  let result = await attempt(primary, FALLBACK_RESERVE);
+  if ("error" in result && result.next === "retry" && deadline - Date.now() > FALLBACK_RESERVE * 1.5) {
+    await sleep(RETRY_DELAY);
+    result = await attempt(primary, FALLBACK_RESERVE);
   }
   if ("error" in result && result.next !== "stop" && fallback) {
-    result = await attempt(fallback, "LOW", 0);
+    result = await attempt(fallback, 0);
   }
-  return result;
+  if (!("error" in result)) return result;
+
+  const detail = `[시도 모델: ${tried.map((t) => t.model).join(" → ")} / 상태: ${tried.map((t) => t.label).join(" → ")}]`;
+  console.error("Gemini 호출 실패", detail, result.error);
+  return { error: result.error, status: result.status, detail };
 }
 
-const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
+const fail = (error: string, status: number, detail?: string) => NextResponse.json({ error, detail }, { status });
 
 export async function POST(req: NextRequest) {
   try {
@@ -366,7 +427,7 @@ export async function POST(req: NextRequest) {
       if (!issues.length) return NextResponse.json({ draft });
 
       const result = await callGemini(apiKey, buildFixPrompt(input, draft, issues), 0.2, DRAFT_SCHEMA);
-      if ("error" in result) return fail(result.error, result.status);
+      if ("error" in result) return fail(result.error, result.status, result.detail);
 
       // 지적되지 않은 필드는 AI가 바꿨더라도 원본을 유지한다.
       const touched = new Set(issues.map((i) => i.field));
@@ -381,7 +442,7 @@ export async function POST(req: NextRequest) {
     }
 
     const result = await callGemini(apiKey, buildDraftPrompt(input), 0.7, withThumbnail(input.brandId));
-    if ("error" in result) return fail(result.error, result.status);
+    if ("error" in result) return fail(result.error, result.status, result.detail);
     const draft: Draft = { ...result.draft, title: input.mode === "info" ? input.topic : input.title };
     return NextResponse.json({
       draft: input.warmup ? { ...draft, ctaLine: "" } : draft,
