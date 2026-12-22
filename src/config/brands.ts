@@ -34,6 +34,9 @@ export type Brand = {
   mainEnding?: "haeyo" | "nida";
   /** 이 업체가 취급하지 않는 분야의 단어 */
   offScopeTerms: string[];
+  /** 글에 드러낼 지역 범위: 구·동 / 구까지만 / 쓰지 않음 */
+  regionScope: "gu-dong" | "gu" | "none";
+  locationGuide: string;
 };
 
 const HOME_REPAIR_ITEMS: ServiceItem[] = [
@@ -92,6 +95,8 @@ export const BRANDS: Brand[] = [
       { label: "느낌표 남발", pattern: /[!！]/g, includeTitles: true, allow: 1 },
     ],
     mainEnding: "haeyo",
+    regionScope: "gu-dong",
+    locationGuide: "구·동 이름과 순화된 장소 표현을 함께 씁니다. 예: 기흥구 언남동 인근 아파트 세대",
     offScopeTerms: ["도어락"],
   },
   {
@@ -113,6 +118,8 @@ export const BRANDS: Brand[] = [
       { label: "딱딱한 보고서체(~하였습니다)", pattern: /하였습니다/g },
     ],
     mainEnding: "nida",
+    regionScope: "gu",
+    locationGuide: "구 이름과 순화된 장소 표현만 씁니다. 동 이름은 쓰지 않습니다. 예: 기흥구 인근 세대",
     offScopeTerms: ["도어락"],
   },
   {
@@ -132,6 +139,8 @@ export const BRANDS: Brand[] = [
         pattern: /속상하셨|걱정\s?많으셨|힘드셨|답답하셨|얼마나\s?(?:불편|놀라|당황)|마음이\s?(?:아프|무거)/g,
       },
     ],
+    regionScope: "none",
+    locationGuide: "시·구·동을 포함한 지역명을 전혀 쓰지 않습니다. 욕실, 주방 같은 공간과 품목만 씁니다",
     offScopeTerms: ["도어락"],
   },
   {
@@ -146,6 +155,8 @@ export const BRANDS: Brand[] = [
     ctaGuide: "긴급할 때 찍어둘 사진 기준 2~3줄 아래에서 안내글로 연결하는 1줄",
     items: DOORLOCK_ITEMS,
     styleRules: [{ label: "구어체 어미(~해요)", pattern: HAEYO_ENDING }],
+    regionScope: "gu-dong",
+    locationGuide: "구·동 이름만 간결하게 씁니다. 건물이나 단지를 가리키는 표현은 붙이지 않습니다",
     offScopeTerms: ["집수리", "타일", "인덕션", "가스레인지", "하이라이트", "후드", "세면대", "양변기", "수전", "욕실"],
   },
 ];
@@ -282,8 +293,13 @@ export type FieldInput = {
   memo: string;
   /** 메모에서 품목·키워드·지역을 찾지 못하면 빈 문자열 */
   itemId: string;
+  /** 메모에 적힌 완성형 제목. 없으면 빈 문자열 */
+  title: string;
   keyword: string;
+  /** 업체 노출 범위에 맞춘 지역 */
   region: string;
+  /** "인근 세대" 같은 순화된 장소 표현 */
+  place: string;
   facts: Facts;
   photoCount: number;
   slots: SlotCombo;

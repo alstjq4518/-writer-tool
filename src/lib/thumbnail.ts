@@ -8,6 +8,7 @@ import {
   type Draft,
   type GenerateInput,
 } from "../config/brands";
+import { limitRegion, stripPrivateLocation } from "./location";
 import { redactPhoneNumbers } from "./validator";
 
 /** 브랜드마다 쓰는 필드가 다르며, 쓰지 않는 필드는 빈 값이다. */
@@ -165,6 +166,13 @@ export function resolveThumbnail(raw: unknown, input: GenerateInput, draft: Draf
   spec.fields.forEach((f, i) => {
     result[f.key] = useFallback ? fallback[f.key] : values[i] || fallback[f.key];
   });
+
+  const brand = getBrand(input.brandId);
+  if (input.mode === "field" && brand) {
+    const limit = (t: string) => limitRegion(stripPrivateLocation(t), brand);
+    result.tags = result.tags.map(limit).filter(Boolean);
+    for (const f of spec.fields) result[f.key] = limit(result[f.key]);
+  }
 
   if (hidesBrandName(input)) {
     const name = getBrand(input.brandId)?.name ?? "";

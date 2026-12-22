@@ -34,6 +34,7 @@ function brandSection(brand: Brand): string {
 }
 
 function commonRules(input: GenerateInput): string {
+  const brand = requireBrand(input);
   const factRules =
     input.mode === "info"
       ? `- 특정 현장 후기가 아니라 일반 정보 글입니다. 실제로 다녀온 현장이나 고객이 있었던 것처럼 쓰지 않습니다.
@@ -48,7 +49,9 @@ function commonRules(input: GenerateInput): string {
 - 원인이 적혀 있지 않으면 이 현장의 원인을 특정하지 않습니다. 사후 안내가 없으면 관리 방법은 일반적인 내용으로만 쓰고, 이 현장에서 안내했다고 쓰지 않습니다.
 - 글 구성에 맞추려고 없던 고객 질문이나 대화를 실제 있었던 일처럼 쓰지 않습니다. 질문은 독자가 궁금해할 내용으로 씁니다.
 - 사진 장면은 입력된 작업 범위 안에서만 정합니다.
-- 지역이 "(미입력)"이면 제목, 본문, 해시태그에 지역명을 쓰지 않습니다.`;
+- 작업 시간과 인원은 입력에 적힌 경우에만 씁니다.
+- 위치(제목, 본문, 해시태그, 썸네일 공통): ${brand.locationGuide}. 예시의 지역이 아니라 입력된 지역만 씁니다. 지역이 "(미입력)"이면 지역명을 쓰지 않습니다.
+- 번지, 도로명, 동·호수, 단지명, 건물명은 쓰지 않고, 빠진 정보를 짐작해 채우지도 않습니다.`;
 
   return `[사실 원칙]
 ${factRules}
@@ -87,9 +90,10 @@ function inputSummary(input: GenerateInput): string {
   const facts = FACT_FIELDS.filter((f) => !input.memo || input.facts[f.key].trim())
     .map((f) => `- ${f.label}: ${input.facts[f.key].trim() || "(미입력)"}`)
     .join("\n");
-  return `지역: ${input.region || "(미입력)"}
+  return `${input.title ? `입력 제목: ${input.title}\n` : ""}지역: ${input.region || "(미입력)"}
+장소 표현: ${input.place || "(미입력)"}
 현장 정보:
-${[input.memo.replace(/핵심\s*키워드\s*[:：]/, "작업 요약:"), facts].filter(Boolean).join("\n")}`;
+${[input.memo, facts].filter(Boolean).join("\n")}`;
 }
 
 function buildInfoPrompt(input: InfoInput): Prompt {
@@ -161,9 +165,13 @@ ${brandSection(brand)}
 - 도입·전개·마무리 같은 구성 이름은 글에 적지 않습니다.
 
 [제목]
-- 후보 ${LIMITS.titleCount}개. 질문형, 증상형, 주의형을 하나씩 씁니다.
-- 세부 지역 + 증상/상황 + 작업 결과가 드러나는 문장형. 키워드 나열과 구분 기호(|, /, 쉼표 나열)는 쓰지 않습니다.
-- ${input.keyword ? "각 제목에 핵심 키워드를 정확히 1회 넣습니다." : "각 제목에 작업을 가리키는 짧은 표현을 1회 넣습니다."}
+- 후보 ${LIMITS.titleCount}개. ${
+    input.title
+      ? "첫 번째는 입력 제목을 그대로 쓰되 금지어와 위치 표현만 고칩니다. 두 번째는 같은 내용의 질문형, 세 번째는 주의형입니다."
+      : "질문형, 증상형, 주의형을 하나씩 새로 씁니다."
+  }
+- ${input.region ? "지역 + " : ""}증상/상황 + 작업 결과가 드러나는 문장형. 키워드 나열과 구분 기호(|, /, 쉼표 나열)는 쓰지 않습니다.
+- ${input.keyword ? `${input.title ? "두 번째와 세 번째" : "각"} 제목에 핵심 키워드를 정확히 1회 넣습니다.` : "각 제목에 작업을 가리키는 짧은 표현을 1회 넣습니다."}
 
 [본문]
 - 공백과 [사진N] 태그를 제외하고 ${LIMITS.bodyMin}~${LIMITS.bodyMax}자. 최대 ${LIMITS.bodyHardMax}자를 넘기지 않습니다.
@@ -173,7 +181,7 @@ ${brandSection(brand)}
 - 사진 1~2장마다 설명 2~3문장을 붙입니다.
 
 [해시태그]
-- 세부 지역·품목·증상 관련 ${LIMITS.hashtagMin}~${LIMITS.hashtagMax}개. #으로 시작하고 띄어쓰기 없이 씁니다.
+- ${input.region ? "지역·" : ""}품목·증상 관련 ${LIMITS.hashtagMin}~${LIMITS.hashtagMax}개. #으로 시작하고 띄어쓰기 없이 씁니다.
 
 ${commonRules(input)}
 
@@ -192,7 +200,7 @@ export function buildFixPrompt(input: GenerateInput, draft: Draft, issues: Issue
   const keep =
     input.mode === "info"
       ? `${input.keyword ? `핵심 키워드 "${input.keyword}"는 본문 ${LIMITS.keywordBodyMin}~${LIMITS.keywordBodyMax}회, ` : ""}사진 태그는 ${LIMITS.infoPhotoMin}~${LIMITS.infoPhotoMax}개를 유지합니다. 첫 번째 제목은 입력된 제목/주제 원문을 살립니다.`
-      : `${input.keyword ? `핵심 키워드 "${input.keyword}"는 본문 ${LIMITS.keywordBodyMin}~${LIMITS.keywordBodyMax}회·제목마다 1회, ` : ""}사진 태그 ${input.photoCount}개를 유지합니다.`;
+      : `${input.keyword ? `핵심 키워드 "${input.keyword}"는 본문 ${LIMITS.keywordBodyMin}~${LIMITS.keywordBodyMax}회·제목마다 1회${input.title ? "(입력 제목을 살린 첫 번째 제목은 예외)" : ""}, ` : ""}사진 태그 ${input.photoCount}개를 유지합니다.`;
 
   const system = `당신은 블로그 원고 교정자입니다. 검수에서 지적된 항목만 최소한으로 고칩니다.
 

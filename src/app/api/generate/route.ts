@@ -11,7 +11,7 @@ import {
   type FieldInput,
   type GenerateInput,
 } from "@/config/brands";
-import { MEMO_MAX, parseMemo } from "@/lib/memoParser";
+import { MEMO_MAX, sanitizeText } from "@/lib/memoParser";
 import { buildDraftPrompt, buildFixPrompt, type Prompt } from "@/lib/promptBuilder";
 import { resolveThumbnail, thumbnailSchema } from "@/lib/thumbnail";
 import { fixableIssues, validateDraft } from "@/lib/validator";
@@ -185,13 +185,13 @@ function parseInput(raw: unknown): GenerateInput | string {
   const item = brand.items.find((i) => i.id === v.itemId);
   if (v.itemId && !item) return `${brand.name}에서 취급하지 않는 품목입니다.`;
 
-  // 업체명과 금지 표현은 화면에서 정리했더라도 서버에서 한 번 더 걸러낸다.
-  const memo = parseMemo(str(v.memo, MEMO_MAX)).cleaned;
-  const region = str(v.region, 100);
-  if (!memo && !region) return "메모를 붙여넣거나 지역을 입력하세요.";
+  // 업체명과 상세 위치는 화면에서 지우고 보내지만, AI에 넘기기 전에 서버에서 한 번 더 걸러낸다.
+  const safe = (value: unknown, max?: number) => sanitizeText(str(value, max), brand);
+  const memo = safe(v.memo, MEMO_MAX);
+  const region = safe(v.region, 100);
 
   const rawFacts = (v.facts ?? {}) as Record<string, unknown>;
-  const facts = Object.fromEntries(FACT_FIELDS.map((f) => [f.key, str(rawFacts[f.key])])) as Facts;
+  const facts = Object.fromEntries(FACT_FIELDS.map((f) => [f.key, safe(rawFacts[f.key])])) as Facts;
   if (!memo && !facts.symptom) return "메모를 붙여넣거나 고장 증상을 입력하세요.";
 
   const photoCount = Number(v.photoCount);
@@ -214,8 +214,10 @@ function parseInput(raw: unknown): GenerateInput | string {
     brandId: brand.id,
     memo,
     itemId: item?.id ?? "",
-    keyword: str(v.keyword, 50),
+    title: safe(v.title, 200),
+    keyword: safe(v.keyword, 50),
     region,
+    place: safe(v.place, 50),
     facts,
     photoCount,
     slots: { a: slots.a, b: slots.b, c: slots.c },

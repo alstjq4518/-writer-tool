@@ -16,7 +16,7 @@ import {
   type GenerateInput,
   type SlotCombo,
 } from "@/config/brands";
-import { MEMO_MAX, parseMemo, resolveMemo } from "@/lib/memoParser";
+import { MEMO_MAX, parseMemo, resolveMemo, sanitizeText } from "@/lib/memoParser";
 import {
   findDuplicateTopics,
   findSameDayDuplicates,
@@ -32,7 +32,10 @@ import ThumbnailMaker from "./ThumbnailMaker";
 
 const WARMUP_KEY = "writer_warmup_brands";
 const WARMUP_POSTS = 10;
-const MEMO_PLACEHOLDER = `핵심 키워드: 기흥 언남동 거실 주방 바닥 타일 교체
+const MEMO_PLACEHOLDER = `제목 / 핵심키워드: 기흥 언남동 거실 주방 바닥 타일 교체
+작업 시간: 5시간
+작업 인원: 2명
+작업 위치: 용인 기흥구 언남동 아파트
 작업 내용: 고객님집 주방 600각 바닥 타일이 들떠서 교체...
 업체명: 단일홈솔루션`;
 const EMPTY_FACTS = Object.fromEntries(FACT_FIELDS.map((f) => [f.key, ""])) as Facts;
@@ -62,7 +65,14 @@ const cardClass = "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
 const newResultId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
 /** 생성 당시의 입력을 함께 보관해 이후 폼을 바꿔도 검수 기준이 흔들리지 않게 한다. */
-type Result = { id: string; input: GenerateInput; draft: Draft; thumbnail: Thumbnail };
+type Result = {
+  id: string;
+  input: GenerateInput;
+  draft: Draft;
+  thumbnail: Thumbnail;
+  /** 중복 확인용 전체 지역. 서버로 보내지 않는다. */
+  fullRegion: string;
+};
 
 function loadWarmup(): Partial<Record<BrandId, boolean>> {
   try {
@@ -131,15 +141,15 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
   const parsedMemo = parseMemo(memo);
   const resolved = resolveMemo(parsedMemo, brand, { itemId, region, keyword });
   const duplicates = resolved.item
-    ? findSameDayDuplicates(logs, { brandId: brand.id, region: resolved.region, itemId: resolved.item.id })
+    ? findSameDayDuplicates(logs, { brandId: brand.id, region: resolved.fullRegion, itemId: resolved.item.id })
     : [];
-  const outsideTarget = resolved.region !== "" && !TARGET_REGIONS.some(
-    (r) => resolved.region.includes(r.city) || r.districts.some((d) => resolved.region.includes(d))
+  const outsideTarget = resolved.fullRegion !== "" && !TARGET_REGIONS.some(
+    (r) => resolved.fullRegion.includes(r.city) || r.districts.some((d) => resolved.fullRegion.includes(d))
   );
   const canGenerate =
     mode === "info"
       ? topic.trim() !== ""
-      : parsedMemo.cleaned !== "" || (region.trim() !== "" && facts.symptom.trim() !== "");
+      : parsedMemo.cleaned !== "" || facts.symptom.trim() !== "";
   const issues = result ? validateDraft(result.draft, result.input) : [];
   const blocked = hasError(issues);
   const fixable = fixableIssues(issues);
@@ -196,14 +206,16 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
       }
     } else {
       input = {
-        mode, brandId: brand.id, memo: parsedMemo.cleaned, itemId: resolved.item?.id ?? "",
-        keyword: resolved.keyword, region: resolved.region, facts, photoCount, slots, warmup,
+        mode, brandId: brand.id, memo: resolved.memo, itemId: resolved.item?.id ?? "",
+        title: resolved.title, keyword: resolved.keyword, region: resolved.region, place: resolved.place,
+        facts: Object.fromEntries(FACT_FIELDS.map((f) => [f.key, sanitizeText(facts[f.key], brand)])) as Facts,
+        photoCount, slots, warmup,
       };
     }
     setBusy("generate");
     const data = await request({ action: "generate", input });
     if (data) {
-      setResult({ id: newResultId(), input, draft: data.draft, thumbnail: data.thumbnail });
+      setResult({ id: newResultId(), input, draft: data.draft, thumbnail: data.thumbnail, fullRegion: resolved.fullRegion });
       setTitleIndex(0);
       setCopied(false);
     }
@@ -251,7 +263,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
       if (input.mode === "info") {
         setInfoLogs(saveInfoLog({ ...common, topic: input.topic }));
       } else {
-        const nextLogs = saveLog({ ...common, region: input.region, itemId: input.itemId, slots: input.slots });
+        const nextLogs = saveLog({ ...common, region: result.fullRegion, itemId: input.itemId, slots: input.slots });
         setLogs(nextLogs);
         if (input.brandId === brand.id) setSlots(recommendSlots(nextLogs, brand.id));
       }
@@ -430,7 +442,8 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
 
                 {parsedMemo.cleaned && (
                   <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
-                    <p>지역: {resolved.region || "찾지 못함 (글에 지역명을 쓰지 않습니다)"}</p>
+                    <p>글에 쓸 위치: {[resolved.region, resolved.place].filter(Boolean).join(" ") || "지역명 없이 작성"}</p>
+                    <p>제목: {resolved.title ? `"${resolved.title}" 살리기` : "새로 만들기"}</p>
                     <p>품목: {resolved.item?.label ?? `${brand.name} 취급 품목을 찾지 못함`}</p>
                     <p>핵심 키워드: {resolved.keyword || "찾지 못함 (AI가 메모에서 정합니다)"}</p>
                     {outsideTarget && (
@@ -494,7 +507,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                           onChange={(e) => setRegion(e.target.value)}
                           list="region-options"
                           maxLength={100}
-                          placeholder={resolved.region || "예: 용인 수지구 풍덕천동"}
+                          placeholder={resolved.fullRegion || "예: 용인 수지구 풍덕천동"}
                           className={inputClass}
                         />
                         <datalist id="region-options">
@@ -582,7 +595,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                   {getBrand(result.input.brandId)?.name} /{" "}
                   {result.input.mode === "info"
                     ? `정보성 / ${result.input.topic}`
-                    : `${result.input.region || "지역 미입력"} / ${Object.values(result.input.slots).join("·")}`}
+                    : `${result.input.region || "지역명 없음"} / ${Object.values(result.input.slots).join("·")}`}
                   {result.input.warmup && " / 워밍업"}
                 </p>
 

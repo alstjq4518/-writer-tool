@@ -11,6 +11,7 @@ import {
   type Draft,
   type GenerateInput,
 } from "../config/brands";
+import { ADDRESS_PATTERNS, COMPLEX_PATTERN, limitRegion } from "./location";
 
 export type Severity = "ERROR" | "WARNING" | "INFO";
 export type DraftField = keyof Draft;
@@ -46,6 +47,11 @@ const REGION_PATTERN = new RegExp(
 
 export function stripPhotoTags(text: string): string {
   return text.replace(PHOTO_TAG, "");
+}
+
+/** 사진 번호와 괄호만 떼고 장면 설명은 남긴다. */
+function stripPhotoTagMarks(text: string): string {
+  return text.replace(PHOTO_TAG, (_, _n, scene?: string) => scene ?? "");
 }
 
 /** 공백과 [사진N] 태그를 제외한 글자 수 */
@@ -112,6 +118,16 @@ export function validateDraft(draft: Draft, ctx: GenerateInput): Issue[] {
     );
     if (otherNames.length) {
       add("ERROR", field, `다른 업체명 노출: ${otherNames.join(", ")}`, "다른 업체명을 삭제하고 문장을 자연스럽게 잇기");
+    }
+
+    const located = stripPhotoTagMarks(text);
+    const places = [...ADDRESS_PATTERNS, COMPLEX_PATTERN].flatMap((p) => findAll(located, p));
+    if (places.length) {
+      add("ERROR", field, `상세 위치 노출: ${places.join(", ")}`, "번지·도로명·동호수·단지명을 빼고 '인근 세대'처럼 무난하게 쓰기");
+    }
+    const squash = (t: string) => t.replace(/\s/g, "");
+    if (ctx.mode === "field" && brand && squash(limitRegion(located, brand)) !== squash(located)) {
+      add("WARNING", field, `${brand.name} 노출 범위를 넘는 지역명이 있음`, brand.locationGuide);
     }
 
     const words = FORBIDDEN_WORDS.filter((w) => text.includes(w));
@@ -229,8 +245,10 @@ export function validateDraft(draft: Draft, ctx: GenerateInput): Issue[] {
   if (ctx.keyword && (inBody < LIMITS.keywordBodyMin || inBody > LIMITS.keywordBodyMax)) {
     add("WARNING", "body", `본문 키워드 "${ctx.keyword}" ${inBody}회 (기준 ${LIMITS.keywordBodyMin}~${LIMITS.keywordBodyMax}회)`, `본문의 "${ctx.keyword}"를 ${LIMITS.keywordBodyMin}~${LIMITS.keywordBodyMax}회로 맞추기`);
   }
+  // 메모의 제목을 살린 1번 후보는 키워드·지역 검사에서 뺀다.
+  const keepsTitle = ctx.mode === "field" && ctx.title !== "";
   // 정보성 글은 붙여넣은 원문 제목이 우선이므로 제목의 키워드·지역은 검사하지 않는다.
-  const badTitles = ctx.mode === "info" || !ctx.keyword ? [] : draft.titles.flatMap((t, i) => (countKeyword(t, ctx.keyword) === 1 ? [] : [i + 1]));
+  const badTitles = ctx.mode === "info" || !ctx.keyword ? [] : draft.titles.flatMap((t, i) => (countKeyword(t, ctx.keyword) === 1 || (i === 0 && keepsTitle) ? [] : [i + 1]));
   if (badTitles.length) {
     add("WARNING", "titles", `키워드가 1회가 아닌 제목: ${badTitles.join(", ")}번`, `각 제목에 "${ctx.keyword}"를 정확히 1회 넣기`);
   }
@@ -243,7 +261,7 @@ export function validateDraft(draft: Draft, ctx: GenerateInput): Issue[] {
     add("WARNING", "titles", "키워드 나열형으로 보이는 제목이 있음", "구분 기호 없이 문장형 제목으로 고치기");
   }
   const regionWords = ctx.region.split(/\s+/).filter(Boolean).map((w) => (w.length > 2 ? w.replace(/[시구동]$/, "") : w));
-  if (ctx.mode === "field" && regionWords.length && draft.titles.some((t) => !regionWords.some((w) => t.includes(w)))) {
+  if (ctx.mode === "field" && regionWords.length && draft.titles.slice(keepsTitle ? 1 : 0).some((t) => !regionWords.some((w) => t.includes(w)))) {
     add("INFO", "titles", "지역명이 없는 제목이 있음", "제목에 세부 지역 넣기");
   }
 
