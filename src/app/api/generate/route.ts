@@ -18,69 +18,17 @@ import { fixableIssues, validateDraft } from "@/lib/validator";
 
 export const maxDuration = 60;
 
-type GeminiModelInfo = {
-  name?: string;
-  supportedGenerationMethods?: string[];
-};
+const DEFAULT_MODEL = "gemini-3.8-flash";
+const DEFAULT_FALLBACK_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash-lite"];
 
-let cachedFlashModels: { list: string[]; expiresAt: number } | null = null;
-
-function parseFlashScore(modelId: string): number {
-  const match = modelId.match(/gemini-(\d+)(?:\.(\d+))?-flash/i);
-  if (!match) return 0;
-  const major = Number(match[1] || 0);
-  const minor = Number(match[2] || 0);
-  let score = major * 100 + minor;
-  if (/lite/i.test(modelId)) score -= 5;
-  return score;
-}
-
-async function resolveFastFlashModels(apiKey: string): Promise<string[]> {
-  const now = Date.now();
-  if (cachedFlashModels && cachedFlashModels.expiresAt > now && cachedFlashModels.list.length > 0) {
-    return cachedFlashModels.list;
-  }
-
-  const defaults = ["gemini-flash-latest", "gemini-3.8-flash"];
-
-  try {
-    const res = await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/models",
-      {
-        cache: "no-store",
-        headers: { "x-goog-api-key": apiKey },
-        signal: AbortSignal.timeout(5000),
-      }
-    );
-    if (!res.ok) return defaults;
-
-    const data = await res.json();
-    const models: GeminiModelInfo[] = Array.isArray(data?.models) ? data.models : [];
-
-    const stableFlash = models
-      .filter(
-        (m) =>
-          typeof m.name === "string" &&
-          Array.isArray(m.supportedGenerationMethods) &&
-          m.supportedGenerationMethods.includes("generateContent")
-      )
-      .map((m) => (m.name || "").replace(/^models\//, ""))
-      .filter(
-        (id) =>
-          /^gemini-\d+(\.\d+)?-flash(-lite)?$/i.test(id) &&
-          !/exp|preview|thinking|audio|live/i.test(id)
-      );
-
-    stableFlash.sort((a, b) => parseFlashScore(b) - parseFlashScore(a));
-
-    const result = Array.from(
-      new Set([...stableFlash, "gemini-flash-latest", "gemini-pro-latest"])
-    ).slice(0, 5);
-    cachedFlashModels = { list: result, expiresAt: now + 60 * 60 * 1000 };
-    return result;
-  } catch {
-    return defaults;
-  }
+/** 호출 순서대로 정리한 모델 목록. 환경변수 GEMINI_MODEL, GEMINI_FALLBACK_MODELS(쉼표 구분)가 우선한다. */
+function resolveModels(): string[] {
+  const parse = (value: string | undefined) =>
+    (value ?? "").split(",").map((m) => m.trim().replace(/^models\//, "")).filter(Boolean);
+  const [primary = DEFAULT_MODEL] = parse(process.env.GEMINI_MODEL);
+  const configured = parse(process.env.GEMINI_FALLBACK_MODELS);
+  const fallbacks = configured.length ? configured : DEFAULT_FALLBACK_MODELS;
+  return Array.from(new Set([primary, ...fallbacks]));
 }
 
 function verifyAccessCode(code: string): { valid: boolean; role: string } {
@@ -232,10 +180,9 @@ type GeminiResult = { draft: Draft; thumbnail: unknown } | { error: string; stat
 // maxDuration(60초) 안에서 예비 모델까지 쓸 수 있도록 시간을 나눈다.
 const TOTAL_BUDGET = 56000;
 const ATTEMPT_TIMEOUT = 34000;
-const FALLBACK_RESERVE = 20000;
-const RETRY_DELAY = 1000;
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** 뒤에 남은 예비 모델마다 남겨 둘 시간 (최대 2개분) */
+const FALLBACK_RESERVE = 13000;
+const MIN_ATTEMPT = 5000;
 
 type GeminiErrorBody = {
   message?: string;
@@ -248,8 +195,8 @@ type Failure = {
   status: number;
   /** 화면에 표시할 상태. 예: 503, 시간 초과 */
   label: string;
-  /** retry: 같은 모델로 1회 재시도, fallback: 예비 모델로 전환, stop: 다시 해도 소용없는 오류 */
-  next: "retry" | "fallback" | "stop";
+  /** fallback: 다음 예비 모델로 전환, stop: 모델을 바꿔도 소용없는 오류 */
+  next: "fallback" | "stop";
 };
 
 /** 구글 오류 메시지를 짧게 줄이고 API 키로 보이는 값은 가린다. */
@@ -275,13 +222,12 @@ function classifyFailure(status: number, body: GeminiErrorBody | undefined): Fai
     };
   }
   if (status === 503 || /high demand|overloaded/i.test(message)) {
-    return { error: "AI 서버 혼잡으로 실패했습니다. 잠시 후 다시 눌러주세요.", status: 503, label, next: "retry" };
+    return { error: "AI 서버 혼잡으로 실패했습니다. 잠시 후 다시 눌러주세요.", status: 503, label, next: "fallback" };
   }
   if (status === 401 || status === 403 || /api key/i.test(message)) {
     return { error: `API 키 인증·권한 오류(${status})입니다. ${reason}`, status, label, next: "stop" };
   }
   if (status === 404 || /not found|not supported/i.test(message)) {
-    cachedFlashModels = null;
     return { error: `AI 모델을 사용할 수 없습니다(${status}). ${reason}`, status, label, next: "fallback" };
   }
   if (status === 400) {
@@ -355,7 +301,7 @@ async function requestDraft(
   }
 }
 
-/** 한 번 누를 때 최대 3회 호출한다: 기본 모델, 과부하일 때만 1회 재시도, 예비 모델 1회 */
+/** 모델마다 한 번씩만 순서대로 호출한다. 같은 모델은 재시도하지 않는다. */
 async function callGemini(
   apiKey: string,
   prompt: Prompt,
@@ -363,31 +309,26 @@ async function callGemini(
   responseSchema: object
 ): Promise<GeminiResult> {
   const deadline = Date.now() + TOTAL_BUDGET;
-  const [primary, ...others] = await resolveFastFlashModels(apiKey);
-  // "-latest"는 기본 모델과 같은 모델을 가리킬 수 있어 버전이 적힌 모델을 먼저 고른다.
-  const fallback = others.find((m) => !m.endsWith("-latest")) ?? others[0];
-
+  const models = resolveModels();
   const tried: { model: string; label: string }[] = [];
-  const attempt = async (model: string, reserve: number) => {
-    const timeout = Math.max(1000, Math.min(ATTEMPT_TIMEOUT, deadline - Date.now() - reserve));
+  let failure: Failure | null = null;
+
+  for (const [index, model] of models.entries()) {
+    const remaining = deadline - Date.now();
+    if (remaining < MIN_ATTEMPT) break;
+    const reserve = FALLBACK_RESERVE * Math.min(2, models.length - 1 - index);
+    const timeout = Math.max(MIN_ATTEMPT, Math.min(ATTEMPT_TIMEOUT, remaining - reserve));
     const result = await requestDraft(apiKey, model, timeout, prompt, temperature, responseSchema);
-    if ("error" in result) tried.push({ model, label: result.label });
-    return result;
-  };
-
-  let result = await attempt(primary, FALLBACK_RESERVE);
-  if ("error" in result && result.next === "retry" && deadline - Date.now() > FALLBACK_RESERVE * 1.5) {
-    await sleep(RETRY_DELAY);
-    result = await attempt(primary, FALLBACK_RESERVE);
+    if (!("error" in result)) return result;
+    failure = result;
+    tried.push({ model, label: result.label });
+    if (result.next === "stop") break;
   }
-  if ("error" in result && result.next !== "stop" && fallback) {
-    result = await attempt(fallback, 0);
-  }
-  if (!("error" in result)) return result;
 
+  if (!failure) return { error: "호출할 AI 모델이 없습니다.", status: 500 };
   const detail = `[시도 모델: ${tried.map((t) => t.model).join(" → ")} / 상태: ${tried.map((t) => t.label).join(" → ")}]`;
-  console.error("Gemini 호출 실패", detail, result.error);
-  return { error: result.error, status: result.status, detail };
+  console.error("Gemini 호출 실패", detail, failure.error);
+  return { error: failure.error, status: failure.status, detail };
 }
 
 const fail = (error: string, status: number, detail?: string) => NextResponse.json({ error, detail }, { status });
