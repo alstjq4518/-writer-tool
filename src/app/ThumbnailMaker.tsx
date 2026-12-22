@@ -15,7 +15,11 @@ type Photo = { image: HTMLImageElement; url: string };
 const allText = (brand: Brand, text: Thumbnail) =>
   [brand.name, ...text.tags, text.titleLine1, text.titleLine2, text.category, text.title, text.subtitle, "|"].join(" ");
 
-export default function ThumbnailMaker({ brand, initial }: { brand: Brand; initial: Thumbnail }) {
+export default function ThumbnailMaker({ brand, initial, showBrand }: {
+  brand: Brand;
+  initial: Thumbnail;
+  showBrand: boolean;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [text, setText] = useState(initial);
   const [photo, setPhoto] = useState<Photo | null>(null);
@@ -31,13 +35,13 @@ export default function ThumbnailMaker({ brand, initial }: { brand: Brand; initi
     let cancelled = false;
     void loadThumbnailFont(FONT_FAMILY, allText(brand, text)).then(() => {
       if (!cancelled && canvasRef.current) {
-        drawThumbnail(canvasRef.current, brand.id, text, photo?.image ?? null, FONT_FAMILY);
+        drawThumbnail(canvasRef.current, brand.id, text, photo?.image ?? null, FONT_FAMILY, showBrand);
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [brand, text, photo]);
+  }, [brand, text, photo, showBrand]);
 
   // 사진을 바꾸거나 화면을 떠날 때 이전 객체 URL을 해제한다.
   useEffect(() => {
@@ -70,7 +74,7 @@ export default function ThumbnailMaker({ brand, initial }: { brand: Brand; initi
     setError("");
     // 방금 고친 문구까지 확실히 담기도록 저장 직전에 다시 그린다.
     await loadThumbnailFont(FONT_FAMILY, allText(brand, text));
-    drawThumbnail(canvas, brand.id, text, photo.image, FONT_FAMILY);
+    drawThumbnail(canvas, brand.id, text, photo.image, FONT_FAMILY, showBrand);
     canvas.toBlob(
       (blob) => {
         if (!blob) {

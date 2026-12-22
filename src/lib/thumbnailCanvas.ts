@@ -66,7 +66,8 @@ export function drawThumbnail(
   brandId: BrandId,
   text: Thumbnail,
   photo: HTMLImageElement | null,
-  family: string
+  family: string,
+  showBrand: boolean
 ) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -103,9 +104,11 @@ export function drawThumbnail(
     ctx.fillRect(0, top, S, S - top);
 
     shadow("rgba(0, 0, 0, 0.45)", 10, 2);
-    ctx.textBaseline = "top";
-    line("단일홈솔루션", x, 56, weight(600)(30), "#FFFFFF");
-    ctx.textBaseline = "middle";
+    if (showBrand) {
+      ctx.textBaseline = "top";
+      line("단일홈솔루션", x, 56, weight(600)(30), "#FFFFFF");
+      ctx.textBaseline = "middle";
+    }
 
     const titleFont = weight(700);
     const given = [text.titleLine1.trim(), text.titleLine2.trim()].filter(Boolean);
@@ -149,7 +152,7 @@ export function drawThumbnail(
     ctx.fillStyle = "#E8E4DC";
     ctx.fillRect(0, barTop, S, 1);
 
-    const category = [text.category.trim(), "채움홈픽스"].filter(Boolean).join(" | ");
+    const category = [text.category.trim(), showBrand ? "채움홈픽스" : ""].filter(Boolean).join(" | ");
     const titleFont = weight(600);
     const lines = wrapTwo(ctx, text.title.trim(), titleFont, 42, maxWidth);
     const size = fitSize(ctx, lines, titleFont, lines.length > 1 ? 38 : 42, maxWidth);
@@ -189,8 +192,10 @@ export function drawThumbnail(
     const title = text.title.trim();
     line(subtitle, x, 902, weight(500)(fitSize(ctx, [subtitle], weight(500), 28, maxWidth)), "#9EC0E0");
     line(title, x, 962, weight(600)(fitSize(ctx, [title], weight(600), 46, maxWidth)), "#F2F5F8");
-    ctx.textAlign = "right";
-    line("도어락히어로", S - x, 1034, weight(600)(26), "#9EC0E0");
+    if (showBrand) {
+      ctx.textAlign = "right";
+      line("도어락히어로", S - x, 1034, weight(600)(26), "#9EC0E0");
+    }
   }
 
   ctx.restore();

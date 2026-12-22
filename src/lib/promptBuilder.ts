@@ -128,7 +128,7 @@ ${brandSection(brand)}
 
 ${commonRules(input)}
 
-${thumbnailRules(brand.id)}`;
+${thumbnailRules(input)}`;
 
   return { system, user: redactPhoneNumbers(inputSummary(input)) };
 }
@@ -171,7 +171,7 @@ ${brandSection(brand)}
 
 ${commonRules(input)}
 
-${thumbnailRules(brand.id)}`;
+${thumbnailRules(input)}`;
 
   const user = `핵심 키워드: ${input.keyword}
 품목: ${item.label}

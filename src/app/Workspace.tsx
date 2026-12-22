@@ -25,7 +25,7 @@ import {
   saveInfoLog,
   saveLog,
 } from "@/lib/slotRotation";
-import type { Thumbnail } from "@/lib/thumbnail";
+import { hidesBrandName, type Thumbnail } from "@/lib/thumbnail";
 import { countBodyChars, fixableIssues, hasError, validateDraft, type Severity } from "@/lib/validator";
 import ThumbnailMaker from "./ThumbnailMaker";
 
@@ -648,6 +648,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                   key={result.id}
                   brand={getBrand(result.input.brandId) ?? brand}
                   initial={result.thumbnail}
+                  showBrand={!hidesBrandName(result.input)}
                 />
               </>
             )}

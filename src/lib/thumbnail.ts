@@ -74,13 +74,20 @@ export function thumbnailSchema(brandId: BrandId) {
   return { type: "OBJECT", properties, required: Object.keys(properties) };
 }
 
-export function thumbnailRules(brandId: BrandId): string {
+/** 워밍업 정보성 글은 썸네일에도 업체명을 넣지 않는다. */
+export function hidesBrandName(input: GenerateInput): boolean {
+  return input.mode === "info" && input.warmup;
+}
+
+export function thumbnailRules(input: GenerateInput): string {
   return `[썸네일 문구]
 - 같은 JSON에 thumbnail 객체를 함께 출력합니다. 대표 이미지에 얹을 짧은 문구입니다.
-${THUMBNAIL_SPECS[brandId].guide}
+${THUMBNAIL_SPECS[input.brandId].guide}
 - 형식 예를 그대로 베끼지 말고, 이번에 입력된 작업·주제에 맞춰 새로 씁니다.
 - 전화번호, 카톡 ID, "최저가", "1위", "무료 견적" 같은 홍보·과장 문구를 쓰지 않습니다.
-- "철거" 대신 "교체", "분리", "정비"로 씁니다. 위의 사실 원칙과 금지 항목도 그대로 적용합니다.`;
+- "철거" 대신 "교체", "분리", "정비"로 씁니다. 위의 사실 원칙과 금지 항목도 그대로 적용합니다.${
+    hidesBrandName(input) ? "\n- 워밍업 모드이므로 썸네일 문구에도 지역명과 업체명을 쓰지 않습니다." : ""
+  }`;
 }
 
 const PROMO_PATTERN = /최저가|1\s*위(?!치)|무료\s*(?:견적|출장|상담)|카톡|카카오|오픈\s*채팅|@[\w.-]+/;
@@ -156,7 +163,13 @@ export function resolveThumbnail(raw: unknown, input: GenerateInput, draft: Draf
     result[f.key] = useFallback ? fallback[f.key] : values[i] || fallback[f.key];
   });
 
-  if (input.brandId === "kevin") {
+  if (hidesBrandName(input)) {
+    const name = getBrand(input.brandId)?.name ?? "";
+    const strip = (t: string) =>
+      t.replaceAll(name, "").replace(/\s+/g, " ").replace(/^[\s|·]+|[\s|·]+$/g, "");
+    result.tags = result.tags.map(strip).filter(Boolean);
+    for (const f of spec.fields) result[f.key] = strip(result[f.key]);
+  } else if (input.brandId === "kevin") {
     result.title = result.title.replace(/\s*\|?\s*케빈홈픽스\s*$/, "") + KEVIN_SUFFIX;
   }
   return result;
