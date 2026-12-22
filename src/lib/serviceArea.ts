@@ -1,5 +1,5 @@
 import { SERVICE_AREAS, type ServiceArea } from "../config/serviceAreas";
-import { districtOfDong } from "../config/dongDistricts";
+import { districtOfDong, isKnownDong } from "../config/dongDistricts";
 import { findRegion, joinRegion } from "./location";
 
 type Source = "location" | "title" | "memo";
@@ -109,3 +109,23 @@ const AREA_NAMES = Array.from(new Set(SERVICE_AREAS.map((a) => a.key.split(" ").
 export function mentionedAreas(text: string): string[] {
   return AREA_NAMES.filter((name) => new RegExp(`${START}${name}`).test(text));
 }
+
+// "수정", "동작"처럼 일반 단어로도 쓰이는 이름은 태그에서도 "시/구"까지 있어야 지역으로 본다.
+const TAG_AREA = new RegExp(
+  `^(?:서울|경기|${AREA_NAMES.map((n) =>
+    /^(?:수정|중원|동안|동작|오산|이천|광명|장안)/.test(n) ? n : n.slice(0, -1)
+  ).join("|")}|판교|광교|죽전|동백|신갈|위례)`
+);
+
+/** 지역명으로 시작하는 해시태그 */
+export function regionTags(tags: string[], region: string): string[] {
+  const names = region.split(/\s+/).filter((n) => n.length >= 2);
+  return tags.filter((tag) => {
+    const text = tag.replace(/^#/, "");
+    const dong = text.match(/^[가-힣]{2,4}?\d?동/)?.[0] ?? "";
+    return TAG_AREA.test(text) || isKnownDong(dong) || names.some((n) => text.startsWith(n));
+  });
+}
+
+/** 낱말 하나가 지역명인지 */
+export const isRegionWord = (word: string) => resolveServiceArea(word, "", "") !== null;

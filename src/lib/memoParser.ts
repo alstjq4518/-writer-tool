@@ -159,18 +159,22 @@ export function resolveMemo(
   if (!joinRegion(parts)) parts = findRegion(parsed.cleaned);
   const region = manual.region.trim() || joinRegion(parts) || parsed.locationText.slice(0, 100);
 
+  const area = resolveServiceArea(parsed.title, location, parsed.cleaned);
+  // 제목에 지역명이 없으면 넓은 검색어로 쓰는 글이므로 키워드에도 지역을 붙이지 않는다.
+  const withRegion = (phrase: string) => (area ? prefixRegion(phrase, parts) : phrase);
+
   const words = parsed.keywordText.split(/\s+/).filter(Boolean);
   let keyword = sanitizeText(manual.keyword);
   if (!keyword) {
     if (words.length > 0 && words.length <= 3 && !isCompleteTitle(parsed.keywordText)) {
-      keyword = prefixRegion(words.join(" "), parts).slice(0, 50);
+      keyword = withRegion(words.join(" ")).slice(0, 50);
     } else {
       // 긴 문장을 그대로 반복하면 어색하므로 "언남동 타일 교체"처럼 줄인다.
       const subject = brand.id === "doorlockhero" ? /도어락/ : item?.hint;
       const at = subject ? words.findLastIndex((w) => w.search(subject) >= 0) : -1;
       const fromWords = !isCompleteTitle(parsed.keywordText) && words.length ? words.slice(at >= 0 ? at : -2).slice(0, 2).join(" ") : "";
       const work = fromWords || itemKeyword(item, parsed.cleaned);
-      keyword = work && prefixRegion(work, parts).slice(0, 50);
+      keyword = work && withRegion(work).slice(0, 50);
     }
   }
 
@@ -180,7 +184,7 @@ export function resolveMemo(
     buildings: findBuildingNames(location, parsed.cleaned),
     keyword,
     location,
-    area: resolveServiceArea(parsed.title, location, parsed.cleaned),
+    area,
     title: parsed.title,
     memo: parsed.cleaned,
   };

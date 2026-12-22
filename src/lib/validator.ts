@@ -12,7 +12,7 @@ import {
   type Draft,
   type GenerateInput,
 } from "../config/brands";
-import { mentionedAreas } from "./serviceArea";
+import { isRegionWord, mentionedAreas, regionTags } from "./serviceArea";
 import { unwrapMobile } from "./mobileFormat";
 import { UNIT_PATTERN, publicLocation, stripRegionSuffix } from "./location";
 
@@ -239,7 +239,9 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
   }
 
   // 6. 핵심 키워드: 붙은 문구의 횟수가 아니라 주요 단어가 본문에 흩어져 있는지 본다.
-  const words = ctx.keyword.split(/\s+/).filter((w) => w.length >= 2);
+  // 제목에 지역명이 없는 현장 글은 지역명이 빠지거나 달라도 경고하지 않는다.
+  const wide = ctx.mode === "field" && !ctx.area;
+  const words = ctx.keyword.split(/\s+/).filter((w) => w.length >= 2 && !(wide && isRegionWord(w)));
   const squash = (t: string) => t.replace(/\s/g, "").toLowerCase();
   const blocks = plainBody.split(/\n\s*\n/).map(squash);
   // "기흥구"는 본문에 "기흥"만 있어도 통과시킨다.
@@ -254,7 +256,7 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
 
   // 7. 작업 위치 원문
   const location = ctx.mode === "field" ? publicLocation(ctx.location) : "";
-  if (location && !squash(plainBody).includes(squash(location))) {
+  if (!wide && location && !squash(plainBody).includes(squash(location))) {
     add("WARNING", "body", `본문에 작업 위치 원문이 없음: ${location}`, `"${location}"을(를) 줄이거나 바꾸지 말고 본문에 한 번 넣기`);
   }
 
@@ -283,12 +285,12 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
         add("WARNING", "body", "마무리에 주변 방문 지역 안내가 부족함", `마무리에 ${needed.join(", ")} 방문 안내를 한 번 넣기`);
       }
     } else if (!/서울[^.!?\n]{0,8}경기/.test(plainBody)) {
-      add("WARNING", "body", "마무리에 서울·경기 전지역 출장 안내가 없음", "마무리에 서울·경기 전지역 출장 안내를 한 번 넣기");
+      add("INFO", "body", "마무리에 서울·경기 전지역 출장 안내가 없음", "마무리에 서울·경기 전지역 출장 안내를 한 번 넣기");
     }
     const known = mentionedAreas([ctx.area?.base ?? "", ...near, ctx.region, ctx.location, ctx.title, ctx.memo].join(" / "));
     const extra = mentioned.filter((n) => !known.includes(n));
     if (extra.length) {
-      add("WARNING", "body", `입력과 방문 안내에 없는 지역: ${extra.join(", ")}`, "해당 지역명을 빼기");
+      add(wide ? "INFO" : "WARNING", "body", `입력과 방문 안내에 없는 지역: ${extra.join(", ")}`, "해당 지역명을 빼기");
     }
     if (plainBody.split(/[.!?\n]/).some((t) => (t.match(/인근/g) ?? []).length > 1)) {
       add("WARNING", "body", "한 문장에 '인근'이 두 번 나옴", "하나를 빼거나 다른 표현으로 바꾸기");
@@ -296,8 +298,14 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
   }
 
   // 8. 해시태그
+  if (wide) {
+    const tags = regionTags(draft.hashtags, ctx.region);
+    if (tags.length > LIMITS.wideRegionTagMax) {
+      add("WARNING", "hashtags", `지역 태그 ${tags.length}개: ${tags.join(", ")}`, `지역 태그를 ${LIMITS.wideRegionTagMax}개 이하로 줄이고 품목·증상·시공 태그로 바꾸기`);
+    }
+  }
   if (draft.hashtags.length < LIMITS.hashtagMin || draft.hashtags.length > LIMITS.hashtagMax) {
-    add("WARNING", "hashtags", `해시태그 ${draft.hashtags.length}개 (기준 ${LIMITS.hashtagMin}~${LIMITS.hashtagMax}개)`, `지역·품목·증상 관련 태그로 ${LIMITS.hashtagMin}~${LIMITS.hashtagMax}개 맞추기`);
+    add("WARNING", "hashtags", `해시태그 ${draft.hashtags.length}개 (기준 ${LIMITS.hashtagMin}~${LIMITS.hashtagMax}개)`, `${wide ? "품목·증상·시공" : "지역·품목·증상"} 관련 태그로 ${LIMITS.hashtagMin}~${LIMITS.hashtagMax}개 맞추기`);
   }
 
   // 9. 문단 호흡

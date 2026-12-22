@@ -80,6 +80,15 @@ ${factRules}
   }`;
 }
 
+/** 제목에 지역명이 없는 글은 품목·증상 위주로, 있는 글은 지역까지 넣어 해시태그를 만든다. */
+function hashtagScope(input: FieldInput): string {
+  if (input.area) return `${input.region ? "지역·" : ""}품목·증상 관련`;
+  const site = input.region
+    ? `지역 태그는 없어도 되고, 넣는다면 실제 작업 지역(${input.region})으로만 최대 ${LIMITS.wideRegionTagMax}개입니다.`
+    : "지역 태그는 넣지 않습니다.";
+  return `많은 사람이 찾을 만한 품목·증상·시공 키워드 위주로 구성합니다. ${site} 서울, 경기 같은 출장 지역은 태그로 나열하지 않습니다. 모두 합쳐`;
+}
+
 /** 현장 글에만 쓰는 업체 소개, 취급 품목, 방문 지역 안내 규칙 */
 function appealRules(input: FieldInput, brand: Brand): string {
   const { area } = input;
@@ -90,7 +99,12 @@ function appealRules(input: FieldInput, brand: Brand): string {
       : '"가까운", "신속하게", "바로"처럼 거리나 속도를 내세우는 표현 없이 "일정에 맞춰 방문", "출장 방문해 시공"처럼 담백하게 씁니다.';
   const areaRules = !area
     ? `- 마무리에 "서울·경기 전지역" 출장 안내를 한 번만 넣습니다. 이 안내에는 다른 시·구·동 이름을 붙이지 않습니다. 본문 현장 소개의 작업 위치는 원문 그대로 유지합니다.
-- 안내 방식: ${brand.wideAreaGuide}. 예시를 그대로 옮기지 말고 이번 글에 맞게 새로 씁니다. ${tone} 문의를 권하는 말은 이 문장에 넣지 않습니다.`
+- 안내 방식: ${brand.wideAreaGuide}. 예시를 그대로 옮기지 말고 이번 글에 맞게 새로 씁니다. ${tone}
+- ${
+        input.warmup
+          ? "일정 조율까지만 쓰고, 사진 확인이나 상담은 언급하지 않습니다."
+          : `이어서 상담 진행 방식을 짧게 녹입니다. 예: ${brand.wideConsultGuide}. 어떻게 진행하는지 설명만 하고, "보내 주세요", "문의해 주세요"처럼 권하는 말은 ctaLine에만 씁니다.`
+      }`
     : near.length
       ? `- 마무리에 방문 지역 안내를 한 번만 넣습니다. 기준 지역은 "${area.base}", 주변 지역은 ${near.map((n) => `"${n}"`).join(", ")}입니다. 이 밖의 지역은 덧붙이지 않고, 적힌 행정 명칭을 바꾸지 않습니다.
 - 안내 방식: ${brand.areaGuide}. 예시의 {기준}, {주변}을 채우되 문장은 이번 글에 맞게 새로 씁니다. ${tone}`
@@ -208,7 +222,7 @@ ${brandSection(brand)}
 - 사진 1~2장마다 설명 2~3문장을 붙입니다.
 
 [해시태그]
-- ${input.region ? "지역·" : ""}품목·증상 관련 ${LIMITS.hashtagMin}~${LIMITS.hashtagMax}개. #으로 시작하고 띄어쓰기 없이 씁니다.
+- ${hashtagScope(input)} ${LIMITS.hashtagMin}~${LIMITS.hashtagMax}개. #으로 시작하고 띄어쓰기 없이 씁니다.
 
 ${appealRules(input, brand)}
 
