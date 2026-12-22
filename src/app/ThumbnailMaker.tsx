@@ -167,7 +167,7 @@ export default function ThumbnailMaker({ brand, initial, showBrand }: {
         height={THUMBNAIL_SIZE}
         role="img"
         aria-label={`${brand.name} 썸네일 미리보기`}
-        className="mx-auto block aspect-square w-full max-w-md rounded-lg border border-slate-200 bg-slate-100"
+        className="mx-auto block aspect-square w-full max-w-md"
       />
 
       <fieldset className="space-y-3 rounded-lg border border-slate-200 p-3">

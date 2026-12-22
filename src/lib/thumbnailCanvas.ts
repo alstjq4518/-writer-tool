@@ -17,11 +17,15 @@ export async function loadThumbnailFont(family: string, text: string): Promise<v
   }
 }
 
+/** 사진 위에 얹는 반투명 띠의 높이. 약 11%, 14% */
+const KEVIN_BAND = 120;
+const CHAEUM_BAR = 152;
+
 /** 브랜드별 사진 영역 */
 const PHOTO_RECTS: Record<BrandId, Rect> = {
   danil: { x: 0, y: 0, w: 1080, h: 1080 },
-  chaeum: { x: 0, y: 0, w: 1080, h: 864 },
-  kevin: { x: 0, y: 184, w: 1080, h: 896 },
+  chaeum: { x: 0, y: 0, w: 1080, h: 1080 },
+  kevin: { x: 0, y: 0, w: 1080, h: 1080 },
   doorlockhero: { x: 0, y: 0, w: 1080, h: 842 },
 };
 
@@ -58,6 +62,9 @@ export function randomTone(): Pick<PhotoAdjust, "photoBrightness" | "photoContra
   };
 }
 
+/** 소수점 좌표 때문에 가장자리가 비치지 않도록 사진은 사방 1px 넓게 깔고 영역 밖은 잘라 낸다. */
+const bleed = ({ x, y, w, h }: Rect): Rect => ({ x: x - 1, y: y - 1, w: w + 2, h: h + 2 });
+
 function drawnSize(photo: HTMLImageElement, { w, h }: Rect, zoom: number) {
   const baseScale = Math.max(w / photo.naturalWidth, h / photo.naturalHeight);
   return { drawW: photo.naturalWidth * baseScale * zoom, drawH: photo.naturalHeight * baseScale * zoom };
@@ -65,7 +72,7 @@ function drawnSize(photo: HTMLImageElement, { w, h }: Rect, zoom: number) {
 
 /** 사진 영역 밖으로 남아 움직일 수 있는 길이(px) */
 export function photoSlack(photo: HTMLImageElement, brandId: BrandId, zoom: number): { x: number; y: number } {
-  const rect = PHOTO_RECTS[brandId];
+  const rect = bleed(PHOTO_RECTS[brandId]);
   const { drawW, drawH } = drawnSize(photo, rect, zoom);
   return { x: drawW - rect.w, y: drawH - rect.h };
 }
@@ -77,9 +84,10 @@ function drawPhoto(ctx: Ctx, photo: HTMLImageElement | null, rect: Rect, adjust:
   ctx.rect(x, y, w, h);
   ctx.clip();
   if (photo) {
-    const { drawW, drawH } = drawnSize(photo, rect, adjust.photoZoom);
-    const drawX = x - (drawW - w) * (adjust.photoPosX / 100);
-    const drawY = y - (drawH - h) * (adjust.photoPosY / 100);
+    const cover = bleed(rect);
+    const { drawW, drawH } = drawnSize(photo, cover, adjust.photoZoom);
+    const drawX = cover.x - (drawW - cover.w) * (adjust.photoPosX / 100);
+    const drawY = cover.y - (drawH - cover.h) * (adjust.photoPosY / 100);
     ctx.filter = `brightness(${adjust.photoBrightness}%) contrast(${adjust.photoContrast}%)`;
     ctx.drawImage(photo, drawX, drawY, drawW, drawH);
     ctx.filter = "none";
@@ -110,6 +118,25 @@ function fitSize(ctx: Ctx, lines: string[], font: (size: number) => string, size
   let current = size;
   while (current > 8 && widest(ctx, lines, font, current) > maxWidth) current -= 1;
   return current;
+}
+
+/** 한 줄로 맞춘다. minSize까지 줄여도 넘치면 말줄임한다. */
+function fitLine(
+  ctx: Ctx,
+  text: string,
+  font: (size: number) => string,
+  size: number,
+  minSize: number,
+  maxWidth: number
+): { value: string; size: number } {
+  const fitted = Math.max(minSize, fitSize(ctx, [text], font, size, maxWidth));
+  const chars = Array.from(text);
+  let value = text;
+  while (chars.length && widest(ctx, [value], font, fitted) > maxWidth) {
+    chars.pop();
+    value = `${chars.join("").trimEnd()}…`;
+  }
+  return { value, size: fitted };
 }
 
 /** 넘치면 두 줄로 나눈다. 띄어쓰기가 없으면 글자 단위로 나눈다. */
@@ -211,37 +238,34 @@ export function drawThumbnail(
   }
 
   if (brandId === "chaeum") {
-    const barTop = 864;
+    const barTop = S - CHAEUM_BAR;
     const x = 52;
     const maxWidth = S - x * 2;
-    ctx.fillStyle = "#FFFFFF";
-    ctx.fillRect(0, barTop, S, S - barTop);
-    ctx.fillStyle = "#E8E4DC";
-    ctx.fillRect(0, barTop, S, 1);
+    // 위쪽 경계만 부드럽게 옅어지는 흰 띠. 흐림 효과 없이 투명도만으로 읽히게 한다.
+    const bar = ctx.createLinearGradient(0, barTop, 0, S);
+    bar.addColorStop(0, "rgba(255, 255, 255, 0)");
+    bar.addColorStop(18 / CHAEUM_BAR, "rgba(255, 255, 255, 0.78)");
+    bar.addColorStop(1, "rgba(255, 255, 255, 0.78)");
+    ctx.fillStyle = bar;
+    ctx.fillRect(0, barTop, S, CHAEUM_BAR);
 
-    const category = [text.category.trim(), showBrand ? "채움홈픽스" : ""].filter(Boolean).join(" | ");
-    const titleFont = weight(600);
-    const lines = wrapTwo(ctx, text.title.trim(), titleFont, 42, maxWidth);
-    const size = fitSize(ctx, lines, titleFont, lines.length > 1 ? 38 : 42, maxWidth);
-    const lineHeight = size * 1.3;
-    const categoryHeight = 36;
-    const gap = 10;
-    const blockTop = barTop + (S - barTop - categoryHeight - gap - lineHeight * lines.length) / 2;
-    const categorySize = fitSize(ctx, [category], weight(500), 26, maxWidth);
-    line(category, x, blockTop + categoryHeight / 2, weight(500)(categorySize), "#9A7B56");
-    lines.forEach((l, i) =>
-      line(l, x, blockTop + categoryHeight + gap + lineHeight * (i + 0.5), titleFont(size), "#2A2E33")
-    );
+    const categoryText = [text.category.trim(), showBrand ? "채움홈픽스" : ""].filter(Boolean).join(" | ");
+    const category = fitLine(ctx, categoryText, weight(500), 23, 18, maxWidth);
+    const title = fitLine(ctx, text.title.trim(), weight(600), 42, 30, maxWidth);
+    line(category.value, x, barTop + 47, weight(500)(category.size), "#62686F");
+    line(title.value, x, barTop + 97, weight(600)(title.size), "#2A2E33");
   }
 
   if (brandId === "kevin") {
-    const bandHeight = 184;
-    ctx.fillStyle = "#3D4A44";
-    ctx.fillRect(0, 0, S, bandHeight);
+    ctx.fillStyle = "rgba(34, 44, 40, 0.55)";
+    ctx.fillRect(0, 0, S, KEVIN_BAND);
     const title = text.title.trim();
-    const size = fitSize(ctx, [title], weight(700), 54, S - 104);
+    const size = fitSize(ctx, [title], weight(700), 46, S - 88);
     ctx.textAlign = "center";
-    line(title, S / 2, bandHeight / 2 + 2, weight(700)(size), "#FFFFFF");
+    // 밝은 사진에서도 흰 글자가 묻히지 않게 한다.
+    shadow("rgba(0, 0, 0, 0.5)", 8, 1);
+    line(title, S / 2, KEVIN_BAND / 2 + 2, weight(700)(size), "#FFFFFF");
+    shadow("transparent", 0);
   }
 
   if (brandId === "doorlockhero") {
