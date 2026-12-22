@@ -4,6 +4,7 @@ import {
   HAEYO_ENDING,
   LIMITS,
   NIDA_ENDING,
+  TARGET_REGIONS,
   getBrand,
   type Draft,
   type GenerateInput,
@@ -34,6 +35,12 @@ const PHONE_PATTERNS = [
 
 const CTA_PATTERN =
   /안내\s?글|링크|문의\s?(?:주세요|주시면|하세요|해\s?주|남겨|바랍니다|부탁)|상담\s?(?:신청|문의|받으|주세요|주시면)|사진[^.!?\n]{0,20}(?:보내|전달해|남겨|올려)\s?주(?:세요|시면|시기)|(?:연락|전화)\s?(?:주세요|주시면|바랍니다|부탁)|예약\s?(?:문의|주세요|하세요)|카톡|카카오톡|톡톡|아래\s?글|하단\s?글|참고\s?글/g;
+
+// "허용인지", "사용인" 같은 단어에 걸리지 않도록 단어 첫머리에서만 찾는다.
+const REGION_PATTERN = new RegExp(
+  `(?<![가-힣])(?:${TARGET_REGIONS.flatMap((r) => [r.city, ...r.districts]).join("|")})`,
+  "g"
+);
 
 export function stripPhotoTags(text: string): string {
   return text.replace(PHOTO_TAG, "");
@@ -108,6 +115,16 @@ export function validateDraft(draft: Draft, ctx: GenerateInput): Issue[] {
     const offScope = brand?.offScopeTerms.filter((w) => text.includes(w)) ?? [];
     if (offScope.length) {
       add("WARNING", field, `${brand?.name} 취급 분야가 아닌 단어: ${offScope.join(", ")}`, "해당 단어가 든 표현을 취급 분야에 맞게 고치기");
+    }
+  }
+
+  if (ctx.mode === "info" && ctx.warmup && brand) {
+    for (const field of fields) {
+      const found = findAll(texts[field], REGION_PATTERN);
+      if (texts[field].includes(brand.name)) found.push(brand.name);
+      if (found.length) {
+        add("WARNING", field, `워밍업 정보성 글에 지역명·업체명: ${found.join(", ")}`, "지역명과 업체명을 빼고 문장을 자연스럽게 잇기");
+      }
     }
   }
 

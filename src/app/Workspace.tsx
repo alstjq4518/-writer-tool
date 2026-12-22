@@ -169,7 +169,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     if (mode === "info") {
       input = {
         mode, brandId: brand.id, topic: topic.trim().replace(/\s+/g, " "), itemId: infoItemId,
-        keyword: infoKeyword.trim(), region: infoRegion.trim(), tip: tip.trim(), warmup,
+        keyword: infoKeyword.trim(), region: warmup ? "" : infoRegion.trim(), tip: tip.trim(), warmup,
       };
       if (!input.topic) {
         setErrorMsg("정보성 제목이나 주제를 붙여넣어 주세요.");
@@ -378,7 +378,9 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                     <label className="text-sm font-medium sm:col-span-2">
                       <span className="mb-1 block">세부 지역명</span>
                       <input
-                        value={infoRegion}
+                        value={warmup ? "" : infoRegion}
+                        disabled={warmup}
+                        placeholder={warmup ? "워밍업 모드에서는 지역명을 넣지 않습니다" : ""}
                         onChange={(e) => setInfoRegion(e.target.value)}
                         maxLength={100}
                         className={inputClass}

@@ -42,8 +42,12 @@ async function resolveFastFlashModels(apiKey: string): Promise<string[]> {
 
   try {
     const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`,
-      { cache: "no-store", signal: AbortSignal.timeout(5000) }
+      "https://generativelanguage.googleapis.com/v1beta/models",
+      {
+        cache: "no-store",
+        headers: { "x-goog-api-key": apiKey },
+        signal: AbortSignal.timeout(5000),
+      }
     );
     if (!res.ok) return defaults;
 
@@ -123,9 +127,21 @@ function toDraft(value: unknown): Draft | null {
   };
 }
 
+const TYPO_FIXES: [RegExp, string][] = [
+  [/가스렌지/g, "가스레인지"],
+  [/셋팅/g, "세팅"],
+  [/정성적으로/g, "정상적으로"],
+  [/파오르는/g, "타오르는"],
+  [/가스\s*검기/g, "가스누출탐지기"],
+  [/수명\s*연주/g, "수명 연장"],
+  [/이상징후/g, "이상 징후"],
+  [/찌거기/g, "찌꺼기"],
+];
+
 function parseDraft(text: string): Draft | null {
   try {
-    return toDraft(JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, "")));
+    const json = TYPO_FIXES.reduce((t, [pattern, to]) => t.replace(pattern, to), text);
+    return toDraft(JSON.parse(json.replace(/^```(?:json)?\s*|\s*```$/g, "")));
   } catch {
     return null;
   }
@@ -146,7 +162,8 @@ function parseInput(raw: unknown): GenerateInput | string {
       topic,
       itemId: brand.items.find((i) => i.id === v.itemId)?.id ?? "",
       keyword: str(v.keyword, 50),
-      region: str(v.region, 100),
+      // 워밍업 정보성 글에는 지역명을 넣지 않는다.
+      region: v.warmup === true ? "" : str(v.region, 100),
       tip: str(v.tip),
       warmup: v.warmup === true,
     };
@@ -205,10 +222,10 @@ async function callGemini(apiKey: string, prompt: Prompt, temperature: number): 
   for (const step of plan) {
     try {
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${step.model}:generateContent?key=${apiKey}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${step.model}:generateContent`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
           signal: AbortSignal.timeout(25000),
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: prompt.system }] },
@@ -280,7 +297,7 @@ export async function POST(req: NextRequest) {
       return fail("배정된 업체의 글만 생성할 수 있습니다.", 403);
     }
 
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = (process.env.GEMINI_API_KEY || "").trim();
     if (!apiKey) return fail("GEMINI_API_KEY가 설정되지 않았습니다.", 500);
 
     if (action === "fix") {
