@@ -112,8 +112,7 @@ const GENERIC_PLACE =
 
 /** 위치 칸에서 지역과 일반 명사를 뺀 나머지를 단지명·건물명·도로명으로 본다. 두 글자 이하는 일반 단어와 겹쳐 제외한다. */
 export function findBuildingNames(locationText: string): string[] {
-  const rest = ADDRESS_PATTERNS.reduce((t, p) => t.replace(p, " "), locationText);
-  return rest
+  return locationText
     .split(/[\s,()/]+/)
     .filter((w) => w.length >= 3 && !GENERIC_PLACE.test(w) && !/(?:시|구|동|읍|면|리|도)$/.test(w));
 }
