@@ -41,6 +41,31 @@ export function findRegion(text: string, loose = false): RegionParts {
 
 export const joinRegion = (r: RegionParts) => [r.city, r.district, r.dong].filter(Boolean).join(" ");
 
+/** 동→구→시 순으로 가장 좁은 지역 하나 */
+const nearestRegion = (r: RegionParts) => r.dong || r.district || r.city;
+
+const AREA_NAME = /(?<![가-힣])(?:동백|죽전|광교|판교|위례|신갈|동탄)(?![가-힣])/;
+
+/** 문구에 지역명이 없을 때만 가장 좁은 지역을 앞에 붙인다. */
+export function prefixRegion(phrase: string, parts: RegionParts): string {
+  const near = nearestRegion(parts);
+  const words = phrase.split(/\s+/);
+  const hasRegion =
+    joinRegion(findRegion(phrase)) !== "" ||
+    AREA_NAME.test(phrase) ||
+    [parts.dong, parts.district, parts.city].some((name) => name !== "" && words.includes(name));
+  return near && !hasRegion ? `${near} ${phrase}` : phrase;
+}
+
+/** 시·구 이름이면 끝의 "시/구"를 뗀다. "배수구" 같은 일반 단어와 동 이름은 그대로 둔다. */
+export function stripRegionSuffix(word: string, region: string): string {
+  if (word.length < 3 || !/[시구]$/.test(word)) return word;
+  const isRegion =
+    region.split(/\s+/).includes(word) ||
+    TARGET_REGIONS.some((r) => `${r.city}시` === word || r.districts.includes(word));
+  return isRegion ? word.slice(0, -1) : word;
+}
+
 const COMPLEX_BRAND =
   /[가-힣A-Za-z0-9]*(?:래미안|푸르지오|힐스테이트|롯데캐슬|편한세상|아이파크|더샵|센트레빌|휴먼시아|베르디움|데시앙|스위첸|어울림|두산위브|하늘채|블루밍)[가-힣A-Za-z0-9]*|[가-힣A-Za-z0-9]{1,12}마을/g;
 const BUILDING_SUFFIX = /(?:아파트|빌라|오피스텔|빌딩|타워|맨션|상가|단지)$/;

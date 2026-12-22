@@ -1,5 +1,5 @@
 import { BRANDS, LEGACY_COMPANY_NAMES, guessItem, type Brand, type ServiceItem } from "../config/brands";
-import { findBuildingNames, findRegion, joinRegion } from "./location";
+import { findBuildingNames, findRegion, joinRegion, prefixRegion } from "./location";
 
 export const MEMO_MAX = 3000;
 
@@ -159,16 +159,15 @@ export function resolveMemo(
   const words = parsed.keywordText.split(/\s+/).filter(Boolean);
   let keyword = sanitizeText(manual.keyword);
   if (!keyword) {
-    const near = parts.dong || parts.district || parts.city;
     if (words.length > 0 && words.length <= 3 && !isCompleteTitle(parsed.keywordText)) {
-      keyword = words.join(" ");
+      keyword = prefixRegion(words.join(" "), parts).slice(0, 50);
     } else {
       // 긴 문장을 그대로 반복하면 어색하므로 "언남동 타일 교체"처럼 줄인다.
       const subject = brand.id === "doorlockhero" ? /도어락/ : item?.hint;
       const at = subject ? words.findLastIndex((w) => w.search(subject) >= 0) : -1;
       const fromWords = !isCompleteTitle(parsed.keywordText) && words.length ? words.slice(at >= 0 ? at : -2).slice(0, 2).join(" ") : "";
       const work = fromWords || itemKeyword(item, parsed.cleaned);
-      keyword = work && [near, work].filter(Boolean).join(" ").slice(0, 50);
+      keyword = work && prefixRegion(work, parts).slice(0, 50);
     }
   }
 

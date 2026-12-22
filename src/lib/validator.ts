@@ -11,7 +11,7 @@ import {
   type Draft,
   type GenerateInput,
 } from "../config/brands";
-import { UNIT_PATTERN, publicLocation } from "./location";
+import { UNIT_PATTERN, publicLocation, stripRegionSuffix } from "./location";
 
 export type Severity = "ERROR" | "WARNING" | "INFO";
 export type DraftField = keyof Draft;
@@ -234,8 +234,10 @@ export function validateDraft(draft: Draft, ctx: GenerateInput): Issue[] {
   const words = ctx.keyword.split(/\s+/).filter((w) => w.length >= 2);
   const squash = (t: string) => t.replace(/\s/g, "").toLowerCase();
   const blocks = plainBody.split(/\n\s*\n/).map(squash);
-  const missing = words.filter((w) => !blocks.some((b) => b.includes(squash(w))));
-  const covered = blocks.filter((b) => words.some((w) => b.includes(squash(w)))).length;
+  // "기흥구"는 본문에 "기흥"만 있어도 통과시킨다.
+  const hasWord = (block: string, word: string) => block.includes(squash(stripRegionSuffix(word, ctx.region)));
+  const missing = words.filter((w) => !blocks.some((b) => hasWord(b, w)));
+  const covered = blocks.filter((b) => words.some((w) => hasWord(b, w))).length;
   if (missing.length) {
     add("WARNING", "body", `본문에 없는 키워드 단어: ${missing.join(", ")}`, `${missing.join(", ")}을(를) 본문에 자연스럽게 넣기`);
   } else if (words.length && covered < 2) {
