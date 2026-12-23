@@ -37,6 +37,7 @@ import {
   titleSpaces,
   unconfirmedTerms,
 } from "./bodyRules";
+import { findTip } from "../config/extraTips";
 import { cityOfArea, groupAreas, isNewInstall, isNotEntranceDoor, nearAreas } from "./variation";
 import { UNIT_PATTERN, publicLocation, stripRegionSuffix } from "./location";
 
@@ -463,6 +464,10 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
       if (spacesOut.length) {
         add("WARNING", field, `마무리에 이번 작업과 무관한 공간: ${spacesOut.join(", ")}`, "그 공간을 빼고 이번 작업 공간이나 품목 이름만 쓰기");
       }
+    }
+    const tip = findTip(ctx.brandId, ctx.itemId, ctx.tipId);
+    if (tip && !tip.mention.test(plainBody)) {
+      add("WARNING", "body", `실무 포인트가 본문에 없음: ${tip.label}`, `"${tip.text}"라는 뜻을 일반 안내로 1~2문장만 넣기. 이 현장에서 있었던 일처럼 쓰지 않기`);
     }
     const misordered = misorderedSteps(draft.body);
     if (misordered.length) {

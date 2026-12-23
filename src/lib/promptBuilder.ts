@@ -18,6 +18,7 @@ import { unwrapMobile } from "./mobileFormat";
 import { publicLocation } from "./location";
 import { thumbnailRules } from "./thumbnail";
 import { comparePosition, farewell, photoPhases, titleSpaces } from "./bodyRules";
+import { findTip } from "../config/extraTips";
 import { areaOrder, focusAngle, groupAreas, isNewInstall, isNotEntranceDoor, nearAreas } from "./variation";
 
 /** headings: 응답에서 소제목 줄을 알아볼 때 쓴다. */
@@ -58,11 +59,16 @@ function fixedCombo(input: FieldInput): string {
   const brand = requireBrand(input);
   const opening = SLOTS.A[input.slots.a];
   const angle = focusAngle(input);
+  const tip = findTip(input.brandId, input.itemId, input.tipId);
   return `[이번 글에 확정된 조합] 스스로 고르거나 다른 틀로 바꾸지 않습니다.
 - 소제목 3개: ${photoPhases(input).map((p) => `"${p.heading}"(사진${p.from}~${p.to})`).join(" → ")}. 글자 그대로 씁니다.
 - 도입 시작 방식: ${opening.label}. ${opening.guide}.
 - 강조 관점(focusAngle): ${angle.label}. ${angle.guide}. 메모의 사실은 빠짐없이 쓰되 이 관점과 이어지는 사실을 더 자세히 풀고, 나머지는 짧게 적습니다. 문장 순서는 전체의 절반쯤에만 적용해 같은 문형이 이어지지 않게 합니다. 관점에 맞는 내용이 메모에 없으면 이 현장에서 한 일처럼 꾸미지 말고 일반 기준으로 한두 문장만 씁니다. 메모에 없는 점검, 도구, 고객 후기는 지어내지 않습니다. 관점 이름은 글에 적지 않습니다.
-- 문장 변주: 메모의 문장을 그대로 옮기지 않고 어순과 동의어를 자연스럽게 바꿉니다. 문장 끝 말투, 맞춤법, 제목, 위치, 규격·수치, 핵심 키워드는 바꾸지 않습니다.
+${
+    tip
+      ? `- 일반 실무 포인트(extraTip): "${tip.text}". 본문, Q&A, 마무리 안내 가운데 어울리는 한 곳에 1~2문장으로 딱 한 번 녹여 씁니다. 원고에 이미 있으면 한 번만 남기고, 없으면 한 번 넣습니다. "보통 확인해 두시면 좋은 기준", "상담할 때 자주 궁금해하시는 부분", "사용 전후에 참고할 관리 팁"처럼 어느 현장에나 통하는 안내로 쓰고, 위 문장을 그대로 옮기지 않고 업체 말투로 바꿉니다. 이 현장에서 있었던 일, 고객이 한 말, 이번 현장의 치수나 상태처럼 꾸미지 않습니다. 입력에 없는 내용이라는 이유로 지우지 않습니다.\n`
+      : ""
+  }- 문장 변주: 메모의 문장을 그대로 옮기지 않고 어순과 동의어를 자연스럽게 바꿉니다. 문장 끝 말투, 맞춤법, 제목, 위치, 규격·수치, 핵심 키워드는 바꾸지 않습니다.
 - 마무리 지역 안내 틀: ${areaOrder(input)}.
 - 마무리 취급 범위 문장: "${brand.scopeExamples[input.style.scope]}" 같은 짜임.
 - [전후 비교 사진] 위치: ${comparePosition(input)}.

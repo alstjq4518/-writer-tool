@@ -16,7 +16,8 @@ import {
   type GenerateInput,
   type SlotCombo,
 } from "@/config/brands";
-import { MEMO_MAX, parseMemo, resolveMemo, sanitizeText } from "@/lib/memoParser";
+import { chipsFor, findTip } from "@/config/extraTips";
+import { MEMO_MAX, parseMemo, resolveMemo, sanitizeText, withChips } from "@/lib/memoParser";
 import {
   findDuplicateTopics,
   findSimilarLogs,
@@ -31,7 +32,7 @@ import {
 import { hidesBrandName, type Thumbnail } from "@/lib/thumbnail";
 import { farewell } from "@/lib/bodyRules";
 import { toPlainText } from "@/lib/plainText";
-import { comboCode, focusAngle, loadGenerated, openingsUsedToday, pickStyle, saveGenerated, type GeneratedRecord } from "@/lib/variation";
+import { comboCode, focusAngle, loadGenerated, openingsUsedToday, pickStyle, pickTip, saveGenerated, type GeneratedRecord } from "@/lib/variation";
 import { autoReview, reviewOnce, type Call } from "@/lib/pipeline";
 import { countBodyChars, hasError, validateDraft, type Severity } from "@/lib/validator";
 import ThumbnailMaker from "./ThumbnailMaker";
@@ -118,6 +119,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
   const [itemId, setItemId] = useState("");
   const [keyword, setKeyword] = useState("");
   const [memo, setMemo] = useState("");
+  const [chips, setChips] = useState<string[]>([]);
   const [region, setRegion] = useState("");
   const [slots, setSlots] = useState<SlotCombo>(() => nextSlots(logs, generated, brands[0].id));
   const [slotsPicked, setSlotsPicked] = useState(false);
@@ -147,6 +149,9 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
   );
   const parsedMemo = parseMemo(memo);
   const resolved = resolveMemo(parsedMemo, brand, { itemId, region, keyword });
+  const chipOptions = chipsFor(brand.id, resolved.item?.id ?? "");
+  // 품목이나 업체를 바꾸면 그 품목에 있는 칩만 반영한다.
+  const activeChips = chipOptions.filter((c) => chips.includes(c));
   // 방금 복사한 글 자신은 빼되, 업체를 바꿔 같은 현장을 다시 쓰려 하면 알린다.
   const duplicates = resolved.item
     ? findSimilarLogs(logs, { region: resolved.region, buildings: resolved.buildings, itemId: resolved.item.id }).filter(
@@ -161,6 +166,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
       ? topic.trim() !== ""
       : parsedMemo.cleaned !== "" || facts.symptom.trim() !== "";
   const issues = result ? validateDraft(result.draft, result.input) : [];
+  const resultTip = result?.input.mode === "field" ? findTip(result.input.brandId, result.input.itemId, result.input.tipId) : undefined;
   const blocked = hasError(issues);
   // 현장 사실은 AI가 고치지 못하게 하고, 사용자에게 확인만 받는다.
   const factChecks = issues.filter((i) => i.manual);
@@ -187,8 +193,11 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
 
   const changeMemo = (value: string) => {
     setMemo(value);
+    // 칩은 실제 현장 사실로 들어가므로, 다른 현장의 메모로 바뀌면 고른 것을 지운다.
+    const parsed = parseMemo(value);
+    if (parsed.title !== parsedMemo.title || parsed.locationText !== parsedMemo.locationText || !parsed.cleaned) setChips([]);
     // 메모의 업체명이 새로 바뀐 순간에만 따라간다. 그 뒤 직접 고른 업체는 되돌리지 않는다.
-    const next = brands.find((b) => b.id === parseMemo(value).brand?.id);
+    const next = brands.find((b) => b.id === parsed.brand?.id);
     if (next && next.id !== parsedMemo.brand?.id) selectBrand(next);
   };
 
@@ -236,10 +245,13 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
       // 직접 고른 구성은 그대로 쓰고, 추천 구성은 직전 글과 겹치면 다시 뽑는다.
       const isStale = !slotsPicked && repeatsLast(records, brand.id, slots);
       input = {
-        mode, brandId: brand.id, memo: resolved.memo, itemId: resolved.item?.id ?? "",
+        mode, brandId: brand.id, memo: withChips(resolved.memo, activeChips), itemId: resolved.item?.id ?? "",
         title: resolved.title, keyword: resolved.keyword, region: resolved.region, location: resolved.location, area: resolved.area,
         facts: Object.fromEntries(FACT_FIELDS.map((f) => [f.key, sanitizeText(facts[f.key])])) as Facts,
-        photoCount, slots: isStale ? nextSlots(logs, records, brand.id) : slots, style: pickStyle(records, brand.id), warmup,
+        photoCount, slots: isStale ? nextSlots(logs, records, brand.id) : slots, style: pickStyle(records, brand.id),
+        // 직접 고른 현장 상황이 있으면 그 사실을 쓰고, 없으면 일반 실무 포인트를 넣는다.
+        tipId: activeChips.length ? "" : pickTip(records, { brandId: brand.id, itemId: resolved.item?.id ?? "", text: `${resolved.title}\n${resolved.memo}` }),
+        warmup,
       };
     }
     await runPipeline(input, resolved.buildings);
@@ -251,7 +263,12 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     const { input, buildings } = result;
     const records = latestRecords();
     await runPipeline(
-      { ...input, slots: nextSlots(logs, records, input.brandId), style: pickStyle(records, input.brandId) },
+      {
+        ...input,
+        slots: nextSlots(logs, records, input.brandId),
+        style: pickStyle(records, input.brandId),
+        tipId: input.tipId && pickTip(records, { brandId: input.brandId, itemId: input.itemId, text: `${input.title}\n${input.memo}` }),
+      },
       buildings
     );
   };
@@ -269,7 +286,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
       return;
     }
     if (input.mode === "field") {
-      const records = saveGenerated(latestRecords(), input.brandId, input.slots, input.style);
+      const records = saveGenerated(latestRecords(), input);
       setGenerated(records);
       if (input.brandId === brand.id) recommend(records, brand.id);
     }
@@ -524,6 +541,35 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                   />
                 </label>
 
+                {chipOptions.length > 0 && (
+                  <fieldset>
+                    <legend className="mb-1.5 text-xs font-semibold text-slate-700">
+                      현장 상황{" "}
+                      <span className="font-normal text-slate-500">
+                        (선택. 실제로 맞는 것만 누르세요. 안 고르면 일반 실무 포인트가 들어갑니다)
+                      </span>
+                    </legend>
+                    <div className="flex flex-wrap gap-1.5">
+                      {chipOptions.map((chip) => {
+                        const active = activeChips.includes(chip);
+                        return (
+                          <button
+                            key={chip}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => setChips(active ? chips.filter((c) => c !== chip) : [...chips, chip])}
+                            className={`rounded-full border px-2.5 py-1 text-xs cursor-pointer ${
+                              active ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                            }`}
+                          >
+                            {chip}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+                )}
+
                 {parsedMemo.cleaned && (
                   <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
                     <p>지역: {resolved.region || "찾지 못함 (지역명 없이 작성)"}</p>
@@ -715,6 +761,10 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                     <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-800">{result.review}</span>
                   )}
                 </p>
+
+                {resultTip && (
+                  <p className="text-xs text-slate-500">이번 글의 실무 포인트: {resultTip.label}</p>
+                )}
 
                 {factChecks.map((issue) => (
                   <p key={issue.message} className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">

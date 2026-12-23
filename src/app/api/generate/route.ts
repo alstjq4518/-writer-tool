@@ -11,7 +11,8 @@ import {
   type FieldInput,
   type GenerateInput,
 } from "@/config/brands";
-import { MEMO_MAX, sanitizeText } from "@/lib/memoParser";
+import { findTip } from "@/config/extraTips";
+import { MEMO_SENT_MAX, sanitizeText } from "@/lib/memoParser";
 import { resolveServiceArea } from "@/lib/serviceArea";
 import { formatForMobile } from "@/lib/mobileFormat";
 import { buildDraftPrompt, buildReviewPrompt, type Prompt } from "@/lib/promptBuilder";
@@ -151,7 +152,7 @@ function parseInput(raw: unknown): GenerateInput | string {
 
   // 업체명과 금지 표현은 화면에서 지우고 보내지만, AI에 넘기기 전에 서버에서 한 번 더 걸러낸다.
   const safe = (value: unknown, max?: number) => sanitizeText(str(value, max));
-  const memo = safe(v.memo, MEMO_MAX);
+  const memo = safe(v.memo, MEMO_SENT_MAX);
   const region = safe(v.region, 100);
 
   const rawFacts = (v.facts ?? {}) as Record<string, unknown>;
@@ -190,6 +191,8 @@ function parseInput(raw: unknown): GenerateInput | string {
     photoCount,
     slots: { a: slots.a, b: slots.b, c: slots.c },
     style: toStyle(v.style, brand.id, `${title}\n${memo}`),
+    // 문구가 아니라 id만 받아, 정해 둔 포인트 밖의 내용이 지시문에 들어가지 않게 한다.
+    tipId: findTip(brand.id, item?.id ?? "", str(v.tipId, 50))?.id ?? "",
     warmup: v.warmup === true,
   };
 }

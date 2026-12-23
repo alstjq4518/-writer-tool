@@ -460,6 +460,8 @@ export type FieldInput = {
   photoCount: number;
   slots: SlotCombo;
   style: Style;
+  /** 글에 녹여 쓸 일반 실무 포인트의 id. 현장 상황 칩을 골랐거나 품목을 모르면 빈 문자열 */
+  tipId: string;
   warmup: boolean;
 };
 

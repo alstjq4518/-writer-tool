@@ -1,4 +1,5 @@
 import { getBrand, type BrandId, focusAngles, type FieldInput, type FocusAngle, type SlotA, type SlotCombo, type Style } from "../config/brands";
+import { tipsFor } from "../config/extraTips";
 
 const STORAGE_KEY = "writer_style_history";
 /** 업체마다 남겨 두는 최근 글 수 */
@@ -14,7 +15,7 @@ const SHARED_KEYS: (keyof Style)[] = ["heading", "angle"];
 const OFFSET: Record<BrandId, number> = { danil: 0, chaeum: 1, kevin: 2, doorlockhero: 3 };
 
 /** 생성할 때마다 남기는 기록. 복사하지 않은 글도 포함한다. */
-export type GeneratedRecord = { brandId: BrandId; day: string; slots: SlotCombo; style: Style };
+export type GeneratedRecord = { brandId: BrandId; day: string; slots: SlotCombo; style: Style; tipId?: string };
 
 const today = () => new Date().toLocaleDateString("sv-SE");
 
@@ -87,8 +88,32 @@ export function pickStyle(records: GeneratedRecord[], brandId: BrandId, random: 
   return Object.fromEntries(KEYS.map((k) => [k, pick(k)])) as Style;
 }
 
-export function saveGenerated(records: GeneratedRecord[], brandId: BrandId, slots: SlotCombo, style: Style): GeneratedRecord[] {
-  const all = [...records, { brandId, day: today(), slots, style }];
+/** 다시 고르지 않을 최근 실무 포인트 수 */
+const RECENT_TIPS = 3;
+
+/** 품목에 맞는 일반 실무 포인트를 뽑는다. 같은 업체의 최근 포인트를 빼고 무작위로 고르며, 맞는 것이 없으면 빈 문자열이다. */
+export function pickTip(
+  records: GeneratedRecord[],
+  target: { brandId: BrandId; itemId: string; text: string },
+  random: () => number = Math.random
+): string {
+  const ids = tipsFor(target.brandId, target.itemId, target.text).map((t) => t.id);
+  if (!ids.length) return "";
+  // 후보가 적으면 둘은 남도록 제외 수를 줄이되, 직전 포인트는 항상 뺀다.
+  const avoid = Math.max(1, Math.min(RECENT_TIPS, ids.length - 2));
+  const used = records.filter((r) => r.brandId === target.brandId).flatMap((r) => r.tipId ?? []).filter((id) => ids.includes(id));
+  const fresh = ids.filter((id) => !used.slice(-avoid).includes(id));
+  const allowed = fresh.length ? fresh : ids;
+  const day = today();
+  const others = getHomeRivals(target.brandId).map((id) => records.findLast((r) => r.brandId === id && r.day === day)?.tipId);
+  const apart = allowed.filter((id) => !others.includes(id));
+  const pool = apart.length ? apart : allowed;
+  return pool[Math.floor(random() * pool.length)];
+}
+
+export function saveGenerated(records: GeneratedRecord[], input: FieldInput): GeneratedRecord[] {
+  const { brandId, slots, style, tipId } = input;
+  const all = [...records, { brandId, day: today(), slots, style, tipId }];
   const next = all.filter((r, i) => all.slice(i).filter((l) => l.brandId === r.brandId).length <= HISTORY_PER_BRAND);
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(next));

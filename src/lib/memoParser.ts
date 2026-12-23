@@ -4,6 +4,8 @@ import { BRANDS, LEGACY_COMPANY_NAMES, guessItem, type Brand, type ServiceItem }
 import { findBuildingNames, findRegion, joinRegion, prefixRegion } from "./location";
 
 export const MEMO_MAX = 3000;
+/** 서버가 받는 메모 길이. 항목 이름과 현장 상황 칩이 덧붙은 만큼 여유를 둔다. */
+export const MEMO_SENT_MAX = MEMO_MAX + 300;
 
 type LabelKind = "title" | "keyword" | "time" | "people" | "location" | "detail" | "item" | "company";
 
@@ -112,6 +114,10 @@ export function parseMemo(raw: string): ParsedMemo {
 
   return { brand, foreignCompany, title, keywordText, locationText, cleaned };
 }
+
+/** 고른 현장 상황을 메모 끝에 사실로 덧붙인다. */
+export const withChips = (memo: string, chips: string[]) =>
+  chips.length ? [memo, `현장 상황: ${chips.join(", ")}`].filter(Boolean).join("\n") : memo;
 
 /** 조사나 서술형이 있으면 문장형, 명사만 이어지면 키워드 나열로 본다. */
 function isCompleteTitle(text: string): boolean {
