@@ -16,13 +16,20 @@ import {
 import { countBodyChars, redactPhoneNumbers, type Issue } from "./validator";
 import { unwrapMobile } from "./mobileFormat";
 import { publicLocation } from "./location";
+import { infoCardRules } from "./infoCards";
 import { thumbnailRules } from "./thumbnail";
 import { comparePosition, farewell, photoPhases, titleSpaces } from "./bodyRules";
 import { findTip } from "../config/extraTips";
 import { areaOrder, focusAngle, groupAreas, isNewInstall, isNotEntranceDoor, nearAreas } from "./variation";
 
 /** headings: 응답에서 소제목 줄을 알아볼 때 쓴다. */
-export type Prompt = { system: string; user: string; headings: string[] };
+export type Prompt = {
+  system: string;
+  user: string;
+  headings: string[];
+  /** 응답 형식이 깨져도 본문을 건져 쓸지 (정보성 글 초안만) */
+  keepsPartial?: boolean;
+};
 
 const headingsOf = (input: GenerateInput) =>
   input.mode === "field" ? photoPhases(input).map((p) => p.heading) : [];
@@ -52,7 +59,7 @@ const TAG_RULE =
   "태그 하나는 실제로 검색할 법한 2~3단어입니다. 예: #언남동타일교체, #기흥구타일시공, #600각타일교체. #언남동타일교체방문점검, #600각타일교체업체, #용인언남바닥타일처럼 네 단어 이상을 이어 붙이지 않습니다.";
 
 const countBasis = (input: GenerateInput) =>
-  input.mode === "field" ? "공백을 포함하고 [사진N] 태그와 해시태그를 뺀 기준으로" : "공백과 [사진N] 태그를 뺀 기준으로";
+  input.mode === "field" ? "공백을 포함하고 [사진N] 태그와 해시태그를 뺀 기준으로" : "공백과 {설명 카드 1} 같은 위치 태그를 뺀 기준으로";
 
 /** 코드가 정한 이번 글의 조합. 초안, 검수, 재보완에 똑같이 넘겨 단계마다 틀이 바뀌지 않게 한다. */
 function fixedCombo(input: FieldInput): string {
@@ -266,23 +273,27 @@ ${brandSection(brand)}
   }${input.warmup ? "" : `\n- ctaLine: 업체 지침은 "${brand.ctaGuide}".`}
 
 [본문]
-- 공백과 [사진N] 태그를 제외하고 ${BODY_RANGE.info.min}~${BODY_RANGE.info.max}자. 최대 ${BODY_RANGE.info.hardMax}자를 넘기지 않습니다.
+- 공백과 { } 위치 태그를 제외하고 ${BODY_RANGE.info.min}~${BODY_RANGE.info.max}자. 최대 ${BODY_RANGE.info.hardMax}자를 넘기지 않습니다.
 - ${
     input.keyword ? `핵심 키워드의 단어(${input.keyword.split(/\s+/).join(", ")})를` : "제목/주제의 주요 단어를"
   } 여러 문단에 자연스럽게 나눠 씁니다. 같은 문구를 통째로 반복하지 않습니다.
 - 1~2문장마다 문단을 끊고, 문단 사이는 빈 줄로 띄웁니다. 한 문장은 60자 안팎으로 짧게 씁니다.
 - 줄 길이는 프로그램이 맞추므로 문장 중간에서 줄을 바꾸지 않습니다. 소제목은 위아래를 빈 줄로 띄운 단독 줄에 쓰고 마침표를 붙이지 않습니다.
 - 같은 핵심 표현이나 뜻이 비슷한 문장을 연달아 쓰지 않습니다. 예: "줄눈재가 빈틈없이 채워져야"를 말만 바꿔 되풀이하지 않습니다. 이미 말한 내용은 다시 설명하지 말고 다음 단계나 다른 관리 포인트로 넘어갑니다.
-- 사진 태그는 [사진1: 장면] 형태로 단독 줄에 씁니다. 주제에 필요한 만큼 ${LIMITS.infoPhotoMin}~${LIMITS.infoPhotoMax}개를 1번부터 순서대로 넣고, 관련 설명 가까이에 둡니다.
+- 이미지 자리는 중괄호 위치 태그로만 표시하고, 태그는 위아래를 빈 줄로 띄운 단독 줄에 씁니다. 태그 안에 설명을 덧붙이지 않습니다.
+- {썸네일}은 본문 맨 첫 줄에 한 번. {설명 카드 1}${input.cardCount === 1 ? "은" : ", {설명 카드 2}는"} infoCards에 만든 카드 수와 똑같이, 그 카드가 다루는 문단 바로 뒤에 둡니다. {실제 사진 1}은 증상이나 확인 부위를 설명한 문단 뒤에 두고, 꼭 필요할 때만 {실제 사진 2}까지 씁니다.
+- 태그끼리 붙이지 않고, 소제목 바로 뒤나 목록 중간에 두지 않습니다. [사진1: ...] 형태는 쓰지 않습니다.
 
 [해시태그]
 - 제목/주제의 품목·증상·상황 관련 ${LIMITS.hashtagMin}~${LIMITS.hashtagMax}개${input.region ? "(지역 포함)" : ""}. #으로 시작하고 띄어쓰기 없이 씁니다.
 
 ${commonRules(input)}
 
+${infoCardRules(input)}
+
 ${thumbnailRules(input)}`;
 
-  return { system, user: redactPhoneNumbers(inputSummary(input)), headings: [] };
+  return { system, user: redactPhoneNumbers(inputSummary(input)), headings: [], keepsPartial: true };
 }
 
 function buildFieldPrompt(input: FieldInput): Prompt {
@@ -344,7 +355,9 @@ export function buildReviewPrompt(input: GenerateInput, draft: Draft, issues: Is
   const range = BODY_RANGE[input.mode];
   const chars = countBodyChars(draft.body, input.mode);
   const photos =
-    input.mode === "info" ? `${LIMITS.infoPhotoMin}~${LIMITS.infoPhotoMax}개` : `${input.photoCount}개`;
+    input.mode === "info"
+      ? "{썸네일}, {설명 카드 n}, {실제 사진 n} 위치 태그는 글자와 위치를 그대로 두고, 새로 만들거나 지우지 않습니다."
+      : `사진 태그는 ${input.photoCount}개와 번호 순서를 유지합니다.`;
   const length =
     chars < range.min
       ? `${range.min}자보다 짧습니다. 독자가 판단할 때 쓰는 일반 기준(예: 부분 교체가 가능한 경우와 범위를 넓혀야 하는 경우)을 도입부나 설명이 적은 곳에 보태 ${range.min}~${range.max}자로 맞춥니다. 이 현장에서 있었던 일처럼 꾸미지 않고, 이미 한 말을 되풀이하지 않습니다.`
@@ -361,7 +374,7 @@ export function buildReviewPrompt(input: GenerateInput, draft: Draft, issues: Is
 4. 구어, 방어적 표현, 과장. 예: "대충 덮지 않고", "마음 놓이고 편안한", "~실 때, 편하실 때"처럼 겹친 말, "확실하게 방지", "전혀 생기지 않도록".
 5. 입력에 없는 도구, 장비, 공법, 수치, 고객 대화, 후기. 있으면 지웁니다.
 6. 같은 뜻을 되풀이한 문장과 어느 글에나 쓸 수 있는 추상적인 문장. 되풀이한 말은 처음 한 번만 남기고, 추상적인 말은 입력의 규격·조건으로 바꿉니다.
-7. ${input.mode === "field" ? "소제목, 도입 시작 방식, 지역 안내, [전후 비교 사진] 위치가 확정된 조합과 같은지. 사진 장면이 실제 시공 순서와 뒤바뀌지 않았는지, 마무리 순서와 해시태그가 아래 규칙과 맞는지." : "소제목과 사진 순서가 자연스러운지."}
+7. ${input.mode === "field" ? "소제목, 도입 시작 방식, 지역 안내, [전후 비교 사진] 위치가 확정된 조합과 같은지. 사진 장면이 실제 시공 순서와 뒤바뀌지 않았는지, 마무리 순서와 해시태그가 아래 규칙과 맞는지." : "소제목 순서가 자연스러운지."}
 8. 아래 "걸린 항목"을 모두 해결했는지.`
       : `[보완 범위] 이미 검수를 마친 원고입니다. 아래 "걸린 항목"만 고치고 나머지 문장은 그대로 둡니다.`;
 
@@ -372,7 +385,7 @@ ${input.mode === "field" ? `${fixedCombo(input)}\n\n` : ""}${task}
 [편집 원칙]
 - 문제가 없는 문장은 그대로 둡니다. 문장 중간에서 줄을 바꾸지 않습니다.
 - 본문은 ${countBasis(input)} 현재 ${chars}자로, ${length}
-- 사진 태그는 ${photos}와 번호 순서를 유지합니다.${
+- ${photos}${
     input.keyword ? ` 핵심 키워드의 단어(${input.keyword.split(/\s+/).join(", ")})는 여러 문단에 남겨 둡니다.` : ""
   }
 - 입력에 적힌 사실, 위치, 규격은 바꾸지 않습니다. 제목과 입력이 서로 달라 보여도 추측으로 맞추지 않습니다.

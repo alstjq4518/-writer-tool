@@ -1,11 +1,9 @@
 import type { BrandId } from "../config/brands";
+import type { Ctx, Rect } from "./canvasText";
 import type { Thumbnail } from "./thumbnail";
 
 export const THUMBNAIL_SIZE = 1080;
 const S = THUMBNAIL_SIZE;
-
-type Ctx = CanvasRenderingContext2D;
-type Rect = { x: number; y: number; w: number; h: number };
 
 /** crop은 원본에서 실제로 쓰는 영역이다. */
 export type PhotoSource = { image: HTMLImageElement; crop: Rect; trimmed: boolean };
@@ -77,8 +75,8 @@ const CHAEUM_BAR = 259;
 /** 띠에서 사진 쪽 경계가 서서히 투명해지는 구간의 비율 */
 const BAND_FADE = 0.17;
 
-/** 브랜드별 사진 영역 */
-const PHOTO_RECTS: Record<BrandId, Rect> = {
+/** 기존 기본형의 브랜드별 사진 영역 */
+export const PHOTO_RECTS: Record<BrandId, Rect> = {
   danil: { x: 0, y: 0, w: 1080, h: 1080 },
   chaeum: { x: 0, y: 0, w: 1080, h: 1080 },
   kevin: { x: 0, y: 0, w: 1080, h: 1080 },
@@ -127,13 +125,13 @@ function drawnSize({ crop }: PhotoSource, { w, h }: Rect, zoom: number) {
 }
 
 /** 사진 영역 밖으로 남아 움직일 수 있는 길이(px) */
-export function photoSlack(photo: PhotoSource, brandId: BrandId, zoom: number): { x: number; y: number } {
-  const rect = bleed(PHOTO_RECTS[brandId]);
+export function photoSlack(photo: PhotoSource, area: Rect, zoom: number): { x: number; y: number } {
+  const rect = bleed(area);
   const { drawW, drawH } = drawnSize(photo, rect, zoom);
   return { x: drawW - rect.w, y: drawH - rect.h };
 }
 
-function drawPhoto(ctx: Ctx, photo: PhotoSource | null, rect: Rect, adjust: PhotoAdjust) {
+export function drawPhoto(ctx: Ctx, photo: PhotoSource | null, rect: Rect, adjust: PhotoAdjust) {
   const { x, y, w, h } = rect;
   ctx.save();
   ctx.beginPath();
@@ -212,6 +210,7 @@ function wrapTwo(ctx: Ctx, text: string, font: (size: number) => string, size: n
   return best;
 }
 
+/** 기존 기본형 디자인 (1080×1080) */
 export function drawThumbnail(
   canvas: HTMLCanvasElement,
   brandId: BrandId,
@@ -223,6 +222,8 @@ export function drawThumbnail(
 ) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
+  if (canvas.width !== S) canvas.width = S;
+  if (canvas.height !== S) canvas.height = S;
   const weight = (w: number) => (size: number) => `${w} ${size}px ${family}`;
 
   ctx.save();
@@ -321,17 +322,16 @@ export function drawThumbnail(
     ctx.fillStyle = band;
     ctx.fillRect(0, 0, S, KEVIN_BAND);
 
-    // 입력칸의 '제목 | 케빈홈픽스'를 두 줄로 나눈다. 업체명을 지웠거나 숨기는 글이면 제목만 그린다.
-    const [, title, name = ""] = text.title.trim().match(/^(.*?)\s*\|?\s*(케빈홈픽스)?$/) ?? ["", text.title.trim()];
+    const title = text.title.trim();
     const size = fitSize(ctx, [title], weight(700), 60, S - 120);
-    const nameSize = showBrand && name ? Math.round(size * 0.65) : 0;
+    const nameSize = showBrand ? Math.round(size * 0.65) : 0;
     const gap = nameSize ? 18 : 0;
     const top = 101 - (size + gap + nameSize) / 2;
     ctx.textAlign = "center";
     // 밝은 사진에서도 흰 글자가 묻히지 않게 한다.
     shadow("rgba(0, 0, 0, 0.5)", 8, 1);
     line(title, S / 2, top + size / 2, weight(700)(size), "#FFFFFF");
-    if (nameSize) line(name, S / 2, top + size + gap + nameSize / 2, weight(500)(nameSize), "rgba(255, 255, 255, 0.88)");
+    if (nameSize) line("케빈홈픽스", S / 2, top + size + gap + nameSize / 2, weight(500)(nameSize), "rgba(255, 255, 255, 0.88)");
     shadow("transparent", 0);
   }
 
@@ -357,11 +357,10 @@ export function drawThumbnail(
   ctx.restore();
 }
 
-/** `${업체명}_${제목 10자 이내 또는 YYYYMMDD-HHmm}_썸네일.jpg` */
-export function thumbnailFileName(brandName: string, text: Thumbnail, now: Date = new Date()): string {
-  const title = (text.title || `${text.titleLine1}${text.titleLine2}`).split("|")[0];
+/** `${업체명}_${제목 10자 이내 또는 YYYYMMDD-HHmm}_썸네일.확장자` */
+export function thumbnailFileName(brandName: string, title: string, extension: "png" | "jpg", now: Date = new Date()): string {
   const summary = Array.from(title.replace(/[^\p{L}\p{N}]/gu, "")).slice(0, 10).join("");
   const pad = (n: number) => String(n).padStart(2, "0");
   const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
-  return `${brandName}_${summary || stamp}_썸네일.jpg`;
+  return `${brandName}_${summary || stamp}_썸네일.${extension}`;
 }

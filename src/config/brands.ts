@@ -438,8 +438,6 @@ export const LIMITS = {
   photoMin: 4,
   photoMax: 15,
   photoDefault: 10,
-  infoPhotoMin: 3,
-  infoPhotoMax: 8,
   hashtagMin: 5,
   hashtagMax: 8,
   /** 제목에 지역명이 없는 글의 지역 태그 수 */
@@ -483,6 +481,8 @@ export type InfoInput = {
   keyword: string;
   region: string;
   tip: string;
+  /** 설명 카드 수. 0이면 AI가 1~2장 중에서 정한다. */
+  cardCount: 0 | 1 | 2;
   warmup: boolean;
 };
 

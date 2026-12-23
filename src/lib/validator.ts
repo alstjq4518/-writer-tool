@@ -16,7 +16,7 @@ import { isRegionWord, mentionedAreas, regionTags } from "./serviceArea";
 import { splitSentences, unwrapMobile } from "./mobileFormat";
 import {
   AWKWARD,
-  clumsyTags,
+  checkTags,
   doubledWords,
   misorderedSteps,
   unrelatedSpaces,
@@ -38,6 +38,7 @@ import {
 } from "./bodyRules";
 import { findTip } from "../config/extraTips";
 import { cityOfArea, groupAreas, isNewInstall, isNotEntranceDoor, nearAreas } from "./variation";
+import { SLOT_TAG } from "./slotTags";
 import { UNIT_PATTERN, publicLocation, stripRegionSuffix } from "./location";
 
 export type Severity = "ERROR" | "WARNING" | "INFO";
@@ -75,16 +76,16 @@ const CTA_PATTERN =
   /안내\s?글|링크|문의\s?(?:주세요|주시면|하세요|해\s?주|남겨|바랍니다|부탁)|상담\s?(?:신청|문의|받으|주세요|주시면)|사진[^.!?\n]{0,20}(?:보내|전달해|남겨|올려)\s?주(?:세요|시면|시기)|(?:연락|전화)\s?(?:주세요|주시면|바랍니다|부탁)|예약\s?(?:문의|주세요|하세요)|카톡|카카오톡|톡톡|아래\s?글|하단\s?글|참고\s?글/g;
 
 // "허용인지", "사용인" 같은 단어에 걸리지 않도록 단어 첫머리에서만 찾는다.
-const REGION_PATTERN = new RegExp(
+export const REGION_PATTERN = new RegExp(
   `(?<![가-힣])(?:${TARGET_REGIONS.flatMap((r) => [r.city, ...r.districts]).join("|")})`,
   "g"
 );
 
 export function stripPhotoTags(text: string): string {
-  return text.replace(PHOTO_TAG, "").replace(COMPARE_TAG, "");
+  return text.replace(PHOTO_TAG, "").replace(COMPARE_TAG, "").replace(SLOT_TAG, "");
 }
 
-/** [사진N] 태그를 뺀 글자 수. 현장 글은 공백을 포함하고(줄바꿈은 공백 1자), 정보성 글은 뺀다. */
+/** [사진N]과 {설명 카드 n} 같은 태그를 뺀 글자 수. 현장 글은 공백을 포함하고(줄바꿈은 공백 1자), 정보성 글은 뺀다. */
 export function countBodyChars(body: string, mode: GenerateInput["mode"]): number {
   return stripPhotoTags(body).replace(/\s+/g, mode === "field" ? " " : "").trim().length;
 }
@@ -259,12 +260,7 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
 
   // 5. 사진
   const photos = Array.from(draft.body.matchAll(PHOTO_TAG));
-  const { infoPhotoMin, infoPhotoMax } = LIMITS;
-  if (ctx.mode === "info") {
-    if (photos.length < infoPhotoMin || photos.length > infoPhotoMax) {
-      add("WARNING", "body", `사진 태그 ${photos.length}개 (기준 ${infoPhotoMin}~${infoPhotoMax}장)`, `[사진N: 장면] 태그를 ${infoPhotoMin}~${infoPhotoMax}개로 맞추기`);
-    }
-  } else if (photos.length !== ctx.photoCount) {
+  if (ctx.mode === "field" && photos.length !== ctx.photoCount) {
     add("WARNING", "body", `사진 태그 ${photos.length}개 (요청 ${ctx.photoCount}장)`, `[사진N: 장면] 태그를 정확히 ${ctx.photoCount}개로 맞추기`);
   }
   if (photos.some((p, i) => Number(p[1]) !== i + 1)) {
@@ -502,7 +498,10 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
       add("WARNING", "hashtags", `지역 태그 ${tags.length}개: ${tags.join(", ")}`, `지역 태그를 ${LIMITS.wideRegionTagMax}개 이하로 줄이고 품목·증상·시공 태그로 바꾸기`);
     }
   }
-  const clumsy = clumsyTags(draft.hashtags);
+  const { clumsy, long, repeated, symbols } = checkTags(draft.hashtags);
+  if (repeated.length) add("WARNING", "hashtags", `중복 태그: ${repeated.join(", ")}`, "같은 태그는 하나만 남기고 다른 관련 태그로 바꾸기");
+  if (symbols.length) add("WARNING", "hashtags", `공백이나 특수문자가 든 태그: ${symbols.join(", ")}`, "글자와 숫자만 남기기");
+  if (long.length) add("INFO", "hashtags", `조금 긴 태그: ${long.join(", ")}`, "12자 이하로 줄이기");
   if (clumsy.length) {
     add("WARNING", "hashtags", `단어를 무리하게 이어 붙인 태그: ${clumsy.join(", ")}`, "실제로 검색할 법한 2~3단어 태그로 줄이기. 예: #언남동타일교체, #600각타일교체");
   }

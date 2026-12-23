@@ -8,9 +8,13 @@ import {
   type Draft,
   type GenerateInput,
 } from "../config/brands";
+import { getVisualPreset } from "../config/brandVisualPresets";
 import { redactPhoneNumbers } from "./validator";
 
-/** 브랜드마다 쓰는 필드가 다르며, 쓰지 않는 필드는 빈 값이다. */
+/**
+ * 브랜드 프리셋은 태그와 두 줄 제목을, 기존 기본형은 브랜드마다 아래 SPECS의 필드를 쓴다.
+ * 업체를 바꿔도 바로 그릴 수 있도록 모든 필드를 채워 둔다.
+ */
 export type Thumbnail = {
   tags: string[];
   titleLine1: string;
@@ -30,17 +34,20 @@ type ThumbnailSpec = {
 };
 
 const TAG_COUNT = 3;
-const KEVIN_SUFFIX = " | 케빈홈픽스";
+/** 브랜드 프리셋 디자인이 쓰는 문구. 모든 업체가 같다. */
+export const PRESET_FIELDS: ThumbnailSpec["fields"] = [
+  { key: "titleLine1", label: "제목 첫째 줄" },
+  { key: "titleLine2", label: "제목 둘째 줄" },
+];
+const PRESET_GUIDE = `- tags: 정확히 ${TAG_COUNT}개. 각 4~8자, 품목·증상 중심. 지역명은 꼭 필요할 때만 최대 1개.
+- titleLine1, titleLine2: 두 줄로 이어지는 제목. 각 8~12자.`;
 
+/** 기존 기본형 디자인의 문구 */
 export const THUMBNAIL_SPECS: Record<BrandId, ThumbnailSpec> = {
   danil: {
     tagCount: TAG_COUNT,
-    fields: [
-      { key: "titleLine1", label: "제목 첫째 줄" },
-      { key: "titleLine2", label: "제목 둘째 줄" },
-    ],
-    guide: `- tags: 정확히 ${TAG_COUNT}개. 각 4~8자, 품목·증상 중심. 지역명은 꼭 필요할 때만 최대 1개.
-- titleLine1, titleLine2: 두 줄로 이어지는 제목. 각 8~12자.`,
+    fields: PRESET_FIELDS,
+    guide: "",
   },
   chaeum: {
     tagCount: 0,
@@ -67,11 +74,23 @@ export const THUMBNAIL_SPECS: Record<BrandId, ThumbnailSpec> = {
   },
 };
 
+export type ThumbnailDesign = "preset" | "classic";
+
+/** 디자인에 따라 화면에 보이고 이미지에 그려지는 입력칸 */
+export function thumbnailFields(brandId: BrandId, design: ThumbnailDesign): { hasTags: boolean; fields: ThumbnailSpec["fields"] } {
+  return design === "preset"
+    ? { hasTags: getVisualPreset(brandId).thumbnail.usesTags, fields: PRESET_FIELDS }
+    : { hasTags: THUMBNAIL_SPECS[brandId].tagCount > 0, fields: THUMBNAIL_SPECS[brandId].fields };
+}
+
+export function thumbnailTexts(text: Thumbnail, brandId: BrandId, design: ThumbnailDesign): string[] {
+  const { hasTags, fields } = thumbnailFields(brandId, design);
+  return [...(hasTags ? text.tags : []), ...fields.map((f) => text[f.key])];
+}
+
 export function thumbnailSchema(brandId: BrandId) {
-  const spec = THUMBNAIL_SPECS[brandId];
-  const properties: Record<string, object> = {};
-  if (spec.tagCount) properties.tags = { type: "ARRAY", items: { type: "STRING" } };
-  for (const f of spec.fields) properties[f.key] = { type: "STRING" };
+  const properties: Record<string, object> = { tags: { type: "ARRAY", items: { type: "STRING" } } };
+  for (const f of [...PRESET_FIELDS, ...THUMBNAIL_SPECS[brandId].fields]) properties[f.key] = { type: "STRING" };
   return { type: "OBJECT", properties, required: Object.keys(properties) };
 }
 
@@ -83,7 +102,7 @@ export function hidesBrandName(input: GenerateInput): boolean {
 export function thumbnailRules(input: GenerateInput): string {
   return `[썸네일 문구]
 - 같은 JSON에 thumbnail 객체를 함께 출력합니다. 대표 이미지에 얹을 짧은 문구입니다.
-${THUMBNAIL_SPECS[input.brandId].guide}
+${[PRESET_GUIDE, THUMBNAIL_SPECS[input.brandId].guide].filter(Boolean).join("\n")}
 - 형식 예를 그대로 베끼지 말고, 이번에 입력된 작업·주제에 맞춰 새로 씁니다.
 - 전화번호, 카톡 ID, "최저가", "1위", "무료 견적" 같은 홍보·과장 문구를 쓰지 않습니다.
 - "철거" 대신 "교체", "분리", "정비"로 씁니다. 위의 사실 원칙과 금지 항목도 그대로 적용합니다.${
@@ -154,26 +173,30 @@ export function resolveThumbnail(raw: unknown, input: GenerateInput, draft: Draf
   const fallback = buildFallback(input, draft);
   const result: Thumbnail = { tags: [], titleLine1: "", titleLine2: "", category: "", title: "", subtitle: "" };
 
-  if (spec.tagCount) {
-    const tags = Array.isArray(source.tags) ? source.tags.map((t) => clean(t, 12).replace(/^#/, "")).filter(Boolean) : [];
-    result.tags = Array.from(new Set([...tags, ...fallback.tags])).slice(0, spec.tagCount);
-  }
+  const tags = Array.isArray(source.tags) ? source.tags.map((t) => clean(t, 12).replace(/^#/, "")).filter(Boolean) : [];
+  result.tags = Array.from(new Set([...tags, ...fallback.tags])).slice(0, TAG_COUNT);
   // 두 줄 제목은 한 줄만 바꾸면 말이 이어지지 않으므로 전체를 함께 바꾼다.
-  const values = spec.fields.map((f) => clean(source[f.key]));
-  const isPair = input.brandId === "danil";
-  const useFallback = isPair && values.some((v) => !v);
-  spec.fields.forEach((f, i) => {
-    result[f.key] = useFallback ? fallback[f.key] : values[i] || fallback[f.key];
-  });
+  const lines = [clean(source.titleLine1), clean(source.titleLine2)];
+  [result.titleLine1, result.titleLine2] = lines.every(Boolean) ? lines : [fallback.titleLine1, fallback.titleLine2];
+  // 이 업체가 쓰지 않는 필드는 업체를 바꿔 볼 때를 위해 두 줄 제목과 태그로 채운다.
+  const derived = {
+    title: `${result.titleLine1} ${result.titleLine2}`.trim(),
+    category: result.tags[0] || fallback.category,
+    subtitle: result.tags.slice(0, 2).join(" · ") || fallback.subtitle,
+  };
+  for (const key of ["category", "title", "subtitle"] as const) {
+    result[key] = spec.fields.some((f) => f.key === key) ? clean(source[key]) || fallback[key] : derived[key];
+  }
 
   if (hidesBrandName(input)) {
     const name = getBrand(input.brandId)?.name ?? "";
     const strip = (t: string) =>
       t.replaceAll(name, "").replace(/\s+/g, " ").replace(/^[\s|·]+|[\s|·]+$/g, "");
     result.tags = result.tags.map(strip).filter(Boolean);
-    for (const f of spec.fields) result[f.key] = strip(result[f.key]);
-  } else if (input.brandId === "kevin") {
-    result.title = result.title.replace(/\s*\|?\s*케빈홈픽스\s*$/, "") + KEVIN_SUFFIX;
+    for (const key of ["titleLine1", "titleLine2", "category", "title", "subtitle"] as const) result[key] = strip(result[key]);
+  } else {
+    // 업체명은 그릴 때 붙인다.
+    result.title = result.title.replace(/\s*\|?\s*케빈홈픽스\s*$/, "");
   }
   return result;
 }

@@ -1,3 +1,5 @@
+import { SLOT_TAG } from "./slotTags";
+
 /** 네이버 모바일 화면 기준 한 줄 길이 (공백 포함) */
 const LINE_MIN = 15;
 const LINE_IDEAL = 19;
@@ -20,6 +22,7 @@ function parseBlocks(body: string, headings: string[] = []): Block[] {
   const paragraphs = body
     .replace(/\r\n?/g, "\n")
     .replace(PHOTO_TAG_LINE, (tag) => `\n\n${tag}\n\n`)
+    .replace(SLOT_TAG, (tag) => `\n\n${tag}\n\n`)
     .split(/\n\s*\n/);
 
   for (const paragraph of paragraphs) {
@@ -35,7 +38,7 @@ function parseBlocks(body: string, headings: string[] = []): Block[] {
       // 뒤에 줄바꿈되지 않은 긴 문장이 이어질 때만 소제목으로 본다.
       const isHeading =
         i === 0 && plain && (lines.length === 1 || headings.includes(line) || lines.slice(1).some((l) => lengthOf(l) > 30));
-      if (isHeading || /^\[(?:사진\s*\d+|전후 비교 사진)[^\]]*\]$/.test(line) || /^#[^\s#]/.test(line)) {
+      if (isHeading || /^(?:\[(?:사진\s*\d+|전후 비교 사진)[^\]]*\]|\{[^{}]*\})$/.test(line) || /^#[^\s#]/.test(line)) {
         flush();
         blocks.push({ kind: "fixed", text: line });
         return;

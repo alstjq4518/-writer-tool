@@ -5,7 +5,6 @@ import {
   SLOTS,
   getBrand,
   getBrandByRole,
-  type BrandId,
   type Draft,
   type Facts,
   type FieldInput,
@@ -17,6 +16,8 @@ import { resolveServiceArea } from "@/lib/serviceArea";
 import { formatForMobile } from "@/lib/mobileFormat";
 import { buildDraftPrompt, buildReviewPrompt, type Prompt } from "@/lib/promptBuilder";
 import { toStyle } from "@/lib/variation";
+import { INFO_VISUAL_SCHEMA, parseCards } from "@/lib/infoCards";
+import { keepSlots, normalizeSlots, type PhotoGuide } from "@/lib/slotTags";
 import { resolveThumbnail, thumbnailSchema } from "@/lib/thumbnail";
 import { TYPOS, farewell, stripTail } from "@/lib/bodyRules";
 import { findRegression, fixableIssues, validateDraft } from "@/lib/validator";
@@ -76,11 +77,15 @@ const DRAFT_SCHEMA = {
   required: ["body", "ctaLine", "hashtags"],
 };
 
-const withThumbnail = (brandId: BrandId) => ({
-  ...DRAFT_SCHEMA,
-  properties: { ...DRAFT_SCHEMA.properties, thumbnail: thumbnailSchema(brandId) },
-  required: [...DRAFT_SCHEMA.required, "thumbnail"],
-});
+/** 초안에는 썸네일 문구를, 정보성 글에는 설명 카드와 실제 사진 안내까지 함께 받는다. */
+const generateSchema = ({ brandId, mode }: GenerateInput) => {
+  const visuals = { thumbnail: thumbnailSchema(brandId), ...(mode === "info" ? INFO_VISUAL_SCHEMA : {}) };
+  return {
+    ...DRAFT_SCHEMA,
+    properties: { ...DRAFT_SCHEMA.properties, ...visuals },
+    required: [...DRAFT_SCHEMA.required, ...Object.keys(visuals)],
+  };
+};
 
 const str = (value: unknown, max = 500) => (typeof value === "string" ? value.trim().slice(0, max) : "");
 
@@ -115,15 +120,41 @@ const TEXT_FIXES: [RegExp, string][] = [
   [/철거/g, "분리"],
 ];
 
-function parseDraft(text: string, headings: string[]): { draft: Draft; thumbnail: unknown } | null {
+/** raw는 AI 응답 원본이라 썸네일·카드로 쓰기 전에 정리해야 한다. salvaged는 형식이 깨져 본문만 건진 경우다. */
+type Parsed = { draft: Draft; raw: Record<string, unknown>; salvaged?: boolean };
+
+const polish = (draft: Draft, headings: string[]): Draft => ({
+  ...draft,
+  body: formatForMobile(stripTail(draft.body), headings),
+  ctaLine: stripTail(draft.ctaLine),
+});
+
+function parseDraft(text: string, headings: string[]): Parsed | null {
   try {
     const json = TEXT_FIXES.reduce((t, [pattern, to]) => t.replace(pattern, to), text);
     const parsed = JSON.parse(json.replace(/^```(?:json)?\s*|\s*```$/g, ""));
     const draft = toDraft(parsed);
-    return draft && { draft: { ...draft, body: formatForMobile(stripTail(draft.body), headings), ctaLine: stripTail(draft.ctaLine) }, thumbnail: parsed.thumbnail };
+    return draft && { draft: polish(draft, headings), raw: parsed };
   } catch {
     return null;
   }
+}
+
+/** JSON이 깨졌거나 예전처럼 글만 온 응답에서 본문만이라도 건진다. */
+function salvageDraft(text: string): Parsed | null {
+  const fixed = TEXT_FIXES.reduce((t, [pattern, to]) => t.replace(pattern, to), text);
+  let body = fixed.trim();
+  // "{썸네일}"로 시작하는 일반 글과 구분하려고 여는 괄호 뒤의 따옴표까지 본다.
+  if (/^(?:```(?:json)?\s*)?\{\s*"/.test(body)) {
+    try {
+      body = JSON.parse(`"${fixed.match(/"body"\s*:\s*"((?:[^"\\]|\\.)*)/)?.[1] ?? ""}"`);
+    } catch {
+      return null;
+    }
+  }
+  // 너무 짧으면 오류 문구이거나 앞부분만 온 것이다.
+  if (body.length < 300) return null;
+  return { draft: polish({ title: "", body, ctaLine: "", farewell: "", hashtags: [] }, []), raw: {}, salvaged: true };
 }
 
 /** 요청 본문을 검증한다. 문제가 있으면 사용자에게 보여줄 메시지를 돌려준다. */
@@ -144,6 +175,7 @@ function parseInput(raw: unknown): GenerateInput | string {
       // 워밍업 정보성 글에는 지역명을 넣지 않는다.
       region: v.warmup === true ? "" : str(v.region, 100),
       tip: str(v.tip),
+      cardCount: v.cardCount === 1 || v.cardCount === 2 ? v.cardCount : 0,
       warmup: v.warmup === true,
     };
   }
@@ -198,14 +230,13 @@ function parseInput(raw: unknown): GenerateInput | string {
   };
 }
 
-/** thumbnail은 AI가 준 원본이라 resolveThumbnail로 정리해서 써야 한다. */
-type GeminiResult = { draft: Draft; thumbnail: unknown } | { error: string; status: number; detail?: string };
+type GeminiResult = Parsed | { error: string; status: number; detail?: string };
 
 // maxDuration(60초) 안에서 예비 모델까지 쓸 수 있도록 시간을 나눈다.
 const TOTAL_BUDGET = 56000;
 /** 단계별 설정. 추론 단계가 높을수록 지시를 잘 지키지만 느리므로, 규칙을 전수 확인하는 검수에만 MEDIUM을 쓴다. */
 const STAGES: Record<Stage, { thinkingLevel: "LOW" | "MEDIUM"; attemptTimeout: number; maxOutputTokens: number }> = {
-  draft: { thinkingLevel: "LOW", attemptTimeout: 34000, maxOutputTokens: 8192 },
+  draft: { thinkingLevel: "LOW", attemptTimeout: 34000, maxOutputTokens: 12288 },
   review: { thinkingLevel: "MEDIUM", attemptTimeout: 42000, maxOutputTokens: 16384 },
 };
 /** 뒤에 남은 예비 모델마다 남겨 둘 시간 (최대 2개분) */
@@ -225,6 +256,8 @@ type Failure = {
   label: string;
   /** fallback: 다음 예비 모델로 전환, stop: 모델을 바꿔도 소용없는 오류 */
   next: "fallback" | "stop";
+  /** 형식이 깨진 정보성 초안에서 건진 본문. 예비 모델까지 모두 실패했을 때만 쓴다. */
+  salvaged?: Parsed | null;
 };
 
 /** 구글 오류 메시지를 짧게 줄이고 API 키로 보이는 값은 가린다. */
@@ -271,7 +304,7 @@ async function requestDraft(
   stage: Stage,
   prompt: Prompt,
   responseSchema: object
-): Promise<{ draft: Draft; thumbnail: unknown } | Failure> {
+): Promise<Parsed | Failure> {
   try {
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: "POST",
@@ -312,6 +345,7 @@ async function requestDraft(
       status: 502,
       label: `형식 오류 ${finish}`,
       next: "fallback",
+      salvaged: prompt.keepsPartial ? salvageDraft(text) : null,
     };
   } catch (e) {
     if (e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError")) {
@@ -338,6 +372,7 @@ async function callGemini(
   const models = resolveModels(stage);
   const tried: { model: string; label: string }[] = [];
   let failure: Failure | null = null;
+  let salvaged: Parsed | null = null;
 
   for (const [index, model] of models.entries()) {
     const remaining = deadline - Date.now();
@@ -347,10 +382,12 @@ async function callGemini(
     const result = await requestDraft(apiKey, model, timeout, stage, prompt, responseSchema);
     if (!("error" in result)) return result;
     failure = result;
+    salvaged ??= result.salvaged ?? null;
     tried.push({ model, label: result.label });
     if (result.next === "stop") break;
   }
 
+  if (salvaged) return salvaged;
   if (!failure) return { error: "호출할 AI 모델이 없습니다.", status: 500 };
   const detail = `[시도 모델: ${tried.map((t) => t.model).join(" → ")} / 상태: ${tried.map((t) => t.label).join(" → ")}]`;
   console.error("Gemini 호출 실패", detail, failure.error);
@@ -402,7 +439,8 @@ export async function POST(req: NextRequest) {
 
       // 걸린 항목만 보완할 때는 지적되지 않은 필드를 AI가 바꿨더라도 원본을 유지한다.
       const touched = new Set<keyof Draft>(scope === "full" ? ["body", "ctaLine", "hashtags"] : issues.map((i) => i.field));
-      const fixed = result.draft;
+      // 정보성 글의 이미지 위치 태그는 검수 과정에서 바뀌거나 사라져도 원래대로 되돌린다.
+      const fixed = input.mode === "info" ? { ...result.draft, body: keepSlots(draft.body, result.draft.body) } : result.draft;
       // 교정하면서 본문이 불어나거나 없던 사실이 붙으면 원래 본문을 지킨다.
       const regression = touched.has("body") ? findRegression(draft.body, fixed.body, input) : null;
       const merged: Draft = {
@@ -418,12 +456,22 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const result = await callGemini(apiKey, "draft", buildDraftPrompt(input), withThumbnail(input.brandId));
+    const result = await callGemini(apiKey, "draft", buildDraftPrompt(input), generateSchema(input));
     if ("error" in result) return fail(result.error, result.status, result.detail);
     const draft: Draft = { ...result.draft, title: input.mode === "info" ? input.topic : input.title, farewell: farewell(input) };
+    if (input.warmup) draft.ctaLine = "";
+    const thumbnail = resolveThumbnail(result.raw.thumbnail, input, draft);
+    if (input.mode === "field") return NextResponse.json({ draft, thumbnail });
+
+    const guides = (Array.isArray(result.raw.realPhotoGuides) ? result.raw.realPhotoGuides : [])
+      .map((g): PhotoGuide => ({ slot: str(g?.slot, 40), guide: str(g?.guide, 120) }));
+    const visuals = normalizeSlots(draft.body, parseCards(result.raw.infoCards, input.cardCount || 2), guides);
     return NextResponse.json({
-      draft: input.warmup ? { ...draft, ctaLine: "" } : draft,
-      thumbnail: resolveThumbnail(result.thumbnail, input, draft),
+      draft: { ...draft, body: visuals.body },
+      thumbnail,
+      infoCards: visuals.cards,
+      photoGuides: visuals.guides,
+      notice: result.salvaged ? "AI 응답 형식이 깨져 본문만 가져왔습니다. 설명 카드는 직접 추가하고, 유도 멘트와 해시태그를 확인해 주세요." : undefined,
     });
   } catch (e) {
     return fail(e instanceof Error ? e.message : "서버 오류", 500);

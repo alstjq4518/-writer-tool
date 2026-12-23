@@ -14,6 +14,7 @@ import {
   type Draft,
   type Facts,
   type GenerateInput,
+  type InfoInput,
   type SlotCombo,
 } from "@/config/brands";
 import { chipsFor, findTip } from "@/config/extraTips";
@@ -29,15 +30,21 @@ import {
   saveLog,
   type GenerationLog,
 } from "@/lib/slotRotation";
-import { hidesBrandName, type Thumbnail } from "@/lib/thumbnail";
+import { getVisualPreset } from "@/config/brandVisualPresets";
+import { checkCardSlots, checkImageText, type ImageIssue } from "@/lib/imageText";
+import { CARD_MAX, cardTexts, emptyCard, type InfoCard } from "@/lib/infoCards";
+import { addCardSlot, removeCardSlot, slotsIn, type PhotoGuide } from "@/lib/slotTags";
+import { hidesBrandName, thumbnailTexts, type Thumbnail, type ThumbnailDesign } from "@/lib/thumbnail";
 import { farewell } from "@/lib/bodyRules";
 import { toPlainText } from "@/lib/plainText";
 import { comboCode, focusAngle, loadGenerated, openingsUsedToday, pickFarewell, pickStyle, pickTip, saveGenerated, updateFarewell, type GeneratedRecord } from "@/lib/variation";
 import { autoReview, reviewOnce, type Call } from "@/lib/pipeline";
 import { countBodyChars, hasError, validateDraft, type Severity } from "@/lib/validator";
+import InfoCardMaker from "./InfoCardMaker";
 import ThumbnailMaker from "./ThumbnailMaker";
 
 const WARMUP_KEY = "writer_warmup_brands";
+const COPY_SLOTS_KEY = "writer_copy_slots";
 const WARMUP_POSTS = 10;
 const MEMO_PLACEHOLDER = `제목 / 핵심키워드: 기흥 언남동 거실 주방 바닥 타일 교체
 작업 시간: 5시간
@@ -79,6 +86,8 @@ const BUSY_LABEL: Record<Exclude<Busy, "">, string> = {
   recheck: "AI 검수 중...",
 };
 
+const CARD_COUNTS: [InfoInput["cardCount"], string][] = [[0, "자동 1~2장"], [1, "1장"], [2, "2장"]];
+
 const newResultId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
 /** 생성 당시의 입력을 함께 보관해 이후 폼을 바꿔도 검수 기준이 흔들리지 않게 한다. */
@@ -87,6 +96,9 @@ type Result = {
   input: GenerateInput;
   draft: Draft;
   thumbnail: Thumbnail;
+  /** 정보성 글의 설명 카드. 순서가 {설명 카드 n}의 번호다. */
+  cards: InfoCard[];
+  guides: PhotoGuide[];
   /** 중복 비교용 단지명·건물명 */
   buildings: string[];
   /** 검수 완료 배지 문구. 아직 끝나지 않았으면 빈 문자열 */
@@ -99,6 +111,15 @@ function loadWarmup(): Partial<Record<BrandId, boolean>> {
     return typeof parsed === "object" && parsed !== null ? parsed : {};
   } catch {
     return {};
+  }
+}
+
+/** 위치 태그를 포함해 복사할지. 저장한 적이 없으면 포함한다. */
+function loadCopySlots(): boolean {
+  try {
+    return localStorage.getItem(COPY_SLOTS_KEY) !== "false";
+  } catch {
+    return true;
   }
 }
 
@@ -132,6 +153,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
   const [infoKeyword, setInfoKeyword] = useState("");
   const [infoRegion, setInfoRegion] = useState("");
   const [tip, setTip] = useState("");
+  const [cardCount, setCardCount] = useState<InfoInput["cardCount"]>(0);
 
   const [result, setResult] = useState<Result | null>(null);
   const [busy, setBusy] = useState<Busy>("");
@@ -139,6 +161,8 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
   const [errorMsg, setErrorMsg] = useState("");
   const [mobileView, setMobileView] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [copySlots, setCopySlots] = useState(loadCopySlots);
+  const [design, setDesign] = useState<ThumbnailDesign>("preset");
 
   const warmup = warmupByBrand[brand.id] ?? false;
   const brandLogCount = [...logs, ...infoLogs].filter((l) => l.brandId === brand.id).length;
@@ -172,6 +196,23 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
   // 현장 사실은 AI가 고치지 못하게 하고, 사용자에게 확인만 받는다.
   const factChecks = issues.filter((i) => i.manual);
   const listed = issues.filter((i) => !i.manual);
+
+  // 위치 태그 안내, 단색 배경, 설명 카드는 정보성 글 탭에서 정보성 글을 볼 때만 보인다.
+  const infoResult = mode === "info" && result?.input.mode === "info" ? { ...result, input: result.input } : null;
+  const imageContext = {
+    brandId: brand.id,
+    topic: result ? `${result.draft.title}\n${result.input.mode === "info" ? result.input.topic : result.input.memo}` : "",
+    hidesBrand: result ? hidesBrandName(result.input) : false,
+  };
+  const thumbnailIssues = result ? checkImageText(thumbnailTexts(result.thumbnail, brand.id, design), imageContext) : [];
+  const cardIssues = infoResult?.cards.map((c) => checkImageText(cardTexts(c), imageContext)) ?? [];
+  const slotIssues = infoResult ? checkCardSlots(infoResult.draft.body, infoResult.cards.length, infoResult.input.cardCount) : [];
+  const imageIssues: (ImageIssue & { where: string })[] = [
+    ...thumbnailIssues.map((i) => ({ ...i, where: "썸네일" })),
+    ...cardIssues.flatMap((list, n) => list.map((i) => ({ ...i, where: `설명 카드 ${n + 1}` }))),
+    ...slotIssues.map((i) => ({ ...i, where: "설명 카드" })),
+  ];
+  const guides = infoResult?.guides.filter((g) => slotsIn(infoResult.draft.body).includes(g.slot)) ?? [];
 
   const recommend = (records: GeneratedRecord[], brandId: BrandId, copied = logs) => {
     setSlots(nextSlots(copied, records, brandId));
@@ -235,7 +276,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     if (mode === "info") {
       input = {
         mode, brandId: brand.id, topic: topic.trim().replace(/\s+/g, " "), itemId: infoItemId,
-        keyword: infoKeyword.trim(), region: warmup ? "" : infoRegion.trim(), tip: tip.trim(), warmup,
+        keyword: infoKeyword.trim(), region: warmup ? "" : infoRegion.trim(), tip: tip.trim(), cardCount, warmup,
       };
       if (!input.topic) {
         setErrorMsg("정보성 제목이나 주제를 붙여넣어 주세요.");
@@ -293,17 +334,20 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     }
     // 뒤 단계가 실패해도 초안이 남도록 먼저 화면에 띄운다.
     const base: Result = {
-      id: newResultId(), input, draft: reply.draft, thumbnail: reply.thumbnail, buildings, review: "",
+      id: newResultId(), input, draft: reply.draft, thumbnail: reply.thumbnail,
+      cards: reply.infoCards ?? [], guides: reply.photoGuides ?? [], buildings, review: "",
     };
     setResult(base);
     setCopied(false);
     setBusy("review");
+    // 검수하는 동안 고친 썸네일·카드 문구가 사라지지 않게 글과 배지만 바꾼다.
+    const update = (patch: Partial<Result>) => setResult((now) => (now?.id === base.id ? { ...now, ...patch } : now));
     const reviewed = await autoReview(request, input, reply.draft, (draft) => {
-      setResult({ ...base, draft });
+      update({ draft });
       setBusy("final");
     });
-    setResult({ ...base, draft: reviewed.draft, review: reviewed.ok ? `자동 검수 완료(재보완 ${reviewed.retries}회)` : "" });
-    setErrorMsg(reviewed.message);
+    update({ draft: reviewed.draft, review: reviewed.ok ? `자동 검수 완료(재보완 ${reviewed.retries}회)` : "" });
+    setErrorMsg([reply.notice, reviewed.message].filter(Boolean).join("\n"));
     setBusy("");
   };
 
@@ -313,7 +357,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     setCheckNote("");
     setBusy("recheck");
     const { draft, ok, message } = await reviewOnce(request, result.input, result.draft, "full");
-    setResult({ ...result, draft, review: ok ? "AI 다시 검수 완료" : result.review });
+    setResult((now) => now && { ...now, draft, review: ok ? "AI 다시 검수 완료" : now.review });
     setErrorMsg(message);
     setCopied(false);
     setBusy("");
@@ -322,7 +366,8 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
   /** 검수 결과는 글을 고칠 때마다 다시 계산되므로, 지금 원고 기준의 건수를 알려 준다. */
   const handleCheck = () => {
     if (!result) return;
-    const count = validateDraft(result.draft, result.input).filter((i) => i.severity !== "INFO").length;
+    const count = validateDraft(result.draft, result.input).filter((i) => i.severity !== "INFO").length
+      + imageIssues.filter((i) => i.severity !== "INFO").length;
     setCheckNote(`${new Date().toLocaleTimeString("ko-KR")} 기준: ${count ? `확인할 항목 ${count}건` : "경고 없음"}`);
   };
 
@@ -331,6 +376,34 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     setResult({ ...result, draft: { ...result.draft, ...patch } });
     setCheckNote("");
     setCopied(false);
+  };
+
+  const editCards = (cards: InfoCard[], body?: string) => {
+    if (!result) return;
+    setResult({ ...result, cards, draft: body === undefined ? result.draft : { ...result.draft, body } });
+    setCheckNote("");
+    if (body !== undefined) setCopied(false);
+  };
+
+  const addCard = () => {
+    if (!result || result.cards.length >= CARD_MAX) return;
+    const cards = [...result.cards, emptyCard(newResultId())];
+    editCards(cards, addCardSlot(result.draft.body, cards.length));
+  };
+
+  const removeCard = (index: number) => {
+    if (!result) return;
+    editCards(result.cards.filter((_, i) => i !== index), removeCardSlot(result.draft.body, index + 1));
+  };
+
+  const toggleCopySlots = (on: boolean) => {
+    setCopySlots(on);
+    setCopied(false);
+    try {
+      localStorage.setItem(COPY_SLOTS_KEY, String(on));
+    } catch {
+      // 저장하지 못해도 이번 화면에서는 고른 대로 복사한다.
+    }
   };
 
   /** API를 부르지 않고 끝인사만 바꾼다. */
@@ -360,7 +433,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     if (!result || blocked) return;
     setErrorMsg("");
     try {
-      await navigator.clipboard.writeText(toPlainText(result.draft));
+      await navigator.clipboard.writeText(toPlainText(result.draft, result.input.mode === "field" || copySlots));
     } catch {
       setErrorMsg("클립보드에 복사하지 못했습니다. 브라우저의 클립보드 권한을 확인하세요.");
       return;
@@ -537,6 +610,16 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                         onChange={(e) => setTip(e.target.value)}
                         className={inputClass}
                       />
+                    </label>
+                    <label className="text-sm font-medium">
+                      <span className="mb-1 block">설명 카드 수</span>
+                      <select
+                        value={cardCount}
+                        onChange={(e) => setCardCount(Number(e.target.value) as InfoInput["cardCount"])}
+                        className={inputClass}
+                      >
+                        {CARD_COUNTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                      </select>
                     </label>
                   </div>
                 </details>
@@ -811,7 +894,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
 
                 <div>
                   <h2 className="mb-2 text-sm font-semibold">검수 결과</h2>
-                  {listed.length === 0 ? (
+                  {listed.length + imageIssues.length === 0 ? (
                     <p className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
                       위반 항목이 없습니다.
                     </p>
@@ -820,6 +903,12 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                       {listed.map((issue, i) => (
                         <li key={i} className={`rounded-lg border px-3 py-2 text-xs ${SEVERITY_STYLE[issue.severity]}`}>
                           <span className="font-bold">{issue.severity}</span> {FIELD_LABEL[issue.field]}: {issue.message}
+                        </li>
+                      ))}
+                      {imageIssues.map((issue, i) => (
+                        <li key={`image-${i}`} className={`rounded-lg border px-3 py-2 text-xs ${SEVERITY_STYLE[issue.severity]}`}>
+                          <span className="font-bold">{issue.severity}</span> {issue.where}: {issue.message}
+                          {issue.severity === "ERROR" && " (이 이미지만 저장이 막힙니다)"}
                         </li>
                       ))}
                     </ul>
@@ -850,7 +939,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                     <span className="mb-2 block">
                       본문{" "}
                       <span className="font-normal text-slate-500">
-                        ({result.input.mode === "field" ? "공백 포함, 사진 태그 제외" : "공백·사진 태그 제외"}{" "}
+                        ({result.input.mode === "field" ? "공백 포함, 사진 태그 제외" : "공백·위치 태그 제외"}{" "}
                         {countBodyChars(result.draft.body, result.input.mode).toLocaleString()}자)
                       </span>
                     </span>
@@ -870,6 +959,29 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                     />
                     모바일 폭·가운데 정렬로 보기 (정렬은 복사되지 않습니다)
                   </label>
+                  {infoResult && (
+                    <div className="space-y-2 text-xs text-slate-600">
+                      <label className="flex cursor-pointer items-start gap-2">
+                        <input
+                          type="checkbox"
+                          checked={copySlots}
+                          onChange={(e) => toggleCopySlots(e.target.checked)}
+                          className="mt-0.5 accent-slate-900"
+                        />
+                        <span>
+                          {"복사 시 이미지 위치 태그({썸네일}/{설명 카드}/{실제 사진}) 포함"}
+                          {copySlots && <span className="block text-amber-800">발행 전 위치 태그를 이미지로 교체하세요</span>}
+                        </span>
+                      </label>
+                      {guides.length > 0 && (
+                        <ul className="rounded-lg bg-slate-50 p-3">
+                          {guides.map((g) => (
+                            <li key={g.slot}><span className="font-semibold">{g.slot}</span> {g.guide}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
 
                   <label className="block text-sm font-semibold">
                     <span className="mb-2 block">링크 카드용 유도 멘트</span>
@@ -931,12 +1043,35 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                   </div>
                 )}
 
+                {brand.id !== result.input.brandId && (
+                  <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+                    이 글은 {getBrand(result.input.brandId)?.name} 글인데 아래 이미지는 지금 선택한 {brand.name} 디자인입니다. 저장하기 전에 업체를 확인하세요.
+                  </p>
+                )}
                 <ThumbnailMaker
                   key={result.id}
-                  brand={getBrand(result.input.brandId) ?? brand}
-                  initial={result.thumbnail}
+                  brand={brand}
+                  text={result.thumbnail}
+                  onText={(thumbnail) => setResult({ ...result, thumbnail })}
+                  design={design}
+                  onDesign={setDesign}
+                  issues={thumbnailIssues}
                   showBrand={!hidesBrandName(result.input)}
+                  allowSolid={infoResult !== null}
                 />
+                {infoResult && (
+                  <InfoCardMaker
+                    key={`cards-${result.id}`}
+                    brandName={brand.name}
+                    preset={getVisualPreset(brand.name)}
+                    cards={infoResult.cards}
+                    issues={cardIssues}
+                    busy={busy !== ""}
+                    onChange={(index, card) => editCards(infoResult.cards.map((c, i) => (i === index ? card : c)))}
+                    onAdd={addCard}
+                    onRemove={removeCard}
+                  />
+                )}
               </>
             )}
           </section>

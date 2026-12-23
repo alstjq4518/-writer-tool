@@ -266,7 +266,10 @@ const TAG_WORDS = (
   .split(" ")
   .sort((a, b) => b.length - a.length);
 const TAG_WORD_MAX = 3;
-const TAG_LENGTH_MAX = 12;
+/** 이 길이까지는 자연스러운 복합어로 본다. */
+const TAG_LENGTH_OK = 12;
+const TAG_LENGTH_MAX = 15;
+const TAG_REGION = /^(?:용인|수원|성남|화성|서울|경기|[가-힣]{1,3}\d?[시구동읍면])/;
 
 function countTagWords(tag: string): number {
   let rest = tag.replace(/^#/, "");
@@ -289,9 +292,19 @@ function countTagWords(tag: string): number {
   return count + Math.ceil(unknown / 3);
 }
 
-/** 단어를 무리하게 이어 붙인 해시태그 */
-export const clumsyTags = (tags: string[]) =>
-  tags.filter((t) => countTagWords(t) > TAG_WORD_MAX || t.replace(/^#/, "").length > TAG_LENGTH_MAX);
+/** 해시태그를 문제별로 나눈다. #벽타일부분교체처럼 12자 이하인 복합어는 단어 수가 많아도 넘어간다. */
+export function checkTags(tags: string[]): { clumsy: string[]; long: string[]; repeated: string[]; symbols: string[] } {
+  const names = tags.map((t) => t.replace(/^#/, ""));
+  const isClumsy = (name: string) =>
+    name.length >= TAG_LENGTH_MAX || (TAG_REGION.test(name) && countTagWords(name) > TAG_WORD_MAX);
+  const show = (list: string[]) => Array.from(new Set(list)).map((name) => `#${name}`);
+  return {
+    clumsy: show(names.filter(isClumsy)),
+    long: show(names.filter((n) => n.length > TAG_LENGTH_OK && !isClumsy(n))),
+    repeated: show(names.filter((n, i) => names.indexOf(n) !== i)),
+    symbols: show(names.filter((n) => /[^\p{L}\p{N}_]/u.test(n))),
+  };
+}
 
 /** 제목에 공간이 둘 이상 있을 때, 작업 내용에 적힌 것과 적히지 않은 것으로 나눈다. */
 export function titleSpaces(input: GenerateInput): { worked: RegExp[]; unknown: string[] } {
