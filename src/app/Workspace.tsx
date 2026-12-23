@@ -32,7 +32,7 @@ import {
 import { hidesBrandName, type Thumbnail } from "@/lib/thumbnail";
 import { farewell } from "@/lib/bodyRules";
 import { toPlainText } from "@/lib/plainText";
-import { comboCode, focusAngle, loadGenerated, openingsUsedToday, pickStyle, pickTip, saveGenerated, type GeneratedRecord } from "@/lib/variation";
+import { comboCode, focusAngle, loadGenerated, openingsUsedToday, pickFarewell, pickStyle, pickTip, saveGenerated, updateFarewell, type GeneratedRecord } from "@/lib/variation";
 import { autoReview, reviewOnce, type Call } from "@/lib/pipeline";
 import { countBodyChars, hasError, validateDraft, type Severity } from "@/lib/validator";
 import ThumbnailMaker from "./ThumbnailMaker";
@@ -63,6 +63,7 @@ const FIELD_LABEL: Record<keyof Draft, string> = {
   title: "제목",
   body: "본문",
   ctaLine: "유도 멘트",
+  farewell: "끝인사",
   hashtags: "해시태그",
 };
 
@@ -332,6 +333,19 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     setCopied(false);
   };
 
+  /** API를 부르지 않고 끝인사만 바꾼다. */
+  const changeFarewell = () => {
+    if (result?.input.mode !== "field") return;
+    const { input } = result;
+    const records = latestRecords();
+    const index = pickFarewell(records, input);
+    const next: GenerateInput = { ...input, style: { ...input.style, farewell: index } };
+    setGenerated(updateFarewell(records, input, index));
+    setResult({ ...result, input: next, draft: { ...result.draft, farewell: farewell(next) } });
+    setCheckNote("");
+    setCopied(false);
+  };
+
   const handleCopyTitle = async () => {
     if (!result || blocked) return;
     setErrorMsg("");
@@ -346,7 +360,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     if (!result || blocked) return;
     setErrorMsg("");
     try {
-      await navigator.clipboard.writeText(toPlainText(result.draft, result.input));
+      await navigator.clipboard.writeText(toPlainText(result.draft));
     } catch {
       setErrorMsg("클립보드에 복사하지 못했습니다. 브라우저의 클립보드 권한을 확인하세요.");
       return;
@@ -866,8 +880,29 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                       className={`${inputClass} font-normal`}
                     />
                   </label>
-                  {farewell(result.input) && (
-                    <p className="text-xs text-slate-600">끝인사(복사할 때 자동으로 붙음): {farewell(result.input)}</p>
+                  {result.input.mode === "field" && (
+                    <div>
+                      <div className="mb-2 flex items-center gap-2">
+                        <label htmlFor="post-farewell" className="text-sm font-semibold">
+                          끝인사 <span className="font-normal text-slate-500">(복사할 때 유도 멘트 뒤에 붙음)</span>
+                        </label>
+                        <button
+                          type="button"
+                          onClick={changeFarewell}
+                          className="rounded border border-slate-300 px-1.5 py-0.5 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          다른 문구
+                        </button>
+                      </div>
+                      <textarea
+                        id="post-farewell"
+                        rows={2}
+                        maxLength={300}
+                        value={result.draft.farewell}
+                        onChange={(e) => editDraft({ farewell: e.target.value })}
+                        className={`${inputClass} leading-relaxed`}
+                      />
+                    </div>
                   )}
 
                   <div>

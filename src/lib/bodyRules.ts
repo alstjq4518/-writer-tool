@@ -34,16 +34,16 @@ export function isCompareMisplaced(body: string, input: FieldInput): boolean {
   return input.style.compare === 0 ? at > photos[1] : at < photos[photos.length - 1];
 }
 
-/** 현장 글의 끝인사. AI가 쓰지 않고 복사할 때 붙인다. */
+/** 이번 글에 뽑힌 끝인사. AI가 쓰지 않고 초안을 받을 때 넣는다. */
 export function farewell(input: GenerateInput): string {
   return input.mode === "field" ? getBrand(input.brandId)?.farewells[input.style.farewell] ?? "" : "";
 }
 
-const FAREWELLS = BRANDS.flatMap((b) => b.farewells);
-/** 끝인사에서 업체명 앞에 오는 문장. AI가 이 부분만 따라 쓴 경우에도 뺀다. */
-const FAREWELL_LEADS = FAREWELLS.flatMap(splitSentences).filter(
-  (s) => s.length > 10 && !BRANDS.some((b) => s.includes(b.name))
-);
+/** 끝인사에서 업체명 앞에 오는 문장. AI가 이 부분만 따라 쓴 경우에도 뺀다. 짧은 문장이 긴 문장의 일부를 먼저 지우지 않게 긴 것부터 둔다. */
+const FAREWELL_LEADS = BRANDS.flatMap((b) => b.farewells)
+  .flatMap(splitSentences)
+  .filter((s) => s.length > 10 && !BRANDS.some((b) => s.includes(b.name)))
+  .sort((a, b) => b.length - a.length);
 const FAREWELL = new RegExp(
   `(?<=^|\\n|[.!?]\\s*)(?:이상,?\\s*|여기까지\\s*)?(?:${BRANDS.map((b) => b.name).join("|")})(?:\\s*작업\\s*기록)?(?:이었|였)(?:습니다|어요)[.!]?(?:\\s*(?:감사합니다|감사해요|고맙습니다)[.!]?)?`,
   "g"
@@ -51,7 +51,7 @@ const FAREWELL = new RegExp(
 
 /** 해시태그와 끝인사는 따로 붙이므로 AI가 본문에 넣었으면 뺀다. */
 export function stripTail(text: string): string {
-  return [...FAREWELLS, ...FAREWELL_LEADS]
+  return FAREWELL_LEADS
     .reduce((t, f) => t.replaceAll(f, ""), text)
     .replace(/^[^\S\n]*#[^\s#]+(?:\s+#[^\s#]+)*[^\S\n]*$/gm, "")
     .replace(FAREWELL, "")

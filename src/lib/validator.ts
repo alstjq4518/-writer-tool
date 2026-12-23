@@ -25,7 +25,6 @@ import {
   PRESENT_WORK,
   TYPOS,
   comparePosition,
-  farewell,
   fullAddressCount,
   isCompareMisplaced,
   findRepeats,
@@ -121,6 +120,7 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
     title: draft.title,
     body: draft.body,
     ctaLine: draft.ctaLine,
+    farewell: draft.farewell,
     hashtags: draft.hashtags.join("\n"),
   };
   const fields = Object.keys(texts) as DraftField[];
@@ -187,6 +187,10 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
   // 2. CTA
   const bodyCta = findAll(plainBody, CTA_PATTERN);
   if (ctx.warmup) {
+    const farewellCta = findAll(draft.farewell, CTA_PATTERN);
+    if (farewellCta.length) {
+      add("ERROR", "farewell", `워밍업 모드 끝인사에 CTA 누출: "${farewellCta.join('", "')}"`, "끝인사를 직접 고치거나 다른 문구로 바꾸기");
+    }
     if (draft.ctaLine.trim()) {
       add("ERROR", "ctaLine", "워밍업 모드인데 링크 유도 멘트가 있음", "ctaLine을 빈 문자열로 비우기");
     }
@@ -310,7 +314,7 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
     }
 
     const { brandNameMin, brandNameMax } = LIMITS;
-    const nameCount = squash(`${plainBody}${draft.ctaLine}${farewell(ctx)}`).split(brand.name).length - 1;
+    const nameCount = squash(`${plainBody}${draft.ctaLine}${draft.farewell}`).split(brand.name).length - 1;
     if (nameCount < brandNameMin || nameCount > brandNameMax) {
       add("WARNING", "body", `업체명 ${nameCount}회, 끝인사 포함 (기준 ${brandNameMin}~${brandNameMax}회)`, `본문과 유도 멘트를 합쳐 "${brand.name}"을(를) 도입과 마무리에 한 번씩만 남기기`);
     }
@@ -520,9 +524,9 @@ export function hasError(issues: Issue[]): boolean {
   return issues.some((i) => i.severity === "ERROR");
 }
 
-/** 자동 교정 대상. INFO는 참고용이고, 제목은 사용자가 직접 고친다. */
+/** 자동 교정 대상. INFO는 참고용이고, 제목과 끝인사는 사용자가 직접 고친다. */
 export function fixableIssues(issues: Issue[]): Issue[] {
-  return issues.filter((i) => i.severity !== "INFO" && i.field !== "title" && !i.manual);
+  return issues.filter((i) => i.severity !== "INFO" && i.field !== "title" && i.field !== "farewell" && !i.manual);
 }
 
 /** 교정으로 늘어나도 되는 글자 수. 빠진 안내 문장 1~2개 분량 */

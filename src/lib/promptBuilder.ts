@@ -72,7 +72,7 @@ ${
 - 마무리 지역 안내 틀: ${areaOrder(input)}.
 - 마무리 취급 범위 문장: "${brand.scopeExamples[input.style.scope]}" 같은 짜임.
 - [전후 비교 사진] 위치: ${comparePosition(input)}.
-- 끝인사: "${farewell(input)}" (프로그램이 붙이므로 글에는 쓰지 않습니다)`;
+- 끝인사: "${farewell(input).replace(/\n/g, " ")}" (프로그램이 붙이므로 글에는 쓰지 않습니다)`;
 }
 
 /** 초안과 교정에 똑같이 적용하는 현장 글의 분량·표현·구조 규칙 */
@@ -161,7 +161,7 @@ ${factRules}
 - JSON 하나만 출력합니다: body(문자열), ctaLine(문자열), hashtags(문자열 배열).
 - 글 제목은 이미 정해져 있으므로 출력하지 않고, 본문 첫 줄에도 적지 않습니다. 본문은 그 제목이 말하는 내용에 맞춥니다.
 - 해시태그는 hashtags에만 넣고 body에는 쓰지 않습니다.${
-    farewell(input) ? ` "${farewell(input)}" 끝인사는 프로그램이 붙이므로 body와 ctaLine에 쓰지 않습니다.` : ""
+    farewell(input) ? ` "${farewell(input).replace(/\n/g, " ")}" 끝인사는 프로그램이 붙이므로 body와 ctaLine에 쓰지 않습니다.` : ""
   }
 - ctaLine: ${
     input.warmup

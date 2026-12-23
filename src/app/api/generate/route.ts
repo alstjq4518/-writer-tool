@@ -18,7 +18,7 @@ import { formatForMobile } from "@/lib/mobileFormat";
 import { buildDraftPrompt, buildReviewPrompt, type Prompt } from "@/lib/promptBuilder";
 import { toStyle } from "@/lib/variation";
 import { resolveThumbnail, thumbnailSchema } from "@/lib/thumbnail";
-import { TYPOS, stripTail } from "@/lib/bodyRules";
+import { TYPOS, farewell, stripTail } from "@/lib/bodyRules";
 import { findRegression, fixableIssues, validateDraft } from "@/lib/validator";
 
 export const maxDuration = 60;
@@ -96,6 +96,7 @@ function toDraft(value: unknown): Draft | null {
     title: str(v.title, 200),
     body,
     ctaLine: str(v.ctaLine),
+    farewell: str(v.farewell),
     hashtags: strList(v.hashtags).map((t) => `#${t.replace(/[#\s]/g, "")}`),
   };
 }
@@ -389,8 +390,10 @@ export async function POST(req: NextRequest) {
     // "fix"는 배포 전에 열어 둔 화면이 보내는 이전 이름이다.
     if (action === "review" || action === "fix") {
       const scope = rawScope === "full" ? "full" : "issues";
-      const draft = toDraft(rawDraft);
-      if (!draft) return fail("검수할 원고가 없습니다.", 400);
+      const received = toDraft(rawDraft);
+      if (!received) return fail("검수할 원고가 없습니다.", 400);
+      // 배포 전에 열어 둔 화면은 끝인사를 보내지 않는다. 직접 비운 끝인사는 그대로 둔다.
+      const draft: Draft = typeof rawDraft.farewell === "string" ? received : { ...received, farewell: farewell(input) };
       const issues = fixableIssues(validateDraft(draft, input));
       if (scope === "issues" && !issues.length) return NextResponse.json({ draft });
 
@@ -406,6 +409,7 @@ export async function POST(req: NextRequest) {
         title: draft.title,
         body: touched.has("body") && !regression ? fixed.body : draft.body,
         ctaLine: input.warmup ? "" : touched.has("ctaLine") ? fixed.ctaLine : draft.ctaLine,
+        farewell: draft.farewell,
         hashtags: touched.has("hashtags") && fixed.hashtags.length ? fixed.hashtags : draft.hashtags,
       };
       return NextResponse.json({
@@ -416,7 +420,7 @@ export async function POST(req: NextRequest) {
 
     const result = await callGemini(apiKey, "draft", buildDraftPrompt(input), withThumbnail(input.brandId));
     if ("error" in result) return fail(result.error, result.status, result.detail);
-    const draft: Draft = { ...result.draft, title: input.mode === "info" ? input.topic : input.title };
+    const draft: Draft = { ...result.draft, title: input.mode === "info" ? input.topic : input.title, farewell: farewell(input) };
     return NextResponse.json({
       draft: input.warmup ? { ...draft, ctaLine: "" } : draft,
       thumbnail: resolveThumbnail(result.thumbnail, input, draft),

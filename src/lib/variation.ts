@@ -6,7 +6,9 @@ const STORAGE_KEY = "writer_style_history";
 const HISTORY_PER_BRAND = 5;
 
 /** 항목별 선택지 수 */
-const CHOICES: Record<keyof Style, number> = { heading: 4, scope: 3, area: 3, compare: 2, farewell: 3, angle: 4 };
+const CHOICES: Record<keyof Style, number> = { heading: 4, scope: 3, area: 3, compare: 2, farewell: 5, angle: 4 };
+/** 직전 글 말고 더 앞까지 피하는 항목과 그 글 수 */
+const RECENT_COUNT: Partial<Record<keyof Style, number>> = { farewell: 3 };
 const KEYS = Object.keys(CHOICES) as (keyof Style)[];
 /** 같은 날 다른 집수리 업체의 글과도 겹치지 않게 고르는 항목 */
 const SHARED_KEYS: (keyof Style)[] = ["heading", "angle"];
@@ -70,7 +72,7 @@ export function toStyle(value: unknown, brandId: BrandId, seed: string): Style {
 
 /** 이번 글의 조합을 뽑는다. 항목마다 같은 업체의 직전 값을 뺀 나머지에서 무작위로 고른다. */
 export function pickStyle(records: GeneratedRecord[], brandId: BrandId, random: () => number = Math.random): Style {
-  const last = records.findLast((r) => r.brandId === brandId)?.style;
+  const own = records.filter((r) => r.brandId === brandId).map((r) => r.style);
   const day = today();
   const others = getHomeRivals(brandId).flatMap(
     (id) => records.findLast((r) => r.brandId === id && r.day === day)?.style ?? []
@@ -78,8 +80,9 @@ export function pickStyle(records: GeneratedRecord[], brandId: BrandId, random: 
 
   const pick = (key: keyof Style): number => {
     const all = Array.from({ length: CHOICES[key] }, (_, i) => i);
+    const recent = own.slice(-(RECENT_COUNT[key] ?? 1)).map((s) => s[key]);
     // 직전 값을 빼고 남는 것이 없으면 있는 후보를 그대로 쓴다.
-    const fresh = all.filter((i) => i !== last?.[key]);
+    const fresh = all.filter((i) => !recent.includes(i));
     const allowed = fresh.length ? fresh : all;
     const apart = SHARED_KEYS.includes(key) ? allowed.filter((i) => !others.some((s) => s[key] === i)) : allowed;
     const pool = apart.length ? apart : allowed;
@@ -111,16 +114,37 @@ export function pickTip(
   return pool[Math.floor(random() * pool.length)];
 }
 
+/** 화면의 '다른 문구' 버튼. 지금 문구와 바로 앞 글의 문구를 빼고 고른다. */
+export function pickFarewell(records: GeneratedRecord[], input: FieldInput, random: () => number = Math.random): number {
+  const previous = records.filter((r) => r.brandId === input.brandId).at(-2)?.style.farewell;
+  const pool = Array.from({ length: CHOICES.farewell }, (_, i) => i).filter((i) => i !== input.style.farewell && i !== previous);
+  return pool[Math.floor(random() * pool.length)];
+}
+
+const writeRecords = (records: GeneratedRecord[]) => {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+  } catch {
+    // 저장하지 못해도 글 생성은 계속한다.
+  }
+  return records;
+};
+
+/** 화면에서 바꾼 끝인사를 최근 기록에 반영해, 다음 글이 실제로 쓴 문구를 피하게 한다. */
+export function updateFarewell(records: GeneratedRecord[], input: FieldInput, farewell: number): GeneratedRecord[] {
+  const isSame = (r: GeneratedRecord) =>
+    r.brandId === input.brandId &&
+    Object.entries(input.slots).every(([k, v]) => r.slots[k as keyof SlotCombo] === v) &&
+    KEYS.every((k) => r.style[k] === input.style[k]);
+  const at = records.findLastIndex(isSame);
+  return at < 0 ? records : writeRecords(records.map((r, i) => (i === at ? { ...r, style: { ...r.style, farewell } } : r)));
+}
+
 export function saveGenerated(records: GeneratedRecord[], input: FieldInput): GeneratedRecord[] {
   const { brandId, slots, style, tipId } = input;
   const all = [...records, { brandId, day: today(), slots, style, tipId }];
   const next = all.filter((r, i) => all.slice(i).filter((l) => l.brandId === r.brandId).length <= HISTORY_PER_BRAND);
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    // 저장하지 못해도 글 생성은 계속한다.
-  }
-  return next;
+  return writeRecords(next);
 }
 
 /** 오늘 다른 업체가 이미 쓴 도입 방식 */
