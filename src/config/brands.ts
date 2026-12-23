@@ -481,7 +481,7 @@ export type InfoInput = {
   keyword: string;
   region: string;
   tip: string;
-  /** 설명 카드 수. 0이면 AI가 1~2장 중에서 정한다. */
+  /** 설명 카드 수. 0이면 썸네일과 사진만 쓴다. */
   cardCount: 0 | 1 | 2;
   warmup: boolean;
 };

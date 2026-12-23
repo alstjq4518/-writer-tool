@@ -38,7 +38,7 @@ import {
 } from "./bodyRules";
 import { findTip } from "../config/extraTips";
 import { cityOfArea, groupAreas, isNewInstall, isNotEntranceDoor, nearAreas } from "./variation";
-import { SLOT_TAG } from "./slotTags";
+import { INFO_PHOTO_COUNT, SLOT_TAG } from "./slotTags";
 import { UNIT_PATTERN, publicLocation, stripRegionSuffix } from "./location";
 
 export type Severity = "ERROR" | "WARNING" | "INFO";
@@ -81,11 +81,15 @@ export const REGION_PATTERN = new RegExp(
   "g"
 );
 
+/** 정보성 글에서 특정 사진 장면을 가리키는 말. 비슷한 참고 사진으로 바꾸면 어색해진다. "부위 사진"은 걸리지 않는다. */
+const PHOTO_REFERENCE =
+  /(?<![가-힣])(?:아래|위의?|다음|옆|첨부(?:한|된)?)\s*사진[가-힣]*|사진\s*속[가-힣]*|사진(?:에서|처럼|과\s*같이)|사진을\s*보시?면/g;
+
 export function stripPhotoTags(text: string): string {
   return text.replace(PHOTO_TAG, "").replace(COMPARE_TAG, "").replace(SLOT_TAG, "");
 }
 
-/** [사진N]과 {설명 카드 n} 같은 태그를 뺀 글자 수. 현장 글은 공백을 포함하고(줄바꿈은 공백 1자), 정보성 글은 뺀다. */
+/** [사진N], [썸네일], [설명 카드 N] 같은 위치 태그를 뺀 글자 수. 현장 글은 공백을 포함하고(줄바꿈은 공백 1자), 정보성 글은 뺀다. */
 export function countBodyChars(body: string, mode: GenerateInput["mode"]): number {
   return stripPhotoTags(body).replace(/\s+/g, mode === "field" ? " " : "").trim().length;
 }
@@ -262,6 +266,15 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
   const photos = Array.from(draft.body.matchAll(PHOTO_TAG));
   if (ctx.mode === "field" && photos.length !== ctx.photoCount) {
     add("WARNING", "body", `사진 태그 ${photos.length}개 (요청 ${ctx.photoCount}장)`, `[사진N: 장면] 태그를 정확히 ${ctx.photoCount}개로 맞추기`);
+  }
+  if (ctx.mode === "info") {
+    if (photos.length !== INFO_PHOTO_COUNT) {
+      add("INFO", "body", `사진 태그 ${photos.length}개 (기준 ${INFO_PHOTO_COUNT}개)`, `[사진N: 설명] 태그를 ${INFO_PHOTO_COUNT}개로 맞추기`);
+    }
+    const pointed = findAll(plainBody, PHOTO_REFERENCE);
+    if (pointed.length) {
+      add("WARNING", "body", `특정 사진을 가리키는 표현: "${pointed.join('", "')}"`, "사진 없이 읽어도 자연스럽게 그 표현을 빼고 내용을 바로 설명하기");
+    }
   }
   if (photos.some((p, i) => Number(p[1]) !== i + 1)) {
     add("WARNING", "body", "사진 번호가 1부터 순서대로 이어지지 않음", "사진 번호를 1부터 순서대로 다시 매기기");

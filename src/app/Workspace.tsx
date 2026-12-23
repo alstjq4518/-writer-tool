@@ -86,7 +86,7 @@ const BUSY_LABEL: Record<Exclude<Busy, "">, string> = {
   recheck: "AI 검수 중...",
 };
 
-const CARD_COUNTS: [InfoInput["cardCount"], string][] = [[0, "자동 1~2장"], [1, "1장"], [2, "2장"]];
+const CARD_COUNTS: [InfoInput["cardCount"], string][] = [[0, "0장 (썸네일 + 사진만)"], [1, "1장"], [2, "2장"]];
 
 const newResultId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -96,7 +96,7 @@ type Result = {
   input: GenerateInput;
   draft: Draft;
   thumbnail: Thumbnail;
-  /** 정보성 글의 설명 카드. 순서가 {설명 카드 n}의 번호다. */
+  /** 정보성 글의 설명 카드. 순서가 [설명 카드 n]의 번호다. */
   cards: InfoCard[];
   guides: PhotoGuide[];
   /** 중복 비교용 단지명·건물명 */
@@ -969,8 +969,8 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                           className="mt-0.5 accent-slate-900"
                         />
                         <span>
-                          {"복사 시 이미지 위치 태그({썸네일}/{설명 카드}/{실제 사진}) 포함"}
-                          {copySlots && <span className="block text-amber-800">발행 전 위치 태그를 이미지로 교체하세요</span>}
+                          {"복사 시 위치 태그([썸네일]/[사진1: ...]/[설명 카드]) 포함"}
+                          {copySlots && <span className="block text-amber-800">발행 전 대괄호 위치 태그를 실제 사진으로 교체하세요</span>}
                         </span>
                       </label>
                       {guides.length > 0 && (

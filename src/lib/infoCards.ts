@@ -18,7 +18,7 @@ export type CardIcon = keyof typeof CARD_ICONS;
 export type CardItem = { label: string; desc: string; icon: CardIcon };
 export type CardRow = { topic: string; left: string; right: string };
 
-/** 템플릿을 바꿔도 적어 둔 내용이 남도록 항목과 비교 행을 함께 들고 있는다. 순서가 곧 {설명 카드 n}의 번호다. */
+/** 템플릿을 바꿔도 적어 둔 내용이 남도록 항목과 비교 행을 함께 들고 있는다. 순서가 곧 [설명 카드 n]의 번호다. */
 export type InfoCard = {
   id: string;
   template: CardTemplate;
@@ -90,7 +90,7 @@ const text = (value: unknown, max: number) =>
 const objects = (value: unknown) =>
   (Array.isArray(value) ? value : []).filter((v): v is Record<string, unknown> => typeof v === "object" && v !== null);
 
-/** AI가 준 카드를 정리한다. slot은 본문의 {설명 카드 n}과 짝을 맞출 때 쓴다. */
+/** AI가 준 카드를 정리한다. slot은 본문의 [설명 카드 n]과 짝을 맞출 때 쓴다. */
 export function parseCards(raw: unknown, max: number): { slot: number; card: InfoCard }[] {
   return objects(raw)
     .map((v, index) => {
@@ -131,8 +131,7 @@ const listOf = (properties: Record<string, object>) => ({
   items: { type: "OBJECT", properties, required: Object.keys(properties) },
 });
 
-export const INFO_VISUAL_SCHEMA = {
-  realPhotoGuides: listOf({ slot: STRING, guide: STRING }),
+export const INFO_CARD_SCHEMA = {
   infoCards: {
     type: "ARRAY",
     items: {
@@ -154,17 +153,18 @@ export const INFO_VISUAL_SCHEMA = {
 };
 
 export function infoCardRules(input: InfoInput): string {
-  const count = input.cardCount ? `정확히 ${input.cardCount}장` : "내용에 맞춰 1~2장";
-  return `[설명 카드와 실제 사진]
-- 같은 JSON에 infoCards 배열로 ${count}을 만듭니다. 본문 내용을 한눈에 보여 주는 이미지에 그대로 찍힐 글자입니다. 본문에 없는 수치나 사실을 새로 넣지 않습니다.
-- slot은 "{설명 카드 1}"처럼 본문 태그와 똑같이 씁니다.
+  if (!input.cardCount) return "";
+  return `[설명 카드]
+- 같은 JSON에 infoCards 배열로 정확히 ${input.cardCount}장을 만듭니다. 본문 내용을 한눈에 보여 주는 이미지에 그대로 찍힐 글자입니다. 본문에 없는 수치나 사실을 새로 넣지 않습니다.
+- slot은 "[설명 카드 1]"처럼 본문 태그와 똑같이 씁니다.
 - template은 내용에 맞는 것을 고릅니다. 2장이면 서로 다른 템플릿을 씁니다.
   · causeGrid: 원인이나 유형 4가지. items를 정확히 4개.
   · compareTable: 두 가지 비교. leftHeader, rightHeader와 rows 3~5개(topic, left, right).
   · checkSteps: 확인 순서나 단계. items를 정확히 3개.
 - title 18자 이내, subtitle 26자 이내(없어도 됨), label 12자 이내, desc 28자 이내, topic 8자 이내, left·right 20자 이내, note 한 줄 요약 30자 이내(없어도 됨).
 - 카드 글은 문장보다 짧은 구로 씁니다. 번호는 프로그램이 그리므로 넣지 않습니다. 전화번호, 업체명, 가격을 쓰지 않습니다.
-- realPhotoGuides: 본문의 {실제 사진 n}마다 어떤 사진을 넣으면 좋은지 한 줄로 적습니다. 예: 깨짐·균열 부위가 보이는 근접 사진`;
+
+`;
 }
 
 /** 카드 배경에 깔 그림을 외부 도구에서 만들 때 쓰는 지시문. API는 부르지 않는다. */

@@ -16,8 +16,8 @@ import { resolveServiceArea } from "@/lib/serviceArea";
 import { formatForMobile } from "@/lib/mobileFormat";
 import { buildDraftPrompt, buildReviewPrompt, type Prompt } from "@/lib/promptBuilder";
 import { toStyle } from "@/lib/variation";
-import { INFO_VISUAL_SCHEMA, parseCards } from "@/lib/infoCards";
-import { keepSlots, normalizeSlots, type PhotoGuide } from "@/lib/slotTags";
+import { INFO_CARD_SCHEMA, parseCards } from "@/lib/infoCards";
+import { keepSlots, normalizeSlots } from "@/lib/slotTags";
 import { resolveThumbnail, thumbnailSchema } from "@/lib/thumbnail";
 import { TYPOS, farewell, stripTail } from "@/lib/bodyRules";
 import { findRegression, fixableIssues, validateDraft } from "@/lib/validator";
@@ -77,9 +77,10 @@ const DRAFT_SCHEMA = {
   required: ["body", "ctaLine", "hashtags"],
 };
 
-/** 초안에는 썸네일 문구를, 정보성 글에는 설명 카드와 실제 사진 안내까지 함께 받는다. */
-const generateSchema = ({ brandId, mode }: GenerateInput) => {
-  const visuals = { thumbnail: thumbnailSchema(brandId), ...(mode === "info" ? INFO_VISUAL_SCHEMA : {}) };
+/** 초안에는 썸네일 문구를, 설명 카드를 고른 정보성 글에는 카드까지 함께 받는다. */
+const generateSchema = (input: GenerateInput) => {
+  const hasCards = input.mode === "info" && input.cardCount > 0;
+  const visuals = { thumbnail: thumbnailSchema(input.brandId), ...(hasCards ? INFO_CARD_SCHEMA : {}) };
   return {
     ...DRAFT_SCHEMA,
     properties: { ...DRAFT_SCHEMA.properties, ...visuals },
@@ -144,7 +145,7 @@ function parseDraft(text: string, headings: string[]): Parsed | null {
 function salvageDraft(text: string): Parsed | null {
   const fixed = TEXT_FIXES.reduce((t, [pattern, to]) => t.replace(pattern, to), text);
   let body = fixed.trim();
-  // "{썸네일}"로 시작하는 일반 글과 구분하려고 여는 괄호 뒤의 따옴표까지 본다.
+  // "{썸네일}" 같은 예전 태그로 시작하는 일반 글과 구분하려고 여는 괄호 뒤의 따옴표까지 본다.
   if (/^(?:```(?:json)?\s*)?\{\s*"/.test(body)) {
     try {
       body = JSON.parse(`"${fixed.match(/"body"\s*:\s*"((?:[^"\\]|\\.)*)/)?.[1] ?? ""}"`);
@@ -463,15 +464,13 @@ export async function POST(req: NextRequest) {
     const thumbnail = resolveThumbnail(result.raw.thumbnail, input, draft);
     if (input.mode === "field") return NextResponse.json({ draft, thumbnail });
 
-    const guides = (Array.isArray(result.raw.realPhotoGuides) ? result.raw.realPhotoGuides : [])
-      .map((g): PhotoGuide => ({ slot: str(g?.slot, 40), guide: str(g?.guide, 120) }));
-    const visuals = normalizeSlots(draft.body, parseCards(result.raw.infoCards, input.cardCount || 2), guides);
+    const visuals = normalizeSlots(draft.body, parseCards(result.raw.infoCards, input.cardCount));
     return NextResponse.json({
       draft: { ...draft, body: visuals.body },
       thumbnail,
       infoCards: visuals.cards,
-      photoGuides: visuals.guides,
-      notice: result.salvaged ? "AI 응답 형식이 깨져 본문만 가져왔습니다. 설명 카드는 직접 추가하고, 유도 멘트와 해시태그를 확인해 주세요." : undefined,
+      photoGuides: [],
+      notice: result.salvaged ? "AI 응답 형식이 깨져 본문만 가져왔습니다. 유도 멘트와 해시태그를 확인해 주세요." : undefined,
     });
   } catch (e) {
     return fail(e instanceof Error ? e.message : "서버 오류", 500);

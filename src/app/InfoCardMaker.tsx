@@ -43,10 +43,17 @@ type Props = {
 };
 
 export default function InfoCardMaker({ brandName, preset, cards, issues, busy, onChange, onAdd, onRemove }: Props) {
+  if (!cards.length) {
+    return (
+      <section className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4">
+        <h2 className="text-sm font-semibold">설명 카드 (인포그래픽) 만들기</h2>
+        <button type="button" onClick={onAdd} disabled={busy} className={buttonClass}>+ 카드 직접 추가</button>
+      </section>
+    );
+  }
   return (
     <section className="space-y-3 border-t border-slate-200 pt-4">
       <h2 className="text-sm font-semibold">설명 카드 (인포그래픽) 만들기</h2>
-      {cards.length === 0 && <p className="text-xs text-slate-600">만들어진 카드가 없습니다. 직접 추가해 채울 수 있습니다.</p>}
       {cards.map((card, i) => (
         <CardEditor
           key={card.id}

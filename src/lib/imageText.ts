@@ -47,12 +47,12 @@ export function checkImageText(texts: string[], ctx: Context): ImageIssue[] {
   return issues;
 }
 
-/** 본문의 {설명 카드 n} 태그와 실제 카드 수가 어긋난 곳 */
+/** 본문의 [설명 카드 n] 태그와 실제 카드 수가 어긋난 곳 */
 export function checkCardSlots(body: string, cardCount: number, requested: number): ImageIssue[] {
   const slots = slotsIn(body);
   const wanted = Array.from({ length: cardCount }, (_, i) => cardSlot(i + 1));
   const missing = wanted.filter((s) => !slots.includes(s));
-  const extra = slots.filter((s) => s.startsWith("{설명") && !wanted.includes(s));
+  const extra = slots.filter((s) => s.startsWith("[설명") && !wanted.includes(s));
   const issues: ImageIssue[] = [];
   if (missing.length) issues.push({ severity: "WARNING", message: `본문에 위치 태그가 없는 카드: ${missing.join(", ")}` });
   if (extra.length) issues.push({ severity: "WARNING", message: `카드가 없는 위치 태그: ${extra.join(", ")}` });

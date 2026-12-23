@@ -17,6 +17,7 @@ import { countBodyChars, redactPhoneNumbers, type Issue } from "./validator";
 import { unwrapMobile } from "./mobileFormat";
 import { publicLocation } from "./location";
 import { infoCardRules } from "./infoCards";
+import { INFO_PHOTO_COUNT } from "./slotTags";
 import { thumbnailRules } from "./thumbnail";
 import { comparePosition, farewell, photoPhases, titleSpaces } from "./bodyRules";
 import { findTip } from "../config/extraTips";
@@ -59,7 +60,7 @@ const TAG_RULE =
   "태그 하나는 실제로 검색할 법한 2~3단어입니다. 예: #언남동타일교체, #기흥구타일시공, #600각타일교체. #언남동타일교체방문점검, #600각타일교체업체, #용인언남바닥타일처럼 네 단어 이상을 이어 붙이지 않습니다.";
 
 const countBasis = (input: GenerateInput) =>
-  input.mode === "field" ? "공백을 포함하고 [사진N] 태그와 해시태그를 뺀 기준으로" : "공백과 {설명 카드 1} 같은 위치 태그를 뺀 기준으로";
+  input.mode === "field" ? "공백을 포함하고 [사진N] 태그와 해시태그를 뺀 기준으로" : "공백과 [사진1: 설명] 같은 위치 태그를 뺀 기준으로";
 
 /** 코드가 정한 이번 글의 조합. 초안, 검수, 재보완에 똑같이 넘겨 단계마다 틀이 바뀌지 않게 한다. */
 function fixedCombo(input: FieldInput): string {
@@ -273,25 +274,29 @@ ${brandSection(brand)}
   }${input.warmup ? "" : `\n- ctaLine: 업체 지침은 "${brand.ctaGuide}".`}
 
 [본문]
-- 공백과 { } 위치 태그를 제외하고 ${BODY_RANGE.info.min}~${BODY_RANGE.info.max}자. 최대 ${BODY_RANGE.info.hardMax}자를 넘기지 않습니다.
+- 공백과 대괄호 위치 태그를 제외하고 ${BODY_RANGE.info.min}~${BODY_RANGE.info.max}자. 최대 ${BODY_RANGE.info.hardMax}자를 넘기지 않습니다.
 - ${
     input.keyword ? `핵심 키워드의 단어(${input.keyword.split(/\s+/).join(", ")})를` : "제목/주제의 주요 단어를"
   } 여러 문단에 자연스럽게 나눠 씁니다. 같은 문구를 통째로 반복하지 않습니다.
 - 1~2문장마다 문단을 끊고, 문단 사이는 빈 줄로 띄웁니다. 한 문장은 60자 안팎으로 짧게 씁니다.
 - 줄 길이는 프로그램이 맞추므로 문장 중간에서 줄을 바꾸지 않습니다. 소제목은 위아래를 빈 줄로 띄운 단독 줄에 쓰고 마침표를 붙이지 않습니다.
 - 같은 핵심 표현이나 뜻이 비슷한 문장을 연달아 쓰지 않습니다. 예: "줄눈재가 빈틈없이 채워져야"를 말만 바꿔 되풀이하지 않습니다. 이미 말한 내용은 다시 설명하지 말고 다음 단계나 다른 관리 포인트로 넘어갑니다.
-- 이미지 자리는 중괄호 위치 태그로만 표시하고, 태그는 위아래를 빈 줄로 띄운 단독 줄에 씁니다. 태그 안에 설명을 덧붙이지 않습니다.
-- {썸네일}은 본문 맨 첫 줄에 한 번. {설명 카드 1}${input.cardCount === 1 ? "은" : ", {설명 카드 2}는"} infoCards에 만든 카드 수와 똑같이, 그 카드가 다루는 문단 바로 뒤에 둡니다. {실제 사진 1}은 증상이나 확인 부위를 설명한 문단 뒤에 두고, 꼭 필요할 때만 {실제 사진 2}까지 씁니다.
-- 태그끼리 붙이지 않고, 소제목 바로 뒤나 목록 중간에 두지 않습니다. [사진1: ...] 형태는 쓰지 않습니다.
+- 이미지 자리는 대괄호 위치 태그로만 표시하고, 위아래를 빈 줄로 띄운 단독 줄에 씁니다.
+- [썸네일]은 본문 맨 첫 줄에 한 번. 사진은 [사진1: 설명], [사진2: 설명], [사진3: 설명]으로 정확히 ${INFO_PHOTO_COUNT}개를, 도입 문단 뒤, 본문 중간, 마무리 앞에 고르게 나눠 둡니다.
+- ${
+    input.cardCount
+      ? `infoCards 수에 맞춰 ${input.cardCount === 1 ? "[설명 카드 1]" : "[설명 카드 1], [설명 카드 2]"} 태그를 그 카드가 다루는 문단 바로 뒤에 둡니다.`
+      : "[설명 카드] 태그는 쓰지 않습니다."
+  } 태그끼리 붙이지 않고, 소제목 바로 뒤나 목록 중간에 두지 않습니다.
+- 사진 설명은 비슷한 현장 사진으로 맞춰 넣기 쉽게 부위와 상황만 넓게 적습니다. 좋은 예: [사진1: 솟아오른 주방 바닥 타일 상태 확인], [사진2: 가스레인지 상판과 화구 전반 모습], [사진3: 작업 마무리 후 주변 정리 상태]. 피할 예: "균열 부위에 비산 방지용 테이프를 임시로 부착해 둔 모습", "특정 공구로 내부 나사를 푸는 근접 장면"처럼 구하기 어려운 좁은 동작.
+- 본문 문장에는 "아래 사진처럼", "위 사진에서 보시는 것처럼", "사진 속 부분을 보시면"처럼 특정 사진을 가리키는 말을 쓰지 않습니다. 사진이 없어도 자연스럽게 읽혀야 합니다.
 
 [해시태그]
 - 제목/주제의 품목·증상·상황 관련 ${LIMITS.hashtagMin}~${LIMITS.hashtagMax}개${input.region ? "(지역 포함)" : ""}. #으로 시작하고 띄어쓰기 없이 씁니다.
 
 ${commonRules(input)}
 
-${infoCardRules(input)}
-
-${thumbnailRules(input)}`;
+${infoCardRules(input)}${thumbnailRules(input)}`;
 
   return { system, user: redactPhoneNumbers(inputSummary(input)), headings: [], keepsPartial: true };
 }
@@ -356,7 +361,7 @@ export function buildReviewPrompt(input: GenerateInput, draft: Draft, issues: Is
   const chars = countBodyChars(draft.body, input.mode);
   const photos =
     input.mode === "info"
-      ? "{썸네일}, {설명 카드 n}, {실제 사진 n} 위치 태그는 글자와 위치를 그대로 두고, 새로 만들거나 지우지 않습니다."
+      ? "[썸네일], [사진N: 설명], [설명 카드 N] 위치 태그는 번호와 위치를 그대로 두고, 새로 만들거나 지우지 않습니다. 사진 설명은 오타나 금지 표현이 있을 때만 고칩니다."
       : `사진 태그는 ${input.photoCount}개와 번호 순서를 유지합니다.`;
   const length =
     chars < range.min
@@ -369,7 +374,7 @@ export function buildReviewPrompt(input: GenerateInput, draft: Draft, issues: Is
     scope === "full"
       ? `[검수 순서] 원고 처음부터 끝까지 한 문장씩 아래를 모두 확인하고, 어긋난 곳을 고칩니다.
 1. 오타, 맞춤법, 띄어쓰기, 비문. 예: 바닥 지문·바닥 지면 → 바닥면, 물려두는 → 물려 두는, 맞추어집니다 → 맞춰집니다. 같은 말은 한 가지로 통일하고, 한 문장에 겹친 단어를 줄입니다.
-2. ${input.mode === "field" ? "이 현장에서 한 작업은 과거형인지. 일반 기준과 관리 방법만 현재형으로 둡니다." : "실제 다녀온 현장처럼 쓴 문장이 없는지."}
+2. ${input.mode === "field" ? "이 현장에서 한 작업은 과거형인지. 일반 기준과 관리 방법만 현재형으로 둡니다." : "실제 다녀온 현장처럼 쓴 문장이나 \"아래 사진처럼\", \"사진 속\"처럼 특정 사진을 가리키는 말이 없는지."}
 3. 문장 끝이 업체 말투로 통일됐는지 마지막 글자까지 확인합니다. 다른 말투가 한 문장이라도 있으면 고칩니다.
 4. 구어, 방어적 표현, 과장. 예: "대충 덮지 않고", "마음 놓이고 편안한", "~실 때, 편하실 때"처럼 겹친 말, "확실하게 방지", "전혀 생기지 않도록".
 5. 입력에 없는 도구, 장비, 공법, 수치, 고객 대화, 후기. 있으면 지웁니다.
