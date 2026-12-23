@@ -1,21 +1,17 @@
-import { getBrand, type BrandId, type FieldInput, type SlotA, type SlotCombo, type Style } from "../config/brands";
+import { getBrand, type BrandId, focusAngles, type FieldInput, type FocusAngle, type SlotA, type SlotCombo, type Style } from "../config/brands";
 
 const STORAGE_KEY = "writer_style_history";
-const HISTORY_MAX = 60;
+/** 업체마다 남겨 두는 최근 글 수 */
+const HISTORY_PER_BRAND = 5;
 
-/** 항목별 선택지 수와, 같은 업체에서 다시 고르지 않을 최근 글 수 */
-const CHOICES: Record<keyof Style, { count: number; avoid: number }> = {
-  heading: { count: 4, avoid: 2 },
-  scope: { count: 3, avoid: 1 },
-  area: { count: 3, avoid: 1 },
-  compare: { count: 2, avoid: 0 },
-  farewell: { count: 3, avoid: 1 },
-};
+/** 항목별 선택지 수 */
+const CHOICES: Record<keyof Style, number> = { heading: 4, scope: 3, area: 3, compare: 2, farewell: 3, angle: 4 };
 const KEYS = Object.keys(CHOICES) as (keyof Style)[];
+/** 같은 날 다른 집수리 업체의 글과도 겹치지 않게 고르는 항목 */
+const SHARED_KEYS: (keyof Style)[] = ["heading", "angle"];
 
-/** 업체마다 다른 시작 번호. 첫 글부터 서로 다른 조합이 나오게 한다. */
+/** 조합 없이 온 요청에만 쓰는 업체별 시작 번호 */
 const OFFSET: Record<BrandId, number> = { danil: 0, chaeum: 1, kevin: 2, doorlockhero: 3 };
-const FIRST_OPENING: Record<BrandId, SlotA> = { danil: "A2", chaeum: "A3", kevin: "A1", doorlockhero: "A2" };
 
 /** 생성할 때마다 남기는 기록. 복사하지 않은 글도 포함한다. */
 export type GeneratedRecord = { brandId: BrandId; day: string; slots: SlotCombo; style: Style };
@@ -34,6 +30,10 @@ function isRecord(value: unknown): value is GeneratedRecord {
   );
 }
 
+const HOME_BRANDS: BrandId[] = ["danil", "chaeum", "kevin"];
+const getHomeRivals = (brandId: BrandId) =>
+  HOME_BRANDS.includes(brandId) ? HOME_BRANDS.filter((id) => id !== brandId) : [];
+
 export function loadGenerated(): GeneratedRecord[] {
   if (typeof window === "undefined") return [];
   try {
@@ -50,12 +50,16 @@ function hash(text: string): number {
   return h >>> 0;
 }
 
-/** 요청에 조합이 없거나 값이 잘못됐으면 제목·메모와 업체 시작 번호로 정한다. 같은 입력이면 항상 같은 값이다. */
+/**
+ * 화면이 정해서 보낸 조합을 확인한다. 정상 요청이면 받은 값을 그대로 쓴다.
+ * 값이 빠졌거나 잘못된 요청(배포 전에 열어 둔 화면)만 제목·메모로 정한다.
+ * 서버는 앞 요청을 기억하지 못하므로, 초안과 검수가 같은 값을 쓰려면 이때는 무작위로 뽑으면 안 된다.
+ */
 export function toStyle(value: unknown, brandId: BrandId, seed: string): Style {
   const v = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
   return Object.fromEntries(
     KEYS.map((k) => {
-      const { count } = CHOICES[k];
+      const count = CHOICES[k];
       const n = v[k];
       const isValid = typeof n === "number" && Number.isInteger(n) && n >= 0 && n < count;
       return [k, isValid ? n : (hash(`${k}:${seed}`) + OFFSET[brandId]) % count];
@@ -63,35 +67,29 @@ export function toStyle(value: unknown, brandId: BrandId, seed: string): Style {
   ) as Style;
 }
 
-/**
- * 이번 글의 조합을 정한다. 같은 업체의 최근 글과 겹치지 않는 값 가운데 가장 적게 쓴 것을 고르고,
- * 소제목은 집수리 업체끼리 같은 날 겹치지 않게 한다.
- */
+/** 이번 글의 조합을 뽑는다. 항목마다 같은 업체의 직전 값을 뺀 나머지에서 무작위로 고른다. */
 export function pickStyle(records: GeneratedRecord[], brandId: BrandId, random: () => number = Math.random): Style {
-  const own = records.filter((r) => r.brandId === brandId);
-  const isHome = brandId !== "doorlockhero";
+  const last = records.findLast((r) => r.brandId === brandId)?.style;
   const day = today();
-  const others = records.filter((r) => isHome && r.brandId !== brandId && r.brandId !== "doorlockhero" && r.day === day);
+  const others = getHomeRivals(brandId).flatMap(
+    (id) => records.findLast((r) => r.brandId === id && r.day === day)?.style ?? []
+  );
 
   const pick = (key: keyof Style): number => {
-    const { count, avoid } = CHOICES[key];
-    if (!own.length && !(key === "heading" && others.length)) return OFFSET[brandId] % count;
-    const recent = avoid ? own.slice(-avoid).map((r) => r.style[key]) : [];
-    // 피하는 순서: 직전 글 > 같은 날 다른 업체 > 그 전 글 > 많이 쓴 값
-    const cost = (i: number) =>
-      (recent.at(-1) === i ? 1000 : recent.includes(i) ? 50 : 0) +
-      (key === "heading" ? others.filter((r) => r.style.heading === i).length * 100 : 0) +
-      own.filter((r) => r.style[key] === i).length;
-    const options = Array.from({ length: count }, (_, i) => i);
-    const least = Math.min(...options.map(cost));
-    const pool = options.filter((i) => cost(i) === least);
-    return !own.length && pool.includes(OFFSET[brandId] % count) ? OFFSET[brandId] % count : pool[Math.floor(random() * pool.length)];
+    const all = Array.from({ length: CHOICES[key] }, (_, i) => i);
+    // 직전 값을 빼고 남는 것이 없으면 있는 후보를 그대로 쓴다.
+    const fresh = all.filter((i) => i !== last?.[key]);
+    const allowed = fresh.length ? fresh : all;
+    const apart = SHARED_KEYS.includes(key) ? allowed.filter((i) => !others.some((s) => s[key] === i)) : allowed;
+    const pool = apart.length ? apart : allowed;
+    return pool[Math.floor(random() * pool.length)];
   };
   return Object.fromEntries(KEYS.map((k) => [k, pick(k)])) as Style;
 }
 
 export function saveGenerated(records: GeneratedRecord[], brandId: BrandId, slots: SlotCombo, style: Style): GeneratedRecord[] {
-  const next = [...records, { brandId, day: today(), slots, style }].slice(-HISTORY_MAX);
+  const all = [...records, { brandId, day: today(), slots, style }];
+  const next = all.filter((r, i) => all.slice(i).filter((l) => l.brandId === r.brandId).length <= HISTORY_PER_BRAND);
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
   } catch {
@@ -100,14 +98,17 @@ export function saveGenerated(records: GeneratedRecord[], brandId: BrandId, slot
   return next;
 }
 
-/** 도입 방식을 추천할 때 쓰는 기준: 첫 글의 시작 방식과 오늘 다른 업체가 이미 쓴 방식 */
-export function openingHints(records: GeneratedRecord[], brandId: BrandId): { first: SlotA; usedToday: SlotA[] } {
+/** 오늘 다른 업체가 이미 쓴 도입 방식 */
+export function openingsUsedToday(records: GeneratedRecord[], brandId: BrandId): SlotA[] {
   const day = today();
-  return {
-    first: FIRST_OPENING[brandId],
-    usedToday: records.filter((r) => r.brandId !== brandId && r.day === day).map((r) => r.slots.a),
-  };
+  return records.filter((r) => r.brandId !== brandId && r.day === day).map((r) => r.slots.a);
 }
+
+/** 이번 글의 강조 관점 */
+export const focusAngle = (input: FieldInput): FocusAngle => focusAngles(input.brandId)[input.style.angle];
+
+/** 화면에 표시하는 조합 코드. 예: A2·B3·C1·D4 */
+export const comboCode = (input: FieldInput) => [...Object.values(input.slots), `D${input.style.angle + 1}`].join("·");
 
 const inputText = (input: FieldInput) => [input.title, input.memo, ...Object.values(input.facts)].join("\n");
 

@@ -349,6 +349,49 @@ export type SlotB = keyof typeof SLOTS.B;
 export type SlotC = keyof typeof SLOTS.C;
 export type SlotCombo = { a: SlotA; b: SlotB; c: SlotC };
 
+/** 같은 메모라도 글마다 다르게 풀어 쓰도록 정하는 강조 관점. 화면에는 D1~D4로 표시한다. */
+export type FocusAngle = { label: string; guide: string };
+
+const HOME_ANGLES: FocusAngle[] = [
+  {
+    label: "생활 불편·안전 해소",
+    guide: "메모의 증상이 생활에서 어떤 불편이나 위험으로 이어지는지에 무게를 둡니다. 문장은 '불편 → 한 작업' 순서로 잇습니다",
+  },
+  {
+    label: "부분·전체 교체 판단 기준",
+    guide: "어디까지 손보고 어디를 그대로 둘지 가르는 기준에 무게를 둡니다. 문장은 '기준 → 그에 따른 작업' 순서로 잇습니다",
+  },
+  {
+    label: "기초 정리·마감 디테일",
+    guide: "메모에 적힌 바탕 정리와 마감 작업에 무게를 둡니다. 문장은 '한 작업 → 그 작업이 필요한 까닭' 순서로 잇습니다",
+  },
+  {
+    label: "시공 후 관리·주의사항",
+    guide: "작업을 마친 뒤 살펴볼 점과 주의할 점에 무게를 둡니다. 문장은 '한 작업 → 앞으로 볼 점' 순서로 잇습니다",
+  },
+];
+
+const DOORLOCK_ANGLES: FocusAngle[] = [
+  {
+    label: "보안·출입 안정성",
+    guide: "문이 제대로 잠기고 드나들기 편한지에 무게를 둡니다. 문장은 '출입 상황 → 한 작업' 순서로 잇습니다",
+  },
+  {
+    label: "문 구조 맞춤·호환성",
+    guide: "메모에 적힌 문 종류와 구조에 맞는 방식을 고르는 기준에 무게를 둡니다. 문장은 '문 조건 → 그에 맞춘 작업' 순서로 잇습니다",
+  },
+  {
+    label: "작동 정밀도·개폐 테스트",
+    guide: "메모에 적힌 작동과 개폐 확인에 무게를 둡니다. 문장은 '한 작업 → 확인한 상태' 순서로 잇습니다",
+  },
+  {
+    label: "사용법·배터리 관리",
+    guide: "쓰면서 알아 둘 점과 배터리 관리에 무게를 둡니다. 문장은 '한 작업 → 쓸 때 알아 둘 점' 순서로 잇습니다",
+  },
+];
+
+export const focusAngles = (brandId: BrandId) => (brandId === "doorlockhero" ? DOORLOCK_ANGLES : HOME_ANGLES);
+
 /** 글마다 바꾸는 표현 묶음의 번호. 생성할 때 정해져 검수까지 그대로 쓰인다. */
 export type Style = {
   heading: number;
@@ -358,6 +401,8 @@ export type Style = {
   /** [전후 비교 사진] 위치. 0: 도입 직후, 1: 마무리 직전 */
   compare: number;
   farewell: number;
+  /** 강조 관점 (focusAngles의 번호) */
+  angle: number;
 };
 
 export const FACT_FIELDS = [

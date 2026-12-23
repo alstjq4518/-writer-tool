@@ -18,7 +18,7 @@ import { unwrapMobile } from "./mobileFormat";
 import { publicLocation } from "./location";
 import { thumbnailRules } from "./thumbnail";
 import { comparePosition, farewell, photoPhases, titleSpaces } from "./bodyRules";
-import { areaOrder, groupAreas, isNewInstall, isNotEntranceDoor, nearAreas } from "./variation";
+import { areaOrder, focusAngle, groupAreas, isNewInstall, isNotEntranceDoor, nearAreas } from "./variation";
 
 /** headings: 응답에서 소제목 줄을 알아볼 때 쓴다. */
 export type Prompt = { system: string; user: string; headings: string[] };
@@ -57,9 +57,12 @@ const countBasis = (input: GenerateInput) =>
 function fixedCombo(input: FieldInput): string {
   const brand = requireBrand(input);
   const opening = SLOTS.A[input.slots.a];
+  const angle = focusAngle(input);
   return `[이번 글에 확정된 조합] 스스로 고르거나 다른 틀로 바꾸지 않습니다.
 - 소제목 3개: ${photoPhases(input).map((p) => `"${p.heading}"(사진${p.from}~${p.to})`).join(" → ")}. 글자 그대로 씁니다.
 - 도입 시작 방식: ${opening.label}. ${opening.guide}.
+- 강조 관점(focusAngle): ${angle.label}. ${angle.guide}. 메모의 사실은 빠짐없이 쓰되 이 관점과 이어지는 사실을 더 자세히 풀고, 나머지는 짧게 적습니다. 문장 순서는 전체의 절반쯤에만 적용해 같은 문형이 이어지지 않게 합니다. 관점에 맞는 내용이 메모에 없으면 이 현장에서 한 일처럼 꾸미지 말고 일반 기준으로 한두 문장만 씁니다. 메모에 없는 점검, 도구, 고객 후기는 지어내지 않습니다. 관점 이름은 글에 적지 않습니다.
+- 문장 변주: 메모의 문장을 그대로 옮기지 않고 어순과 동의어를 자연스럽게 바꿉니다. 문장 끝 말투, 맞춤법, 제목, 위치, 규격·수치, 핵심 키워드는 바꾸지 않습니다.
 - 마무리 지역 안내 틀: ${areaOrder(input)}.
 - 마무리 취급 범위 문장: "${brand.scopeExamples[input.style.scope]}" 같은 짜임.
 - [전후 비교 사진] 위치: ${comparePosition(input)}.

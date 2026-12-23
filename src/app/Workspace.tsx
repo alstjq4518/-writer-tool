@@ -23,6 +23,7 @@ import {
   loadInfoLogs,
   loadLogs,
   recommendSlots,
+  repeatsLast,
   saveInfoLog,
   saveLog,
   type GenerationLog,
@@ -30,7 +31,7 @@ import {
 import { hidesBrandName, type Thumbnail } from "@/lib/thumbnail";
 import { farewell } from "@/lib/bodyRules";
 import { toPlainText } from "@/lib/plainText";
-import { loadGenerated, openingHints, pickStyle, saveGenerated, type GeneratedRecord } from "@/lib/variation";
+import { comboCode, focusAngle, loadGenerated, openingsUsedToday, pickStyle, saveGenerated, type GeneratedRecord } from "@/lib/variation";
 import { autoReview, reviewOnce, type Call } from "@/lib/pipeline";
 import { countBodyChars, hasError, validateDraft, type Severity } from "@/lib/validator";
 import ThumbnailMaker from "./ThumbnailMaker";
@@ -101,7 +102,7 @@ function loadWarmup(): Partial<Record<BrandId, boolean>> {
 
 /** 복사한 글과 생성만 한 글을 모두 반영해 다음 A/B/C를 추천한다. */
 const nextSlots = (logs: GenerationLog[], generated: GeneratedRecord[], brandId: BrandId) =>
-  recommendSlots([...logs, ...generated], brandId, openingHints(generated, brandId));
+  recommendSlots([...logs, ...generated], brandId, openingsUsedToday(generated, brandId));
 
 type Props = { accessCode: string; role: string; onLogout: () => void };
 
@@ -119,6 +120,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
   const [memo, setMemo] = useState("");
   const [region, setRegion] = useState("");
   const [slots, setSlots] = useState<SlotCombo>(() => nextSlots(logs, generated, brands[0].id));
+  const [slotsPicked, setSlotsPicked] = useState(false);
   const [facts, setFacts] = useState<Facts>(EMPTY_FACTS);
   const [photoCount, setPhotoCount] = useState(LIMITS.photoDefault);
 
@@ -164,12 +166,22 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
   const factChecks = issues.filter((i) => i.manual);
   const listed = issues.filter((i) => !i.manual);
 
+  const recommend = (records: GeneratedRecord[], brandId: BrandId, copied = logs) => {
+    setSlots(nextSlots(copied, records, brandId));
+    setSlotsPicked(false);
+  };
+
+  const pickSlots = (patch: Partial<SlotCombo>) => {
+    setSlots({ ...slots, ...patch });
+    setSlotsPicked(true);
+  };
+
   const selectBrand = (next: Brand) => {
     if (next.id === brand.id) return;
     setBrand(next);
     setItemId("");
     setKeyword("");
-    setSlots(nextSlots(logs, generated, next.id));
+    recommend(generated, next.id);
     setInfoItemId("");
   };
 
@@ -202,6 +214,12 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     }
   };
 
+  /** 다른 탭에서 만든 글까지 반영한 최근 기록. 저장소를 못 쓰면 화면이 기억하는 기록을 쓴다. */
+  const latestRecords = () => {
+    const stored = loadGenerated();
+    return stored.length ? stored : generated;
+  };
+
   const handleGenerate = async () => {
     let input: GenerateInput;
     if (mode === "info") {
@@ -214,13 +232,32 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
         return;
       }
     } else {
+      const records = latestRecords();
+      // 직접 고른 구성은 그대로 쓰고, 추천 구성은 직전 글과 겹치면 다시 뽑는다.
+      const isStale = !slotsPicked && repeatsLast(records, brand.id, slots);
       input = {
         mode, brandId: brand.id, memo: resolved.memo, itemId: resolved.item?.id ?? "",
         title: resolved.title, keyword: resolved.keyword, region: resolved.region, location: resolved.location, area: resolved.area,
         facts: Object.fromEntries(FACT_FIELDS.map((f) => [f.key, sanitizeText(facts[f.key])])) as Facts,
-        photoCount, slots, style: pickStyle(generated, brand.id), warmup,
+        photoCount, slots: isStale ? nextSlots(logs, records, brand.id) : slots, style: pickStyle(records, brand.id), warmup,
       };
     }
+    await runPipeline(input, resolved.buildings);
+  };
+
+  /** 화면에 있는 글과 같은 메모로, 직전 조합을 뺀 새 조합을 뽑아 처음부터 다시 만든다. */
+  const handleReroll = async () => {
+    if (result?.input.mode !== "field") return;
+    const { input, buildings } = result;
+    const records = latestRecords();
+    await runPipeline(
+      { ...input, slots: nextSlots(logs, records, input.brandId), style: pickStyle(records, input.brandId) },
+      buildings
+    );
+  };
+
+  /** 초안 → 자동 검수 → 재보완. 세 단계에 같은 input을 넘겨 조합이 바뀌지 않게 한다. */
+  const runPipeline = async (input: GenerateInput, buildings: string[]) => {
     setErrorMsg("");
     setCheckNote("");
     setBusy("draft");
@@ -232,13 +269,13 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
       return;
     }
     if (input.mode === "field") {
-      const records = saveGenerated(generated, input.brandId, input.slots, input.style);
+      const records = saveGenerated(latestRecords(), input.brandId, input.slots, input.style);
       setGenerated(records);
-      setSlots(nextSlots(logs, records, input.brandId));
+      if (input.brandId === brand.id) recommend(records, brand.id);
     }
     // 뒤 단계가 실패해도 초안이 남도록 먼저 화면에 띄운다.
     const base: Result = {
-      id: newResultId(), input, draft: reply.draft, thumbnail: reply.thumbnail, buildings: resolved.buildings, review: "",
+      id: newResultId(), input, draft: reply.draft, thumbnail: reply.thumbnail, buildings, review: "",
     };
     setResult(base);
     setCopied(false);
@@ -312,7 +349,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
       } else {
         const nextLogs = saveLog({ ...common, region: input.region, buildings: result.buildings, itemId: input.itemId, slots: input.slots });
         setLogs(nextLogs);
-        if (input.brandId === brand.id) setSlots(nextSlots(nextLogs, generated, brand.id));
+        if (input.brandId === brand.id) recommend(generated, brand.id, nextLogs);
       }
     } catch {
       setErrorMsg("복사는 됐지만 생성 로그를 저장하지 못했습니다. 브라우저 저장 공간을 확인하세요.");
@@ -574,13 +611,13 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                         글 구성 <span className="font-normal text-slate-500">(최근 글과 겹치지 않게 추천)</span>
                       </legend>
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                        <SlotSelect label="도입 A" options={SLOTS.A} value={slots.a} onChange={(a) => setSlots({ ...slots, a })} />
-                        <SlotSelect label="전개 B" options={SLOTS.B} value={slots.b} onChange={(b) => setSlots({ ...slots, b })} />
-                        <SlotSelect label="마무리 C" options={SLOTS.C} value={slots.c} onChange={(c) => setSlots({ ...slots, c })} />
+                        <SlotSelect label="도입 A" options={SLOTS.A} value={slots.a} onChange={(a) => pickSlots({ a })} />
+                        <SlotSelect label="전개 B" options={SLOTS.B} value={slots.b} onChange={(b) => pickSlots({ b })} />
+                        <SlotSelect label="마무리 C" options={SLOTS.C} value={slots.c} onChange={(c) => pickSlots({ c })} />
                       </div>
                       <button
                         type="button"
-                        onClick={() => setSlots(nextSlots(logs, generated, brand.id))}
+                        onClick={() => recommend(generated, brand.id)}
                         className="mt-2 text-xs text-slate-600 underline cursor-pointer"
                       >
                         다시 추천
@@ -657,7 +694,22 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                   {getBrand(result.input.brandId)?.name} /{" "}
                   {result.input.mode === "info"
                     ? `정보성 / ${result.input.topic}`
-                    : `${result.input.region || "지역명 없음"} / ${Object.values(result.input.slots).join("·")}`}
+                    : `${result.input.region || "지역명 없음"} / `}
+                  {result.input.mode === "field" && (
+                    <>
+                      <span title={`강조 관점: ${focusAngle(result.input).label}`} className="font-semibold text-slate-700">
+                        {comboCode(result.input)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleReroll}
+                        disabled={busy !== ""}
+                        className="ml-1.5 rounded border border-slate-300 px-1.5 py-0.5 text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        다른 구성으로
+                      </button>
+                    </>
+                  )}
                   {result.input.warmup && " / 워밍업"}
                   {result.review && (
                     <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-800">{result.review}</span>

@@ -58,43 +58,41 @@ export function saveLog(log: GenerationLog): GenerationLog[] {
 
 const comboKey = (s: SlotCombo) => `${s.a}-${s.b}-${s.c}`;
 
+const sharesSlot = (x: SlotCombo, y: SlotCombo) => x.a === y.a || x.b === y.b || x.c === y.c;
+
+type SlotRecord = { brandId: BrandId; slots: SlotCombo };
+
+/** 같은 업체의 직전 글과 A/B/C 중 하나라도 같은지 */
+export function repeatsLast(records: SlotRecord[], brandId: BrandId, slots: SlotCombo): boolean {
+  const last = records.findLast((r) => r.brandId === brandId);
+  return !!last && sharesSlot(last.slots, slots);
+}
+
 /**
- * 직전 글과 A/B/C가 모두 다르고 최근 5회 조합에 없는 슬롯을 고른다.
+ * 직전 글과 A/B/C가 모두 다르고 최근 5회 조합에 없는 슬롯을 무작위로 고른다.
  * 직전 값을 뺀 조합은 8개이고 최근 5회가 막는 것은 최대 4개라 후보는 항상 남는다.
  */
 export function recommendSlots(
-  logs: { brandId: BrandId; slots: SlotCombo }[],
+  logs: SlotRecord[],
   brandId: BrandId,
-  hints: { first: SlotA; usedToday: SlotA[] },
+  usedToday: SlotA[],
   random: () => number = Math.random
 ): SlotCombo {
   const recent = logs.filter((l) => l.brandId === brandId).slice(-RECENT_COMBO_COUNT).map((l) => l.slots);
   const last = recent.at(-1);
   const recentKeys = new Set(recent.map(comboKey));
 
-  const candidates: { slots: SlotCombo; used: number }[] = [];
-  for (const a of Object.keys(SLOTS.A) as SlotA[]) {
-    for (const b of Object.keys(SLOTS.B) as SlotB[]) {
-      for (const c of Object.keys(SLOTS.C) as SlotC[]) {
-        if (last && (last.a === a || last.b === b || last.c === c)) continue;
-        const slots = { a, b, c };
-        if (recentKeys.has(comboKey(slots))) continue;
-        const used = recent.reduce(
-          (sum, r) => sum + Number(r.a === a) + Number(r.b === b) + Number(r.c === c),
-          0
-        );
-        candidates.push({ slots, used });
-      }
-    }
-  }
+  const candidates = (Object.keys(SLOTS.A) as SlotA[])
+    .flatMap((a) =>
+      (Object.keys(SLOTS.B) as SlotB[]).flatMap((b) => (Object.keys(SLOTS.C) as SlotC[]).map((c) => ({ a, b, c })))
+    )
+    .filter((s) => !(last && sharesSlot(last, s)) && !recentKeys.has(comboKey(s)));
 
-  const least = Math.min(...candidates.map((c) => c.used));
-  let pool = candidates.filter((c) => c.used === least);
-  // 첫 글은 업체마다 다른 방식으로 시작하고, 그 뒤에는 오늘 다른 업체가 덜 쓴 방식을 먼저 고른다.
-  const uses = (a: SlotA) => (last ? hints.usedToday.filter((u) => u === a).length : Number(a !== hints.first));
-  const fewest = Math.min(...pool.map((c) => uses(c.slots.a)));
-  pool = pool.filter((c) => uses(c.slots.a) === fewest);
-  return pool[Math.floor(random() * pool.length)].slots;
+  // 도입 방식은 오늘 다른 업체가 덜 쓴 것을 먼저 고른다.
+  const uses = (s: SlotCombo) => usedToday.filter((u) => u === s.a).length;
+  const fewest = Math.min(...candidates.map(uses));
+  const pool = candidates.filter((s) => uses(s) === fewest);
+  return pool[Math.floor(random() * pool.length)];
 }
 
 /** 최근 30일 기록 중 같은 품목이면서 같은 동이나 같은 단지명인 글 (전체 업체) */
