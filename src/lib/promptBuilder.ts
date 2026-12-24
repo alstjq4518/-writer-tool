@@ -21,6 +21,8 @@ import { INFO_PHOTO_COUNT } from "./slotTags";
 import { thumbnailRules } from "./thumbnail";
 import { comparePosition, farewell, photoPhases, titleSpaces } from "./bodyRules";
 import { findTip } from "../config/extraTips";
+import { brandKeyOf, closingPhone, omitsCta } from "./dynamicCombo";
+import { buildDynamicPrompt } from "./dynamicPrompts";
 import { areaOrder, focusAngle, groupAreas, isNewInstall, isNotEntranceDoor, nearAreas } from "./variation";
 
 /** headings: 응답에서 소제목 줄을 알아볼 때 쓴다. */
@@ -41,18 +43,19 @@ function requireBrand(input: GenerateInput): Brand {
   return brand;
 }
 
-function brandSection(brand: Brand): string {
+/** isDynamic이면 설득 포인트·문체·호흡·어휘는 동적 프롬프트를 따르고, 검수 기준인 문장 끝과 피할 표현만 남긴다. */
+function brandSection(brand: Brand, isDynamic = false): string {
   return `[업체]
-- 업체명: ${brand.name} (${brand.category})
-- 설득 포인트: ${brand.persuasion}
-- 문체: ${brand.tone}
+- 업체명: ${brand.name} (${brand.category})${isDynamic ? "" : `\n- 설득 포인트: ${brand.persuasion}\n- 문체: ${brand.tone}`}
 - 문장 끝(가장 중요): ${
     brand.mainEnding === "haeyo"
       ? "모든 서술문을 ~해요/~했어요/~예요로 끝냅니다. ~합니다, ~했습니다, ~입니다를 한 문장도 섞지 않습니다."
       : "모든 서술문을 ~합니다/~했습니다/~입니다로 끝냅니다. ~해요, ~했어요, ~였어요, ~예요, ~죠를 한 문장도 섞지 않습니다. 권할 때만 ~하세요를 쓸 수 있습니다."
-  } 질문은 "~습니까?"가 아니라 "~셨나요?", "~없을까요?"처럼 부드럽게 씁니다. 이 지침의 설명 문장 말투는 따라 하지 않습니다.
-- 호흡: ${brand.rhythm}
-- 자연스럽게 쓸 어휘: ${brand.vocabulary.join(", ")} (전부 넣을 필요 없음, 내용에 맞는 것만)
+  } 질문은 "~습니까?"가 아니라 "~셨나요?", "~없을까요?"처럼 부드럽게 씁니다. 이 지침의 설명 문장 말투는 따라 하지 않습니다.${
+    isDynamic
+      ? ""
+      : `\n- 호흡: ${brand.rhythm}\n- 자연스럽게 쓸 어휘: ${brand.vocabulary.join(", ")} (전부 넣을 필요 없음, 내용에 맞는 것만)`
+  }
 - 피할 표현: ${brand.avoid.join(", ")}`;
 }
 
@@ -129,10 +132,34 @@ function siteRules(input: FieldInput): string {
   }`;
 }
 
+/** 정보성 글의 동적 프롬프트. 사진 태그, 출력 형식, 사실 원칙은 기존 규칙이 우선한다. 조합이 없으면 빈 문자열 */
+function dynamicSection(input: GenerateInput): string {
+  if (input.mode !== "info" || !input.combo) return "";
+  const prompt: string = buildDynamicPrompt({
+    brandKey: brandKeyOf(input.brandId),
+    keyword: input.keyword || input.topic,
+    region: input.region,
+    siteFact: input.siteFact,
+    combo: input.combo,
+  });
+  return `${prompt}
+
+[위 지침과 아래 규칙이 다를 때]
+- 글 유형, 구조·도입, 마무리, 말투는 위 지침을 따릅니다.
+- 사진 태그의 수·위치·설명 방식, 본문 분량, 금지 항목, JSON 출력 형식은 아래 규칙을 따릅니다. 위의 사진 예시는 어떤 부위를 고를지만 참고하고, 설명은 넓게 적습니다.
+- ${
+    input.siteFact
+      ? "이번 현장 고유 사실은 적힌 내용만 실제 있었던 일로 씁니다. 거기에 없는 원인, 수치, 고객의 말, 결과는 덧붙이지 않습니다."
+      : "현장 메모가 없으므로 상황은 \"예를 들어 ~라면\"처럼 가정임이 드러나게 씁니다. 고객 사연이나 질문으로 시작하는 구성도 실제 고객이 한 말처럼 쓰지 않습니다."
+  }
+- 비교표는 표 기호 없이 "1) 항목: 내용" 같은 줄 목록으로 씁니다.`;
+}
+
 function commonRules(input: GenerateInput): string {
+  const phone = closingPhone(input);
   const factRules =
     input.mode === "info"
-      ? `- 특정 현장 후기가 아니라 일반 정보 글입니다. 실제로 다녀온 현장이나 고객이 있었던 것처럼 쓰지 않습니다.
+      ? `- 특정 현장 후기가 아니라 일반 정보 글입니다. ${input.siteFact ? "입력된 이번 현장 고유 사실 말고는 " : ""}실제로 다녀온 현장이나 고객이 있었던 것처럼 쓰지 않습니다.
 - 가격, 날짜, 아파트명, 통계, 고객 사례를 지어내지 않습니다. 원인은 단정하지 말고 가능성과 확인 방법으로 설명합니다.
 - "(미입력)" 항목은 글에서 언급하지 않습니다. 지역이 미입력이면 지역명을 쓰지 않습니다.${
           input.warmup
@@ -157,7 +184,7 @@ function commonRules(input: GenerateInput): string {
 ${factRules}
 
 [절대 금지]
-- 전화번호와 연락처 표기.
+- ${phone ? `전화번호는 ${phone}만 본문 맨 끝에 한 번 씁니다. 다른 번호와 연락처, 본문 맨 끝이 아닌 곳(ctaLine, 해시태그, 썸네일, 카드)의 번호 표기` : "전화번호와 연락처 표기"}.
 - 다음 품목은 부정문으로도 언급하지 않습니다: ${EXCLUDED_ITEMS.map((i) => i.label).join(", ")}.
 - "철거"라는 단어 대신 "기존 제품 분리"처럼 씁니다. 가스레인지는 교체만 다룹니다.
 - 금지어: ${FORBIDDEN_WORDS.join(", ")}.
@@ -174,7 +201,9 @@ ${factRules}
 - ctaLine: ${
     input.warmup
       ? '워밍업 모드이므로 반드시 빈 문자열(""). 본문에도 문의·상담·링크·안내글·사진 전달을 유도하는 문장을 넣지 않습니다.'
-      : "본문 아래 내부 문의 안내글 링크 카드 바로 위에 놓일 1줄. 이 유도 문장은 body에 넣지 않습니다."
+      : omitsCta(input)
+        ? '순수 정보 마감형이므로 반드시 빈 문자열(""). 본문에도 문의·상담·링크·사진 전달을 유도하는 문장을 넣지 않습니다.'
+        : "본문 아래 내부 문의 안내글 링크 카드 바로 위에 놓일 1줄. 이 유도 문장은 body에 넣지 않습니다."
   }`;
 }
 
@@ -238,7 +267,8 @@ function inputSummary(input: GenerateInput): string {
 품목: ${item?.label ?? "(미입력)"}
 핵심 키워드: ${input.keyword || "(미입력)"}
 지역: ${input.region || "(미입력)"}
-현장 팁·주의사항: ${input.tip || "(미입력)"}`;
+현장 팁·주의사항: ${input.tip || "(미입력)"}
+이번 현장 고유 사실: ${input.siteFact || "(미입력)"}`;
   }
   // 메모가 있으면 직접 채운 세부 항목만 덧붙인다.
   const facts = FACT_FIELDS.filter((f) => !input.memo || input.facts[f.key].trim())
@@ -252,7 +282,9 @@ ${[input.memo, facts].filter(Boolean).join("\n")}`;
 function buildInfoPrompt(input: InfoInput): Prompt {
   const brand = requireBrand(input);
 
-  const system = `당신은 집수리·도어락 정보를 네이버 블로그 글로 정리하는 작성자입니다. 입력된 제목/주제 하나로 ${brand.name}의 정보성 글 1편을 씁니다.
+  const dynamic = dynamicSection(input);
+
+  const system = `${dynamic ? `${dynamic}\n\n` : "당신은 집수리·도어락 정보를 네이버 블로그 글로 정리하는 작성자입니다. "}입력된 제목/주제 하나로 ${brand.name}의 정보성 글 1편을 씁니다.
 
 [최우선 기준: 입력된 제목/주제]
 - 제목/주제 문장이 말하는 대상, 증상, 원인, 상황에 정확히 맞춰 씁니다. 본문, 소제목, 체크리스트, 사진 장면, 해시태그가 모두 그 문장에서 벗어나지 않아야 합니다.
@@ -260,18 +292,18 @@ function buildInfoPrompt(input: InfoInput): Prompt {
 - 품목은 참고용입니다. 제목/주제와 어긋나면 제목/주제를 따릅니다.
 - 제목/주제에 아래 금지 항목이 들어 있으면 그 표현만 빼거나 바꿔 씁니다.
 
-${brandSection(brand)}
+${brandSection(brand, dynamic !== "")}
 - 위 문체와 어미를 지키되, 작업 후기 말투는 정보를 설명하는 말투로 바꿔 씁니다.
 
 [글 구성]
-- 인사말과 자기소개 없이 주제의 증상이나 상황으로 바로 시작합니다.
-- 주제에 맞는 소제목 2~4개로 나눕니다. 소제목은 기호 없이 단독 줄에 씁니다.
-- 독자가 직접 확인할 수 있는 체크리스트 3~5개를 "1) " 형식으로 넣습니다.
+- 인사말과 자기소개 없이 ${dynamic ? "이번 글 자동 조합의 도입 방식으로" : "주제의 증상이나 상황으로"} 바로 시작합니다.
+- ${dynamic ? "소제목 수는 이번 글 자동 조합의 구조를 따릅니다." : "주제에 맞는 소제목 2~4개로 나눕니다."} 소제목은 기호 없이 단독 줄에 씁니다.
+- ${dynamic ? '유형이나 구조에 목록·체크리스트가 필요하면 "1) " 형식으로 씁니다.' : '독자가 직접 확인할 수 있는 체크리스트 3~5개를 "1) " 형식으로 넣습니다.'}
 - ${
     input.tip
       ? "입력된 현장 팁·주의사항을 본문에 자연스럽게 녹입니다."
       : "이 주제에 맞는 실전 작업자 기준 체크 팁 1~2가지를 스스로 판단해 본문에 자연스럽게 녹입니다. 널리 통용되는 확인 방법만 씁니다."
-  }${input.warmup ? "" : `\n- ctaLine: 업체 지침은 "${brand.ctaGuide}".`}
+  }${omitsCta(input) ? "" : `\n- ctaLine: 업체 지침은 "${brand.ctaGuide}".`}
 
 [본문]
 - 공백과 대괄호 위치 태그를 제외하고 ${BODY_RANGE.info.min}~${BODY_RANGE.info.max}자. 최대 ${BODY_RANGE.info.hardMax}자를 넘기지 않습니다.
@@ -357,6 +389,7 @@ ${inputSummary(input)}`;
 /** scope가 full이면 원고 전체를 기준에 맞춰 검수하고, issues면 걸린 항목만 보완한다. */
 export function buildReviewPrompt(input: GenerateInput, draft: Draft, issues: Issue[], scope: "full" | "issues"): Prompt {
   const brand = requireBrand(input);
+  const dynamic = dynamicSection(input);
   const range = BODY_RANGE[input.mode];
   const chars = countBodyChars(draft.body, input.mode);
   const photos =
@@ -374,18 +407,18 @@ export function buildReviewPrompt(input: GenerateInput, draft: Draft, issues: Is
     scope === "full"
       ? `[검수 순서] 원고 처음부터 끝까지 한 문장씩 아래를 모두 확인하고, 어긋난 곳을 고칩니다.
 1. 오타, 맞춤법, 띄어쓰기, 비문. 예: 바닥 지문·바닥 지면 → 바닥면, 물려두는 → 물려 두는, 맞추어집니다 → 맞춰집니다. 같은 말은 한 가지로 통일하고, 한 문장에 겹친 단어를 줄입니다.
-2. ${input.mode === "field" ? "이 현장에서 한 작업은 과거형인지. 일반 기준과 관리 방법만 현재형으로 둡니다." : "실제 다녀온 현장처럼 쓴 문장이나 \"아래 사진처럼\", \"사진 속\"처럼 특정 사진을 가리키는 말이 없는지."}
+2. ${input.mode === "field" ? "이 현장에서 한 작업은 과거형인지. 일반 기준과 관리 방법만 현재형으로 둡니다." : "입력에 없는데 실제 다녀온 현장처럼 쓴 문장이나 \"아래 사진처럼\", \"사진 속\"처럼 특정 사진을 가리키는 말이 없는지."}
 3. 문장 끝이 업체 말투로 통일됐는지 마지막 글자까지 확인합니다. 다른 말투가 한 문장이라도 있으면 고칩니다.
 4. 구어, 방어적 표현, 과장. 예: "대충 덮지 않고", "마음 놓이고 편안한", "~실 때, 편하실 때"처럼 겹친 말, "확실하게 방지", "전혀 생기지 않도록".
 5. 입력에 없는 도구, 장비, 공법, 수치, 고객 대화, 후기. 있으면 지웁니다.
 6. 같은 뜻을 되풀이한 문장과 어느 글에나 쓸 수 있는 추상적인 문장. 되풀이한 말은 처음 한 번만 남기고, 추상적인 말은 입력의 규격·조건으로 바꿉니다.
-7. ${input.mode === "field" ? "소제목, 도입 시작 방식, 지역 안내, [전후 비교 사진] 위치가 확정된 조합과 같은지. 사진 장면이 실제 시공 순서와 뒤바뀌지 않았는지, 마무리 순서와 해시태그가 아래 규칙과 맞는지." : "소제목 순서가 자연스러운지."}
+7. ${input.mode === "field" ? "소제목, 도입 시작 방식, 지역 안내, [전후 비교 사진] 위치가 확정된 조합과 같은지. 사진 장면이 실제 시공 순서와 뒤바뀌지 않았는지, 마무리 순서와 해시태그가 아래 규칙과 맞는지." : dynamic ? "소제목 수, 도입, 마무리가 이번 글 자동 조합과 같은지." : "소제목 순서가 자연스러운지."}
 8. 아래 "걸린 항목"을 모두 해결했는지.`
       : `[보완 범위] 이미 검수를 마친 원고입니다. 아래 "걸린 항목"만 고치고 나머지 문장은 그대로 둡니다.`;
 
   const system = `당신은 블로그 원고 편집자입니다. 원고를 새로 쓰지 않고 기준에 맞게 다듬습니다.
 
-${input.mode === "field" ? `${fixedCombo(input)}\n\n` : ""}${task}
+${input.mode === "field" ? `${fixedCombo(input)}\n\n` : ""}${dynamic ? `[원고를 쓸 때 적용한 지침] 편집할 때도 이 조합을 유지합니다.\n${dynamic}\n\n` : ""}${task}
 
 [편집 원칙]
 - 문제가 없는 문장은 그대로 둡니다. 문장 중간에서 줄을 바꾸지 않습니다.
@@ -396,7 +429,7 @@ ${input.mode === "field" ? `${fixedCombo(input)}\n\n` : ""}${task}
 - 입력에 적힌 사실, 위치, 규격은 바꾸지 않습니다. 제목과 입력이 서로 달라 보여도 추측으로 맞추지 않습니다.
 - 문단은 1~2문장마다 빈 줄로 나눕니다.
 
-${brandSection(brand)}${input.warmup ? "" : `\n- 링크 유도 지침: ${brand.ctaGuide}`}
+${brandSection(brand, dynamic !== "")}${omitsCta(input) ? "" : `\n- 링크 유도 지침: ${brand.ctaGuide}`}
 
 ${input.mode === "field" ? `${siteRules(input)}\n\n${appealRules(input, brand)}\n\n` : ""}${commonRules(input)}`;
 

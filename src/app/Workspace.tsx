@@ -38,6 +38,8 @@ import { hidesBrandName, thumbnailTexts, type Thumbnail, type ThumbnailDesign } 
 import { farewell } from "@/lib/bodyRules";
 import { toPlainText } from "@/lib/plainText";
 import { comboCode, focusAngle, loadGenerated, openingsUsedToday, pickFarewell, pickStyle, pickTip, saveGenerated, updateFarewell, type GeneratedRecord } from "@/lib/variation";
+import { NO_PINS, WARMUP_CLOSING, brandKeyOf, comboLabel, comboOptions, omitsCta, pickCombo, type ComboPins } from "@/lib/dynamicCombo";
+import { commitDynamicCombo } from "@/lib/dynamicPrompts";
 import { autoReview, reviewOnce, type Call } from "@/lib/pipeline";
 import { countBodyChars, hasError, validateDraft, type Severity } from "@/lib/validator";
 import InfoCardMaker from "./InfoCardMaker";
@@ -99,6 +101,8 @@ type Result = {
   /** 정보성 글의 설명 카드. 순서가 [설명 카드 n]의 번호다. */
   cards: InfoCard[];
   guides: PhotoGuide[];
+  /** 정보성 글에서 직접 고정한 유형·구조·마무리. 다시 뽑을 때도 지킨다. */
+  pins: ComboPins;
   /** 중복 비교용 단지명·건물명 */
   buildings: string[];
   /** 검수 완료 배지 문구. 아직 끝나지 않았으면 빈 문자열 */
@@ -154,6 +158,8 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
   const [infoRegion, setInfoRegion] = useState("");
   const [tip, setTip] = useState("");
   const [cardCount, setCardCount] = useState<InfoInput["cardCount"]>(0);
+  const [siteFact, setSiteFact] = useState("");
+  const [pins, setPins] = useState<ComboPins>(NO_PINS);
 
   const [result, setResult] = useState<Result | null>(null);
   const [busy, setBusy] = useState<Busy>("");
@@ -212,6 +218,9 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     ...cardIssues.flatMap((list, n) => list.map((i) => ({ ...i, where: `설명 카드 ${n + 1}` }))),
     ...slotIssues.map((i) => ({ ...i, where: "설명 카드" })),
   ];
+  const pinOptions = comboOptions(brand.id);
+  // 세 축을 모두 고정했으면 다시 뽑아도 같은 조합이다.
+  const allPinned = !!result && !!result.pins.typeCode && !!result.pins.structureId && (!!result.pins.closingId || result.input.warmup);
   const guides = infoResult?.guides.filter((g) => slotsIn(infoResult.draft.body).includes(g.slot)) ?? [];
 
   const recommend = (records: GeneratedRecord[], brandId: BrandId, copied = logs) => {
@@ -231,6 +240,8 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     setKeyword("");
     recommend(generated, next.id);
     setInfoItemId("");
+    // 유형 코드는 업체마다 다르다.
+    setPins({ ...pins, typeCode: "" });
   };
 
   const changeMemo = (value: string) => {
@@ -276,7 +287,8 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     if (mode === "info") {
       input = {
         mode, brandId: brand.id, topic: topic.trim().replace(/\s+/g, " "), itemId: infoItemId,
-        keyword: infoKeyword.trim(), region: warmup ? "" : infoRegion.trim(), tip: tip.trim(), cardCount, warmup,
+        keyword: infoKeyword.trim(), region: warmup ? "" : infoRegion.trim(), tip: tip.trim(), cardCount,
+        siteFact: siteFact.trim(), combo: pickCombo(brand.id, pins, warmup), warmup,
       };
       if (!input.topic) {
         setErrorMsg("정보성 제목이나 주제를 붙여넣어 주세요.");
@@ -296,7 +308,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
         warmup,
       };
     }
-    await runPipeline(input, resolved.buildings);
+    await runPipeline(input, resolved.buildings, pins);
   };
 
   /** 화면에 있는 글과 같은 메모로, 직전 조합을 뺀 새 조합을 뽑아 처음부터 다시 만든다. */
@@ -315,8 +327,15 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     );
   };
 
+  /** 같은 주제로, 직전 글들과 겹치지 않는 조합을 새로 뽑아 처음부터 다시 만든다. */
+  const handleComboReroll = async () => {
+    if (result?.input.mode !== "info") return;
+    const { input, buildings, pins: fixed } = result;
+    await runPipeline({ ...input, combo: pickCombo(input.brandId, fixed, input.warmup) }, buildings, fixed);
+  };
+
   /** 초안 → 자동 검수 → 재보완. 세 단계에 같은 input을 넘겨 조합이 바뀌지 않게 한다. */
-  const runPipeline = async (input: GenerateInput, buildings: string[]) => {
+  const runPipeline = async (input: GenerateInput, buildings: string[], usedPins: ComboPins = NO_PINS) => {
     setErrorMsg("");
     setCheckNote("");
     setBusy("draft");
@@ -332,10 +351,12 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
       setGenerated(records);
       if (input.brandId === brand.id) recommend(records, brand.id);
     }
+    // 초안을 정상으로 받았을 때만 조합 이력에 남긴다.
+    if (input.mode === "info" && input.combo) commitDynamicCombo(brandKeyOf(input.brandId), input.combo);
     // 뒤 단계가 실패해도 초안이 남도록 먼저 화면에 띄운다.
     const base: Result = {
       id: newResultId(), input, draft: reply.draft, thumbnail: reply.thumbnail,
-      cards: reply.infoCards ?? [], guides: reply.photoGuides ?? [], buildings, review: "",
+      cards: reply.infoCards ?? [], guides: reply.photoGuides ?? [], pins: usedPins, buildings, review: "",
     };
     setResult(base);
     setCopied(false);
@@ -566,6 +587,46 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                     제외 품목({excludedInTopic.map((e) => e.label).join(", ")})이 들어 있습니다. 본문에서는 이 표현을 빼고 쓰지만 제목은 원문 그대로 들어갑니다. &quot;철거&quot;가 아닌 품목은 제목에서 직접 고쳐야 복사할 수 있습니다.
                   </p>
                 )}
+
+                <label className="block text-sm font-semibold">
+                  <span className="mb-2 block">
+                    이번 현장 고유 사실(1~2줄) <span className="font-normal text-slate-500">(선택)</span>
+                  </span>
+                  <textarea
+                    rows={2}
+                    maxLength={200}
+                    value={siteFact}
+                    onChange={(e) => setSiteFact(e.target.value)}
+                    placeholder="예: 20년 된 아파트라 상판 타공이 요즘 규격보다 10mm 좁았음"
+                    className={`${inputClass} font-normal`}
+                  />
+                </label>
+
+                <fieldset>
+                  <legend className="mb-2 text-sm font-semibold">
+                    글 조합 <span className="font-normal text-slate-500">(자동이면 직전 2편과 덜 겹치게 뽑음)</span>
+                  </legend>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    {([["typeCode", "유형"], ["structureId", "구조"], ["closingId", "마무리"]] as const).map(([key, label]) => {
+                      const locked = warmup && key === "closingId";
+                      return (
+                        <label key={key} className="text-sm font-medium">
+                          <span className="mb-1 block">{label}</span>
+                          <select
+                            value={locked ? WARMUP_CLOSING : pins[key]}
+                            disabled={locked}
+                            onChange={(e) => setPins({ ...pins, [key]: e.target.value })}
+                            className={inputClass}
+                          >
+                            <option value="">자동 추천</option>
+                            {pinOptions[key].map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+                          </select>
+                          {locked && <span className="mt-1 block text-xs font-normal text-slate-500">워밍업 모드에서는 ④로 고정됩니다</span>}
+                        </label>
+                      );
+                    })}
+                  </div>
+                </fieldset>
 
                 <details className="rounded-lg border border-slate-200 p-3">
                   <summary className="cursor-pointer text-sm font-semibold">
@@ -859,6 +920,23 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                   )}
                 </p>
 
+                {result.input.mode === "info" && result.input.combo && (
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="rounded-full bg-slate-900 px-2.5 py-1 font-semibold text-white">
+                      이번 조합: {result.input.combo.code} ({comboLabel(result.input.brandId, result.input.combo)})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleComboReroll}
+                      disabled={busy !== "" || allPinned}
+                      title={allPinned ? "유형·구조·마무리를 모두 고정해 다른 조합이 없습니다" : undefined}
+                      className="rounded border border-slate-300 px-2 py-1 text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      다른 조합으로 다시 뽑기
+                    </button>
+                  </div>
+                )}
+
                 {resultTip && (
                   <p className="text-xs text-slate-500">이번 글의 실무 포인트: {resultTip.label}</p>
                 )}
@@ -988,7 +1066,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                     <input
                       value={result.draft.ctaLine}
                       onChange={(e) => editDraft({ ctaLine: e.target.value })}
-                      placeholder={result.input.warmup ? "워밍업 모드라 비워 둡니다" : ""}
+                      placeholder={result.input.warmup ? "워밍업 모드라 비워 둡니다" : omitsCta(result.input) ? "순수 정보 마감형(④)이라 비워 둡니다" : ""}
                       className={`${inputClass} font-normal`}
                     />
                   </label>

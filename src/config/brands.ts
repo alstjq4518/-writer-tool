@@ -471,6 +471,15 @@ export type FieldInput = {
   warmup: boolean;
 };
 
+/** 정보성 글의 유형·구조·마무리 조합. 생성할 때 정해져 검수까지 그대로 쓰인다. */
+export type DynamicCombo = {
+  typeCode: string;
+  structureId: string;
+  closingId: string;
+  /** 화면 표시용. 예: A2-3-① */
+  code: string;
+};
+
 /** 정보성 글 입력. brandId와 topic 말고는 비어 있을 수 있다. */
 export type InfoInput = {
   mode: "info";
@@ -483,6 +492,10 @@ export type InfoInput = {
   tip: string;
   /** 설명 카드 수. 0이면 썸네일과 사진만 쓴다. */
   cardCount: 0 | 1 | 2;
+  /** 이번 현장 고유 사실 1~2줄. 비어 있을 수 있다. */
+  siteFact: string;
+  /** 배포 전에 열어 둔 화면이 보낸 요청에는 없다. */
+  combo: DynamicCombo | null;
   warmup: boolean;
 };
 
