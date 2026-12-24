@@ -1,7 +1,7 @@
 import { TARGET_REGIONS } from "../config/brands";
 import { findTown, isKnownDong } from "../config/dongDistricts";
 
-/** 세대나 점포를 특정하는 동·호수, 층·호수 (101동 1204호, 1층 102호) */
+/** 세대나 매장을 특정하는 동·호수, 층·호수 (101동 1204호, 1층 102호) */
 export const UNIT_PATTERN = /(?:(?:\d{1,4}|(?<![A-Za-z])[A-Za-z])\s*동|(?:지하\s*)?\d{1,3}\s*층)\s*\d{1,4}\s*호(?!기|선|점|차)/g;
 
 const HOUSE_UNIT = /(?:\d{1,4}|(?<![A-Za-z])[A-Za-z])\s*동\s*\d{1,4}\s*호(?!기|선|점|차)/g;

@@ -20,7 +20,7 @@ import { toStyle } from "@/lib/variation";
 import { INFO_CARD_SCHEMA, parseCards } from "@/lib/infoCards";
 import { keepSlots, normalizeSlots } from "@/lib/slotTags";
 import { resolveThumbnail, thumbnailSchema } from "@/lib/thumbnail";
-import { TYPOS, farewell, stripTail } from "@/lib/bodyRules";
+import { TYPOS, farewell, replaceRepairTags, stripTail } from "@/lib/bodyRules";
 import { findRegression, fixableIssues, redactPhoneNumbers, validateDraft } from "@/lib/validator";
 
 export const maxDuration = 60;
@@ -452,7 +452,7 @@ export async function POST(req: NextRequest) {
         body: touched.has("body") && !regression ? fixed.body : draft.body,
         ctaLine: omitsCta(input) ? "" : touched.has("ctaLine") ? fixed.ctaLine : draft.ctaLine,
         farewell: draft.farewell,
-        hashtags: touched.has("hashtags") && fixed.hashtags.length ? fixed.hashtags : draft.hashtags,
+        hashtags: replaceRepairTags(touched.has("hashtags") && fixed.hashtags.length ? fixed.hashtags : draft.hashtags, input.brandId),
       };
       return NextResponse.json({
         draft: merged,
@@ -463,6 +463,7 @@ export async function POST(req: NextRequest) {
     const result = await callGemini(apiKey, "draft", buildDraftPrompt(input), generateSchema(input));
     if ("error" in result) return fail(result.error, result.status, result.detail);
     const draft: Draft = { ...result.draft, title: input.mode === "info" ? input.topic : input.title, farewell: farewell(input) };
+    draft.hashtags = replaceRepairTags(draft.hashtags, input.brandId);
     if (omitsCta(input)) draft.ctaLine = "";
     const thumbnail = resolveThumbnail(result.raw.thumbnail, input, draft);
     if (input.mode === "field") return NextResponse.json({ draft, thumbnail });

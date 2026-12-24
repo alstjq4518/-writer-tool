@@ -3,11 +3,10 @@ import {
   BRANDS,
   EXCLUDED_ITEMS,
   FORBIDDEN_WORDS,
-  HAEYO_ENDING,
   LEGACY_COMPANY_NAMES,
   LIMITS,
-  NIDA_ENDING,
   TARGET_REGIONS,
+  VISIT_REGION,
   getBrand,
   type Draft,
   type GenerateInput,
@@ -29,6 +28,16 @@ import {
   isCompareMisplaced,
   findRepeats,
   isLongSection,
+  isUniformLayout,
+  monotonousEndings,
+  yoShare,
+  REPAIR_WORD,
+  copiedPhrase,
+  lateSteps,
+  measureParagraphs,
+  orderedPhotos,
+  shuffledPhotos,
+  unlistedWords,
   photoPhases,
   photoLayout,
   titleNotes,
@@ -270,21 +279,28 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
       );
     }
   }
-  if (brand) {
-    const isHaeyo = brand.mainEnding === "haeyo";
-    for (const field of ["body", "ctaLine"] as const) {
-      const mixed = narrationOnly(texts[field])
-        .split(/\n|(?<=[.!?])\s+/)
-        // 합니다체 글에서도 질문은 "~셨나요?"처럼 부드럽게 쓴다.
-        .filter((s) => (isHaeyo || !/\?["”’']?\s*$/.test(s)) && s.search(isHaeyo ? NIDA_ENDING : HAEYO_ENDING) >= 0)
-        .map((s) => s.trim().slice(-14));
-      if (!mixed.length) continue;
-      add(
-        "WARNING",
-        field,
-        `다른 말투가 섞임 ${mixed.length}곳: "${mixed.slice(0, 4).join('", "')}"`,
-        isHaeyo ? "해당 문장의 끝을 ~해요/~했어요/~예요로 바꾸기" : "해당 문장의 끝을 ~합니다/~했습니다/~입니다로 바꾸기"
-      );
+  const runs = monotonousEndings(narrationOnly(draft.body));
+  if (brand && runs.length) {
+    add(
+      "WARNING",
+      "body",
+      `같은 어미가 3문장 이상 이어짐 ${runs.length}곳: ${runs.slice(0, 4).map((r) => `"${r.sample}..."부터 ${r.ending} ${r.count}문장`).join(", ")}`,
+      `이어진 문장 가운데 일부만 다른 어미나 짧은 단문으로 바꾸기. ${brand.endingGuide}`
+    );
+  }
+
+  const share = yoShare(narrationOnly(draft.body));
+  if (brand && share > 0.5) {
+    add("WARNING", "body", `~요로 끝나는 문장이 ${Math.round(share * 100)}%`, `절반 아래로 줄이고 다른 어미와 짧은 문장을 섞기. ${brand.endingGuide}`);
+  }
+  // 집수리 업체는 교체·시공만 다룬다. 정보성 글의 본문에서는 임시 보수와 교체를 비교할 수 있어 보지 않는다.
+  if (brand && brand.id !== "doorlockhero") {
+    const input = ctx.mode === "field" ? `${ctx.title}\n${ctx.memo}\n${Object.values(ctx.facts).join("\n")}` : "";
+    // 메모에 적힌 말이면 본문 앞부분에서는 쓸 수 있고, 마무리에서는 쓰지 않는다.
+    const body = ctx.mode === "info" ? "" : input.search(REPAIR_WORD) >= 0 ? plainBody.trim().slice(-CLOSING_CHARS) : plainBody;
+    for (const [field, text] of [["body", body], ["ctaLine", draft.ctaLine], ["hashtags", texts.hashtags]] as const) {
+      const found = findAll(text, REPAIR_WORD);
+      if (found.length) add("WARNING", field, `'${found.join("', '")}' 표현`, "'교체'나 '시공'으로 바꾸고 앞뒤를 자연스럽게 잇기. 예: 수리 범위 → 교체 범위");
     }
   }
 
@@ -393,10 +409,10 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
         }
         if (isBehind) add("WARNING", "body", `방문 안내에서 현장 지역(${ctx.area.base})이 맨 앞이 아님`, `${isOneSentence ? "한 문장 안에서 " : ""}지역 이름 가운데 "${ctx.area.base}"을(를) 가장 먼저 쓰기`);
       }
-    } else if (!/서울[^.!?\n]{0,8}경기/.test(plainBody)) {
-      add("INFO", "body", "마무리에 서울·경기 전지역 출장 안내가 없음", "마무리에 서울·경기 전지역 출장 안내를 한 번 넣기");
+    } else if (!/용인[^.!?\n]{0,20}수원[^.!?\n]{0,20}성남/.test(plainBody)) {
+      add("INFO", "body", `마무리에 ${VISIT_REGION} 방문 안내가 없음`, `마무리에 ${VISIT_REGION} 방문 안내를 한 번 넣기`);
     }
-    const known = mentionedAreas([ctx.area?.base ?? "", ...near, ctx.region, ctx.location, ctx.title, ctx.memo].join(" / "));
+    const known = mentionedAreas([ctx.area?.base ?? "", ...near, ctx.region, ctx.location, ctx.title, ctx.memo, wide ? `${VISIT_REGION.replace(/[()·]/g, " / ")} / ${TARGET_REGIONS.map((r) => `${r.city}시`).join(" / ")}` : ""].join(" / "));
     const extra = mentioned.filter((n) => !known.includes(n));
     if (extra.length) {
       add(wide ? "INFO" : "WARNING", "body", `입력과 방문 안내에 없는 지역: ${extra.join(", ")}`, "해당 지역명을 빼기");
@@ -418,7 +434,7 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
       if (found.length) add("WARNING", field, `오타: ${quoteList(found)}`, to ? `"${to}"(으)로 바꾸기` : "그 말을 빼고 문장을 자연스럽게 잇기");
     }
     for (const { pattern, fix } of AWKWARD) {
-      const found = findAll(field === "body" ? plainBody : texts[field], pattern);
+      const found = findAll(field === "body" && ctx.mode === "info" ? plainBody : texts[field], pattern);
       if (found.length) add("WARNING", field, `어색한 표현: ${quoteList(found)}`, fix);
     }
     if (/(?:^|\s)#[^\s#]/.test(texts[field])) {
@@ -453,7 +469,10 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
     // 마지막 사진 뒤에는 마무리 문단이 이어지므로 세지 않는다.
     const long = sections.slice(0, -1).filter(isLongSection);
     if (long.length) {
-      add("WARNING", "body", `설명이 긴 사진: ${long.map((s) => `사진${s.no}(${s.paragraphs}문단 ${s.sentences}문장)`).join(", ")}`, "사진마다 2문단, 2~3문장으로 줄이기");
+      add("WARNING", "body", `설명이 긴 사진: ${long.map((s) => `사진${s.no}(${s.paragraphs}문단 ${s.sentences}문장)`).join(", ")}`, "3문장 이내로 줄이기");
+    }
+    if (isUniformLayout(sections)) {
+      add("WARNING", "body", "사진 설명 길이가 거의 다 같음", "내용이 적은 사진은 1문장으로 줄이고, 설명이 필요한 사진만 3문장까지 두기. 새 내용을 지어내지 않기");
     }
     // 이번 글에 확정된 소제목 3개가 있는지, 실제 사진 단계와 맞는지 본다.
     const layout = phases.map((p) => `"${p.heading}"(사진${p.from}~${p.to})`).join(" → ");
@@ -516,9 +535,32 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
     }
     const tip = findTip(ctx.brandId, ctx.itemId, ctx.tipId);
     if (tip && !tip.mention.test(plainBody)) {
-      add("WARNING", "body", `실무 포인트가 본문에 없음: ${tip.label}`, `"${tip.text}"라는 뜻을 일반 안내로 1~2문장만 넣기. 이 현장에서 있었던 일처럼 쓰지 않기`);
+      add("WARNING", "body", `실무 포인트가 본문에 없음: ${tip.label}`, `참고 내용(${tip.text})을 그대로 옮기지 말고 업체 말투로 새로 풀어 일반 안내로 1~2문장만 넣기. 이 현장에서 있었던 일처럼 쓰지 않기`);
     }
-    const misordered = misorderedSteps(draft.body);
+    const copied = tip ? copiedPhrase(plainBody, tip.text) : "";
+    if (copied) {
+      add("WARNING", "body", `참고용 실무 포인트를 그대로 옮김: "${copied}..."`, "뜻만 살려 업체 말투와 이번 현장에 맞는 새 문장으로 바꾸기");
+    }
+    for (const [field, text] of [["body", draft.body], ["ctaLine", draft.ctaLine], ["hashtags", texts.hashtags]] as const) {
+      const unlisted = unlistedWords(text, ctx);
+      if (unlisted.length) add("WARNING", field, `입력에 없는 장소·품목: ${unlisted.join(", ")}`, "그 말을 빼거나 입력에 적힌 장소·품목으로 바꾸기");
+    }
+    if (brand?.id === "chaeum" && measureParagraphs(plainBody) < 2) {
+      add("WARNING", "body", "규격·치수·수량·단차를 다룬 문단이 2개보다 적음", "메모에 적힌 숫자로 치수를 확인한 이야기를 보태기. 숫자가 없으면 지어내지 말고 교체 전에 재야 할 곳을 일반 기준으로 적기");
+    }
+    const hasOrder = orderedPhotos(ctx).length > 0;
+    const shuffled = shuffledPhotos(draft.body, ctx);
+    if (shuffled.length) {
+      add("WARNING", "body", `메모의 사진 순서와 다른 장면: ${shuffled.join(", ")}`, "사진 번호와 순서는 메모대로 두고, 장면 설명과 그 아래 문장을 메모의 같은 번호에 맞추기");
+    }
+    const late = lateSteps(draft.body, ctx);
+    if (late.length) {
+      add("WARNING", "body", `완료 소제목 "${phases[2].heading}" 아래에 시공 단계가 있음: ${late.join(", ")}`, hasOrder
+        ? `사진 번호는 그대로 두고 소제목 위치를 ${layout}에 맞추기`
+        : `시공 장면은 모두 "${phases[1].heading}"(사진${phases[1].from}~${phases[1].to})에 담고, 사진${phases[2].from}부터는 완료된 모습과 확인만 쓰기`);
+    }
+    // 메모에 사진 순서가 적혀 있으면 그 순서가 우선이다.
+    const misordered = hasOrder ? [] : misorderedSteps(draft.body);
     if (misordered.length) {
       add("WARNING", "body", `사진 장면이 시공 순서와 다름: ${misordered.join(", ")}`, "사진 번호는 1번부터 그대로 두고, 장면 설명과 그 아래 문장을 함께 시공 순서대로 옮기기");
     }

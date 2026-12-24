@@ -1,25 +1,107 @@
-import { BRANDS, FACT_FIELDS, getBrand, type FieldInput, type GenerateInput } from "../config/brands";
+import { BRANDS, FACT_FIELDS, LIMITS, STIFF_PHRASES, getBrand, type FieldInput, type GenerateInput } from "../config/brands";
 import { ITEM_START, splitSentences, unwrapMobile } from "./mobileFormat";
 import { headingSet } from "./variation";
 
-/** 사진 1장 아래에 쓸 수 있는 최대 문장 수. 2문단 × 2문장 */
-export const PHOTO_SENTENCE_MAX = 4;
+/** 사진 1장 아래에 쓸 수 있는 최대 문장 수 */
+export const PHOTO_SENTENCE_MAX = 3;
 /** 긴 문장은 모바일 줄바꿈에서 따로 떨어지므로 2문단보다 1개 여유를 둔다. */
 const PHOTO_PARAGRAPH_MAX = 3;
 
 export type Phase = { heading: string; from: number; to: number };
 
-/** 확정된 소제목별 사진 구간. 실제 사진 수를 앞(확인) 2 : 중간(작업) 4 : 뒤(점검) 4 비율로 나눈다. */
+/**
+ * 메모에 적힌 사진별 장면. "사진1: 들뜬 타일"이나 "사진 순서" 아래의 "1. 들뜬 타일" 형식을 알아본다.
+ * 1번부터 빠짐없이 이어질 때만 쓰고, 아니면 빈 배열이다.
+ */
+export function memoPhotos(memo: string): string[] {
+  const clean = (m: RegExpMatchArray) => ({ no: Number(m[1]), text: m[2].replace(/^[\s:：.)\]\-–]+|[\s,/\]]+$/g, "") });
+  const tagged = Array.from(
+    memo.matchAll(/사진\s*(\d{1,2})(?!\d|\s*(?:장|매|개))\s*번?\s*([^\n]*?)(?=[\s,/[]*사진\s*\d|\n|$)/g),
+    clean
+  );
+  const listed = memo.match(/사진\s*(?:순서|목록|설명)[^\n]*\n((?:\s*\d{1,2}\s*[.)][^\n]*(?:\n|$))+)/)?.[1] ?? "";
+  const photos = tagged.length ? tagged : Array.from(listed.matchAll(/^\s*(\d{1,2})\s*[.)]\s*([^\n]+)$/gm), clean);
+  const isOrdered = photos.length >= LIMITS.photoMin && photos.length <= LIMITS.photoMax && photos.every((p, i) => p.no === i + 1 && p.text);
+  return isOrdered ? photos.map((p) => p.text) : [];
+}
+
+/** 이번 글의 사진 수와 맞는, 메모에 적힌 사진별 장면 */
+export function orderedPhotos(input: FieldInput): string[] {
+  const photos = memoPhotos(input.memo);
+  return photos.length === input.photoCount ? photos : [];
+}
+
+const WORK_STEP =
+  /분리|제거|걷어|떼어|뜯|갈아|연삭|접착|본드|몰탈|도포|바르|바른|붙이|붙임|부착|클립|줄눈|실리콘|타공|설치|결선|연결|조립|고정|재단|절단|시공|교체/;
+const NOT_STEP = /완료|완성|최종|마친|전체\s*모습|상태|확인|점검|테스트|(?:시공|작업|교체|설치|분리|제거|고정)\s*(?:전|후|뒤)|(?:한|된|인|은|낸)\s*(?:뒤|후|모습)/;
+/** 아직 진행 중인 시공 단계를 찍은 장면인지. "줄눈 시공 완료"처럼 끝난 상태는 아니다. */
+export const isWorkStep = (caption: string) => WORK_STEP.test(caption) && !NOT_STEP.test(caption);
+
+/**
+ * 확정된 소제목별 사진 구간. 메모에 사진 순서가 있으면 시공이 시작되고 끝나는 사진에 경계를 맞춘다.
+ * 없으면 앞(확인) 2 : 중간(작업) 6 : 뒤(완료) 2로 나눠, 줄눈 같은 시공 단계가 완료 소제목으로 밀리지 않게 한다.
+ */
 export function photoPhases(input: FieldInput): Phase[] {
   const [check, work, finish] = headingSet(input);
-  const checkEnd = Math.max(1, Math.round(input.photoCount * 0.2));
-  const workEnd = Math.ceil(input.photoCount * 0.6);
+  const count = input.photoCount;
+  const steps = orderedPhotos(input).map(isWorkStep);
+  const hasSteps = steps.includes(true);
+  const checkEnd = Math.min(count - 2, Math.max(1, hasSteps ? steps.indexOf(true) : Math.round(count * 0.2)));
+  const workEnd = Math.min(count - 1, Math.max(checkEnd + 1, hasSteps ? steps.lastIndexOf(true) + 1 : Math.round(count * 0.8)));
   return [
     { heading: check, from: 1, to: checkEnd },
     { heading: work, from: checkEnd + 1, to: workEnd },
-    { heading: finish, from: workEnd + 1, to: input.photoCount },
+    { heading: finish, from: workEnd + 1, to: count },
   ];
 }
+
+const captionsOf = (body: string) =>
+  Array.from(body.matchAll(/\[사진\s*(\d+)\s*:\s*([^\]]*)\]/g), (m) => ({ no: Number(m[1]), text: m[2].trim() }));
+
+/** 완료 소제목 아래에 들어간 시공 단계 사진 */
+export function lateSteps(body: string, input: FieldInput): string[] {
+  const { from } = photoPhases(input)[2];
+  return captionsOf(body).filter((c) => c.no >= from && isWorkStep(c.text)).map((c) => `사진${c.no}(${c.text})`);
+}
+
+/** 메모에 적힌 같은 번호의 장면과 낱말이 하나도 겹치지 않는 사진 */
+export function shuffledPhotos(body: string, input: FieldInput): string[] {
+  const source = orderedPhotos(input);
+  const captions = captionsOf(body);
+  return source.flatMap((text, i) => {
+    const caption = captions.find((c) => c.no === i + 1)?.text;
+    const words = text.split(/[^가-힣A-Za-z0-9]+/).filter((w) => w.length >= 2).map((w) => w.slice(0, 2));
+    return caption && words.length && !words.some((w) => squash(caption).includes(w)) ? [`사진${i + 1}(메모: ${text})`] : [];
+  });
+}
+
+/** 참고용 문구를 거의 그대로 옮긴 부분. 없으면 빈 문자열 */
+export function copiedPhrase(body: string, source: string): string {
+  const [text, origin] = [squash(body), squash(source)];
+  for (let i = 0; i + COPY_LENGTH <= origin.length; i++) {
+    const part = origin.slice(i, i + COPY_LENGTH);
+    if (text.includes(part)) return part;
+  }
+  return "";
+}
+const COPY_LENGTH = 14;
+
+/** 집수리 업체는 교체·시공만 하므로 쓰지 않는 말. "집수리", "유지보수", "보수적"은 뺀다. */
+export const REPAIR_WORD = /(?<!집\s?)수리|(?<!유지\s?)보수(?!적)/g;
+
+/** 집수리 업체의 해시태그에서 수리·보수를 교체로 바꾸고, 그 결과 같아진 태그는 하나만 남긴다. */
+export const replaceRepairTags = (tags: string[], brandId: string): string[] =>
+  brandId === "doorlockhero" ? tags : Array.from(new Set(tags.map((t) => t.replace(/교체\s*(?:수리|보수)/g, "교체").replace(REPAIR_WORD, "교체"))));
+
+/** 입력에 없으면 쓰지 않는 장소·품목 */
+export function unlistedWords(text: string, input: FieldInput): string[] {
+  const source = `${input.title}\n${input.location}\n${workText(input)}`;
+  return Array.from(new Set(text.match(/점포|상가|조명|전등/g) ?? [])).filter((w) => !source.includes(w));
+}
+
+/** 규격·치수·수량·단차를 다루는 문단 수 */
+export const measureParagraphs = (plainBody: string) =>
+  plainBody.split(/\n\s*\n/).filter((p) => /규격|치수|수량|단차|실측|두께|간격|\d\s*(?:각|mm|cm|장|인치)/.test(p)).length;
 
 const COMPARE_POSITIONS = ["도입부 바로 뒤, 첫 소제목 앞", "마지막 사진 설명 뒤, 마무리 문단 앞"];
 
@@ -45,7 +127,7 @@ const FAREWELL_LEADS = BRANDS.flatMap((b) => b.farewells)
   .filter((s) => s.length > 10 && !BRANDS.some((b) => s.includes(b.name)))
   .sort((a, b) => b.length - a.length);
 const FAREWELL = new RegExp(
-  `(?<=^|\\n|[.!?]\\s*)(?:이상,?\\s*|여기까지\\s*)?(?:${BRANDS.map((b) => b.name).join("|")})(?:\\s*작업\\s*기록)?(?:이었|였)(?:습니다|어요)[.!]?(?:\\s*(?:감사합니다|감사해요|고맙습니다)[.!]?)?`,
+  `(?<=^|\\n|[.!?]\\s*)(?:이상,?\\s*|여기까지\\s*|지금까지\\s*)?(?:${BRANDS.map((b) => b.name).join("|")})(?:\\s*작업\\s*기록)?(?:(?:이었|였)(?:습니다|어요)|\\s*드림(?![가-힣]))[.!]?(?:\\s*(?:감사합니다|감사해요|고맙습니다)[.!]?)?`,
   "g"
 );
 
@@ -97,10 +179,16 @@ export const TYPOS: { pattern: RegExp; to: string }[] = [
 ];
 
 export const AWKWARD: { pattern: RegExp; fix: string }[] = [
+  ...STIFF_PHRASES,
+  { pattern: new RegExp(`(?:${BRANDS.map((b) => b.name).join("|")})(?:이었|였)(?:어요|습니다)`, "g"), fix: "그 문장을 지우기. 끝인사는 프로그램이 붙임" },
+  {
+    pattern: /서울\s*(?:[·,/]|과|및)?\s*경기|경기\s*(?:[·,/]|와|및)?\s*서울|(?:서울|경기|수도권)\s*전\s*지?역|생활권/g,
+    fix: "'용인(수지구·기흥구 등)·수원(팔달구·영통구 등)·성남 세부지역'으로 바꾸기",
+  },
   { pattern: /대충\s*덮지/g, fix: "그 표현을 빼거나 실제로 한 작업으로 바꾸기" },
   { pattern: /줄눈(?:재)?[를을]\s*주입/g, fix: "'줄눈을 채웠다'는 표현으로 바꾸기" },
   { pattern: /취급\s*(?:품목|범위|작업)[은는][^.!?\n]*(?:입니다|이에요|예요)/g, fix: "'~까지 맡고 있습니다'처럼 서술형 문장으로 바꾸기" },
-  { pattern: /까지\s*등(?=[\s,.]|$)/gm, fix: "'A, B 등 경기·서울 생활권까지'처럼 '등'을 앞에, '까지'를 뒤에 한 번씩만 쓰기" },
+  { pattern: /까지\s*등(?=[\s,.]|$)/gm, fix: "'등'을 빼고 'A, B까지'처럼 쓰기" },
   { pattern: /[가-힣]+니까\s*\?/g, fix: "'~셨나요?', '~없을까요?'처럼 부드러운 질문으로 바꾸기" },
   { pattern: /깨져\s*나가면서/g, fix: "'깨지면서'로 바꾸기" },
   { pattern: /마음\s*놓이고/g, fix: "그 표현을 빼고 담백하게 쓰기" },
@@ -116,10 +204,25 @@ export const AWKWARD: { pattern: RegExp; fix: string }[] = [
 export const PRESENT_WORK =
   /(?:바릅니다|붙입니다|채웁니다|갈아냅니다|닦아냅니다|걷어냅니다|떼어냅니다|뜯어냅니다|발라요|붙여요|채워요|갈아내요|닦아내요|걷어내요|떼어내요|뜯어내요)(?=\s*[.!~]|\s*$)/gm;
 
-const REPEATED_IDEAS: { label: string; pattern: RegExp }[] = [
+const REPEATED_IDEAS: { label: string; pattern: RegExp; max?: number }[] = [
   { label: "바탕을 정리하지 않으면 접착이 약해진다", pattern: /(?:접착|밀착|부착)[^.!?\n]*(?:떨어지|떨어질|약해|안\s|않|못|방해|어렵)/ },
   { label: "줄눈이 물기를 막는다", pattern: /줄눈[^.!?\n]*(?:물기|수분|습기|물이)[^.!?\n]*(?:막|차단|스며|들어가|침투)/ },
   { label: "단차 없이 평평하다", pattern: /단차(?:가|는)?\s*(?:없|생기지|나지)|평평|평탄/ },
+  {
+    label: "양생·건조 시간을 지켜 달라",
+    pattern: /(?:양생|굳|마르|마를|건조)[^.!?\n]*(?:피해|피하|조심|주의|기다|밟지|올리지|삼가|두세요|두시|바랍니다|주세요|주셔야|하셔야|좋)/,
+    max: 1,
+  },
+  {
+    label: "밟거나 걷지 말아 달라",
+    pattern: /(?:밟지|밟는\s*[것일]|보행|걷지|디디지|딛지)[^.!?\n]*(?:피|조심|주의|말|않|삼가|주세요|주셔야|좋)/,
+    max: 1,
+  },
+  {
+    label: "주의·조심해 달라는 당부",
+    pattern: /(?:주의|조심|유의|신경)[^.!?\n]*(?:주세요|주시|주셔야|하세요|하셔야|바랍니다|좋습니다|좋아요|필요)/,
+    max: 1,
+  },
 ];
 const IDEA_MAX = 2;
 
@@ -142,14 +245,21 @@ export function findRepeats(plainBody: string): string[] {
     const earlier = sentences.slice(0, i).find((e) => similarity(squash(e), squash(s)) >= 0.65);
     if (earlier) repeats.push(`"${s}"`);
   });
-  for (const { label, pattern } of REPEATED_IDEAS) {
+  for (const { label, pattern, max = IDEA_MAX } of REPEATED_IDEAS) {
     const count = sentences.filter((s) => pattern.test(s)).length;
-    if (count > IDEA_MAX) repeats.push(`'${label}'는 설명 ${count}번`);
+    if (count > max) repeats.push(`'${label}'는 설명 ${count}번`);
   }
   return repeats;
 }
 
 export const isLongSection = (s: PhotoSection) => s.sentences > PHOTO_SENTENCE_MAX || s.paragraphs > PHOTO_PARAGRAPH_MAX;
+
+/** 사진 설명이 거의 다 같은 문장 수로 채워졌는지. 마지막 사진 뒤에는 마무리가 이어지므로 세지 않는다. */
+export function isUniformLayout(sections: PhotoSection[]): boolean {
+  const counts = sections.slice(0, -1).map((s) => s.sentences);
+  const most = Math.max(0, ...counts.map((c) => counts.filter((n) => n === c).length));
+  return counts.length >= 4 && most / counts.length > 0.8;
+}
 
 type PhotoSection = { no: number; sentences: number; paragraphs: number };
 /** from: 소제목 뒤에 처음 나오는 사진 번호 */
@@ -187,6 +297,49 @@ export function photoLayout(body: string): { sections: PhotoSection[]; headings:
     }
   }
   return { sections, headings };
+}
+
+/** 문장 끝의 어미 종류. 명사로 끝난 단문처럼 어미가 없으면 빈 문자열 */
+function endingOf(sentence: string): string {
+  const end = sentence.replace(/[\s.!?…~"'”’)]+$/, "");
+  if (/(?:거든|텐데|는데|네)요$/.test(end)) return end.slice(-3);
+  if (/요$/.test(end)) return "~요";
+  if (/죠$/.test(end)) return "~죠";
+  if (/[가-힣]니다$/.test(end)) {
+    // 받침 ㅆ + 습니다면 과거형이다. 있습니다·겠습니다는 현재로 본다.
+    const stem = end.at(-4) ?? "";
+    const isPast = /습니다$/.test(end) && (stem.charCodeAt(0) - 0xac00) % 28 === 20 && !/[있겠]/.test(stem);
+    return isPast ? "~했습니다" : /입니다$/.test(end) ? "~입니다" : "~합니다";
+  }
+  return "";
+}
+
+/** 서술문 가운데 ~요로 끝나는 비율. 문장이 적으면 0 */
+export function yoShare(narration: string): number {
+  const endings = narration.split("\n").flatMap((l) => splitSentences(l.trim())).map(endingOf).filter(Boolean);
+  return endings.length < 10 ? 0 : endings.filter((e) => e === "~요").length / endings.length;
+}
+
+/** 같은 어미가 3문장 이상 이어진 곳. 소제목은 문장으로 세지 않고, 명사로 끝난 단문이 끼면 끊긴 것으로 본다. */
+export function monotonousEndings(narration: string): { ending: string; count: number; sample: string }[] {
+  const runs: { ending: string; count: number; sample: string }[] = [];
+  let run = { ending: "", count: 0, sample: "" };
+  const close = () => {
+    if (run.ending && run.count >= 3) runs.push(run);
+  };
+  for (const line of narration.split("\n").map((l) => l.trim()).filter(Boolean)) {
+    if (!/[.!?…~]["'”’)]*$/.test(line) && !/(?:다|요|죠)$/.test(line)) continue;
+    for (const sentence of splitSentences(line)) {
+      const ending = endingOf(sentence);
+      if (ending === run.ending) run.count += 1;
+      else {
+        close();
+        run = { ending, count: 1, sample: sentence.trim().slice(0, 24) };
+      }
+    }
+  }
+  close();
+  return runs;
 }
 
 /** 뜻만 좋고 정보가 없는 상투적인 문장 */
@@ -259,7 +412,7 @@ export function doubledWords(sentences: string[]): string[] {
 
 // 긴 낱말이 먼저 오도록 정렬해 "디지털도어락"을 한 단어로 센다.
 const TAG_WORDS = (
-  "디지털도어락 전자도어락 도어락 가스레인지 하이라이트 인덕션 주방후드 렌지후드 후드 LED조명 LED등 LED 조명 전등 세면대 양변기 변기 샤워기 수전 도기 " +
+  "디지털도어락 전자도어락 도어락 가스레인지 하이라이트 인덕션 주방후드 렌지후드 후드 세면대 양변기 변기 샤워기 수전 도기 " +
   "타일 줄눈 바닥 벽면 벽 주방 욕실 화장실 거실 현관문 현관 베란다 목문 미닫이문 유리문 방화문 아파트 상가 사무실 빌라 주택 " +
   "들뜸 깨짐 균열 크랙 누수 소음 고장 오류 방전 잠김 부분 신규 교체 시공 설치 수리 보수 점검 방문 출장 개문 작업 공사 업체 전문 추천 비용 가격 집수리 인테리어"
 )

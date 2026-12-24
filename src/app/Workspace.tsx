@@ -7,6 +7,7 @@ import {
   LIMITS,
   SLOTS,
   TARGET_REGIONS,
+  VISIT_REGION,
   getBrand,
   guessItem,
   type Brand,
@@ -35,7 +36,7 @@ import { checkCardSlots, checkImageText, type ImageIssue } from "@/lib/imageText
 import { CARD_MAX, cardTexts, emptyCard, type InfoCard } from "@/lib/infoCards";
 import { addCardSlot, removeCardSlot, slotsIn, type PhotoGuide } from "@/lib/slotTags";
 import { hidesBrandName, thumbnailTexts, type Thumbnail, type ThumbnailDesign } from "@/lib/thumbnail";
-import { farewell } from "@/lib/bodyRules";
+import { farewell, memoPhotos } from "@/lib/bodyRules";
 import { toPlainText } from "@/lib/plainText";
 import { comboCode, focusAngle, loadGenerated, openingsUsedToday, pickFarewell, pickStyle, pickTip, saveGenerated, updateFarewell, type GeneratedRecord } from "@/lib/variation";
 import { NO_PINS, WARMUP_CLOSING, brandKeyOf, comboLabel, comboOptions, omitsCta, pickCombo, type ComboPins } from "@/lib/dynamicCombo";
@@ -180,6 +181,8 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
   );
   const parsedMemo = parseMemo(memo);
   const resolved = resolveMemo(parsedMemo, brand, { itemId, region, keyword });
+  // 메모에 사진 순서가 적혀 있으면 그 수를 사진 수로 쓴다.
+  const listedPhotos = memoPhotos(resolved.memo).length;
   const chipOptions = chipsFor(brand.id, resolved.item?.id ?? "");
   // 품목이나 업체를 바꾸면 그 품목에 있는 칩만 반영한다.
   const activeChips = chipOptions.filter((c) => chips.includes(c));
@@ -302,7 +305,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
         mode, brandId: brand.id, memo: withChips(resolved.memo, activeChips), itemId: resolved.item?.id ?? "",
         title: resolved.title, keyword: resolved.keyword, region: resolved.region, location: resolved.location, area: resolved.area,
         facts: Object.fromEntries(FACT_FIELDS.map((f) => [f.key, sanitizeText(facts[f.key])])) as Facts,
-        photoCount, slots: isStale ? nextSlots(logs, records, brand.id) : slots, style: pickStyle(records, brand.id),
+        photoCount: listedPhotos || photoCount, slots: isStale ? nextSlots(logs, records, brand.id) : slots, style: pickStyle(records, brand.id),
         // 직접 고른 현장 상황이 있으면 그 사실을 쓰고, 없으면 일반 실무 포인트를 넣는다.
         tipId: activeChips.length ? "" : pickTip(records, { brandId: brand.id, itemId: resolved.item?.id ?? "", text: `${resolved.title}\n${resolved.memo}` }),
         warmup,
@@ -736,9 +739,10 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                       방문 안내:{" "}
                       {resolved.area
                         ? [resolved.area.base, resolved.area.near.join(", ")].filter(Boolean).join(" + ") + (resolved.area.near.length > 5 ? " 중 5~7곳" : "")
-                        : "서울·경기 전지역 (제목에 지역명 없음)"}
+                        : `${VISIT_REGION} (제목에 지역명 없음)`}
                     </p>
                     <p>품목: {resolved.item?.label ?? `${brand.name} 취급 품목을 찾지 못함`}</p>
+                    <p>사진: {listedPhotos ? `메모에 적힌 사진1~${listedPhotos} 순서 그대로` : `${photoCount}장 (메모에 "사진1: ..."처럼 적으면 그 순서를 따릅니다)`}</p>
                     <p>핵심 키워드: {resolved.keyword || "찾지 못함 (AI가 메모에서 정합니다)"}</p>
                     {outsideTarget && (
                       <p className="mt-1 text-amber-800">타겟 지역(용인·수원·성남) 밖이거나 시·구 이름이 빠져 있습니다.</p>
@@ -851,7 +855,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                         ))}
                         <label className="text-sm font-medium">
                           <span className="mb-1 block">사진 수</span>
-                          <select value={photoCount} onChange={(e) => setPhotoCount(Number(e.target.value))} className={inputClass}>
+                          <select value={listedPhotos || photoCount} disabled={listedPhotos > 0} onChange={(e) => setPhotoCount(Number(e.target.value))} className={inputClass}>
                             {PHOTO_OPTIONS.map((n) => <option key={n} value={n}>{n}장</option>)}
                           </select>
                         </label>
