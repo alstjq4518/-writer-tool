@@ -571,7 +571,7 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
       }
     }
     if (isCompareMisplaced(draft.body, ctx)) {
-      add("WARNING", "body", "[전후 비교 사진] 위치가 이번 글의 구성과 다름", `[전후 비교 사진] 줄만 ${comparePosition(ctx)}으로 옮기기`);
+      add("WARNING", "body", "[전후 비교 사진] 위치가 이번 글의 구성과 다름", `[전후 비교 사진] 줄만 옮기기. 자리: ${comparePosition(ctx)}`);
     }
 
     if (spaces.unknown.length) {

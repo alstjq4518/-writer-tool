@@ -1,5 +1,5 @@
 import { BRANDS, FACT_FIELDS, LIMITS, STIFF_PHRASES, getBrand, type FieldInput, type GenerateInput } from "../config/brands";
-import { ITEM_START, splitSentences, unwrapMobile } from "./mobileFormat";
+import { ITEM_START, splitSentences, unwrapMobile, wrapLine } from "./mobileFormat";
 import { headingSet } from "./variation";
 
 /** 사진 1장 아래에 쓸 수 있는 최대 문장 수 */
@@ -103,17 +103,47 @@ export function unlistedWords(text: string, input: FieldInput): string[] {
 export const measureParagraphs = (plainBody: string) =>
   plainBody.split(/\n\s*\n/).filter((p) => /규격|치수|수량|단차|실측|두께|간격|\d\s*(?:각|mm|cm|장|인치)/.test(p)).length;
 
-const COMPARE_POSITIONS = ["도입부 바로 뒤, 첫 소제목 앞", "마지막 사진 설명 뒤, 마무리 문단 앞"];
+/** 집수리 업체는 첫 화면에서 보이도록 늘 [사진1]보다 위에 둔다. */
+const HOME_COMPARE_POSITIONS = [
+  "도입 첫 2~3줄 바로 뒤(남은 도입 문단보다 앞)",
+  "도입 요약이 끝난 뒤, 첫 소제목 바로 앞",
+  "첫 소제목 바로 아래, 단계 설명과 [사진1]보다 앞",
+];
+const DOORLOCK_COMPARE_POSITIONS = ["도입부 바로 뒤, 첫 소제목 앞", "마지막 사진 설명 뒤, 마무리 문단 앞"];
 
-export const comparePosition = (input: FieldInput) => COMPARE_POSITIONS[input.style.compare];
+export const comparePosition = (input: FieldInput) =>
+  (input.brandId === "doorlockhero" ? DOORLOCK_COMPARE_POSITIONS : HOME_COMPARE_POSITIONS)[input.style.compare];
 
 /** [전후 비교 사진]이 정해진 자리와 다른 곳에 있는지. 넣지 않은 글은 문제 삼지 않는다. */
 export function isCompareMisplaced(body: string, input: FieldInput): boolean {
   const at = body.indexOf("[전후 비교 사진");
   if (at < 0) return false;
   const photos = Array.from(body.matchAll(/\[사진\s*\d+/g), (m) => m.index);
+  if (input.brandId !== "doorlockhero") return photos.length > 0 && at > photos[0];
   if (photos.length < 2) return false;
   return input.style.compare === 0 ? at > photos[1] : at < photos[photos.length - 1];
+}
+
+/** 집수리 현장 글의 [전후 비교 사진]을 이번 글에 정해진 자리로 옮긴다. 빠졌으면 넣는다. AI의 배치에 맡기지 않는다. */
+export function placeCompare(source: string, input: GenerateInput): string {
+  if (input.mode !== "field" || input.brandId === "doorlockhero") return source;
+  const isCompare = (block: string) => block.startsWith("[전후 비교 사진");
+  const all = unwrapMobile(source).split("\n\n");
+  const tag = all.find(isCompare) ?? "[전후 비교 사진]";
+  const blocks = all.filter((b) => !isCompare(b));
+  const photo = blocks.findIndex((b) => /^\[사진\s*\d/.test(b));
+  const heading = blocks.indexOf(photoPhases(input)[0].heading);
+  // 첫 사진을 도입부에서 먼저 보여 준 글도 있으므로 소제목과 사진 가운데 앞선 곳까지만 내려간다.
+  const introEnd = Math.min(...[heading, photo].filter((i) => i >= 0), blocks.length);
+  let at = introEnd;
+  if (input.style.compare === 0) {
+    at = 0;
+    for (let lines = 0; at < introEnd && lines < 2; at++) lines += wrapLine(blocks[at]).length;
+  } else if (input.style.compare === 2 && heading === introEnd) {
+    at = heading + 1;
+  }
+  blocks.splice(at, 0, tag);
+  return blocks.join("\n\n");
 }
 
 /** 이번 글에 뽑힌 끝인사. AI가 쓰지 않고 초안을 받을 때 넣는다. */

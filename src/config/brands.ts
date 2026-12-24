@@ -441,7 +441,7 @@ export type Style = {
   /** 취급 범위 문장의 예시 */
   scope: number;
   area: number;
-  /** [전후 비교 사진] 위치. 0: 도입 직후, 1: 마무리 직전 */
+  /** [전후 비교 사진] 위치 번호. 집수리 업체는 늘 [사진1]보다 위다. (bodyRules의 comparePosition) */
   compare: number;
   farewell: number;
   /** 강조 관점 (focusAngles의 번호) */

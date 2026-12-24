@@ -1,5 +1,5 @@
 import type { Draft, GenerateInput } from "../config/brands";
-import { lockBody } from "./bodyRules";
+import { lockBody, placeCompare } from "./bodyRules";
 import { formatForMobile } from "./mobileFormat";
 import type { InfoCard } from "./infoCards";
 import type { PhotoGuide } from "./slotTags";
@@ -33,10 +33,10 @@ const failure = (reply: { error: string; detail?: string }) =>
 const score = (issues: Issue[]) =>
   fixableIssues(issues).reduce((sum, i) => sum + (i.severity === "ERROR" ? 100 : 1), 0);
 
-const finish = (draft: Draft): Draft => ({ ...draft, body: formatForMobile(draft.body) });
+const finish = (draft: Draft, input: GenerateInput): Draft => ({ ...draft, body: formatForMobile(placeCompare(draft.body, input)) });
 
 /** 재작성으로도 남은 어미 횟수·연삭 표현을 직접 고친 최종 원고 */
-const lock = (draft: Draft, input: GenerateInput): Draft => finish({ ...draft, body: lockBody(draft.body, input) });
+const lock = (draft: Draft, input: GenerateInput): Draft => finish({ ...draft, body: lockBody(draft.body, input) }, input);
 
 /** AI 검수를 한 번 부른다. 실패하거나 결과가 나빠지면 받은 원고를 그대로 돌려준다. */
 export async function reviewOnce(
@@ -47,10 +47,11 @@ export async function reviewOnce(
 ): Promise<{ draft: Draft; ok: boolean; message: string }> {
   const reply = await call({ action: "review", scope, input, draft });
   if (!reply.ok) return { draft, ok: false, message: failure(reply) };
-  const [before, after] = [validateDraft(draft, input), validateDraft(reply.draft, input)];
+  const reviewed = finish(reply.draft, input);
+  const [before, after] = [validateDraft(draft, input), validateDraft(reviewed, input)];
   const isWorse = (hasError(after) && !hasError(before)) || (scope === "issues" && score(after) > score(before));
   if (isWorse) return { draft, ok: true, message: "검수본이 원고보다 나빠져 적용하지 않았습니다." };
-  return { draft: finish(reply.draft), ok: true, message: reply.notice ?? "" };
+  return { draft: reviewed, ok: true, message: reply.notice ?? "" };
 }
 
 /** 초안을 검수하고, 고칠 수 있는 항목이 남았을 때만 한 번 더 보완한다. */

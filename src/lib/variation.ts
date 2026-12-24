@@ -6,7 +6,9 @@ const STORAGE_KEY = "writer_style_history";
 const HISTORY_PER_BRAND = 5;
 
 /** 항목별 선택지 수 */
-const CHOICES: Record<keyof Style, number> = { heading: 8, scope: 3, area: 3, compare: 2, farewell: 5, angle: 4 };
+const CHOICES: Record<keyof Style, number> = { heading: 8, scope: 3, area: 3, compare: 3, farewell: 5, angle: 4 };
+/** 도어락 글의 [전후 비교 사진] 위치는 두 가지다. */
+const choicesOf = (key: keyof Style, brandId: BrandId) => (key === "compare" && brandId === "doorlockhero" ? 2 : CHOICES[key]);
 /** 직전 글 말고 더 앞까지 피하는 항목과 그 글 수 */
 const RECENT_COUNT: Partial<Record<keyof Style, number>> = { farewell: 3, heading: 5 };
 const KEYS = Object.keys(CHOICES) as (keyof Style)[];
@@ -62,7 +64,7 @@ export function toStyle(value: unknown, brandId: BrandId, seed: string): Style {
   const v = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
   return Object.fromEntries(
     KEYS.map((k) => {
-      const count = CHOICES[k];
+      const count = choicesOf(k, brandId);
       const n = v[k];
       const isValid = typeof n === "number" && Number.isInteger(n) && n >= 0 && n < count;
       return [k, isValid ? n : (hash(`${k}:${seed}`) + OFFSET[brandId]) % count];
@@ -79,7 +81,7 @@ export function pickStyle(records: GeneratedRecord[], brandId: BrandId, random: 
   );
 
   const pick = (key: keyof Style): number => {
-    const all = Array.from({ length: CHOICES[key] }, (_, i) => i);
+    const all = Array.from({ length: choicesOf(key, brandId) }, (_, i) => i);
     const recent = own.slice(-(RECENT_COUNT[key] ?? 1)).map((s) => s[key]);
     // 직전 값을 빼고 남는 것이 없으면 있는 후보를 그대로 쓴다.
     const fresh = all.filter((i) => !recent.includes(i));
