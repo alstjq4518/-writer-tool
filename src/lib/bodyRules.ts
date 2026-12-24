@@ -32,7 +32,7 @@ export function orderedPhotos(input: FieldInput): string[] {
 }
 
 const WORK_STEP =
-  /분리|제거|걷어|떼어|뜯|갈아|연삭|접착|본드|몰탈|도포|바르|바른|붙이|붙임|부착|클립|줄눈|실리콘|타공|설치|결선|연결|조립|고정|재단|절단|시공|교체/;
+  /분리|제거|걷어|떼어|뜯|갈아|긁어|연삭|접착|본드|몰탈|도포|바르|바른|붙이|붙임|부착|클립|줄눈|실리콘|타공|설치|결선|연결|조립|고정|재단|절단|시공|교체/;
 const NOT_STEP = /완료|완성|최종|마친|전체\s*모습|상태|확인|점검|테스트|(?:시공|작업|교체|설치|분리|제거|고정)\s*(?:전|후|뒤)|(?:한|된|인|은|낸)\s*(?:뒤|후|모습)/;
 /** 아직 진행 중인 시공 단계를 찍은 장면인지. "줄눈 시공 완료"처럼 끝난 상태는 아니다. */
 export const isWorkStep = (caption: string) => WORK_STEP.test(caption) && !NOT_STEP.test(caption);
@@ -84,7 +84,7 @@ export function copiedPhrase(body: string, source: string): string {
   }
   return "";
 }
-const COPY_LENGTH = 14;
+const COPY_LENGTH = 10;
 
 /** 집수리 업체는 교체·시공만 하므로 쓰지 않는 말. "집수리", "유지보수", "보수적"은 뺀다. */
 export const REPAIR_WORD = /(?<!집\s?)수리|(?<!유지\s?)보수(?!적)/g;
@@ -160,6 +160,56 @@ export function unconfirmedTerms(body: string, input: GenerateInput): string[] {
   return Array.from(new Set(found)).filter((t) => !source.includes(squash(t)));
 }
 
+const GRINDING = /연삭|그라인더|갈아\s*(?:내|낸|냈|낼|냄)/g;
+
+/** 입력에 갈아 내는 작업이 적혀 있는지 */
+export const hasGrinding = (input: FieldInput) => `${input.title}\n${workText(input)}`.search(GRINDING) >= 0;
+
+/** 입력에 없는데 글에 나온 연삭 표현 */
+export const inventedGrinding = (body: string, input: FieldInput): string[] =>
+  hasGrinding(input) ? [] : Array.from(new Set(body.match(GRINDING) ?? []));
+
+/** 시공 과정 소제목부터 완료 소제목 앞까지의 본문. 소제목이 빠졌으면 사진 번호로 찾는다. */
+export function processText(body: string, input: FieldInput): string {
+  const [, work, finish] = photoPhases(input);
+  const find = ({ heading, from }: Phase) => {
+    const at = body.search(new RegExp(`^${heading}$`, "m"));
+    return at >= 0 ? at : body.search(new RegExp(`\\[사진\\s*${from}(?!\\d)`));
+  };
+  const [start, end] = [find(work), find(finish)];
+  return start < 0 ? "" : body.slice(start, end < 0 ? undefined : end);
+}
+
+/** 독자에게 지시하거나 권하는 말. 시공 과정에서는 쓰지 않는다. */
+export const DIRECTIVE = /[가-힣]+(?:\s*보)?(?:세요|십시오)(?![가-힣])|[가-힣]+시기\s*바랍니다|보시면\s*(?:됩니다|좋)[가-힣]*/g;
+
+/** 한 글에 쓸 수 있는 횟수가 정해진 어미 */
+export const ENDING_LIMITS = [
+  { label: "~거든요", max: 2, pattern: /거든요(?![가-힣])/g },
+  { label: "~죠", max: 3, pattern: /죠(?![가-힣])/g },
+];
+
+/** 현장 위치를 소개하면서 "~거든요"로 끝낸 문장 */
+export function locationReasons(narration: string, input: FieldInput): string[] {
+  const names = [input.location, ...`${input.region} ${input.area?.base ?? ""}`.split(/\s+/)].map(squash).filter((n) => n.length >= 2);
+  return narration
+    .split("\n")
+    .flatMap(splitSentences)
+    .filter((s) => /거든요[\s.!~]*$/.test(s))
+    .filter((s) => names.some((n) => squash(s).includes(n)) || /(?:현장|세대|아파트|빌라|주택|단지|곳)(?:이|였|이었)?거든요/.test(s))
+    .map((s) => s.trim());
+}
+
+/** 채움홈픽스 유도 멘트에 빠진 교체 수량·규격 */
+export function missingCtaDetails(ctaLine: string, input: FieldInput): string[] {
+  if (input.brandId !== "chaeum") return [];
+  return [
+    ...(input.itemId === "tile" && !/부분/.test(ctaLine) ? ["부분 교체"] : []),
+    ...(/수량|장수|개수|몇\s*(?:장|개)/.test(ctaLine) ? [] : ["수량"]),
+    ...(/규격|치수|크기|사이즈/.test(ctaLine) ? [] : ["규격"]),
+  ];
+}
+
 /** "완전히 마른 뒤"처럼 건조·경화 상태를 말하는 표현은 과장이 아니다. */
 export const EXAGGERATION =
   /확실(?:하게|히)|전혀|완전히(?!\s*(?:마르|마른|말라|말린|굳|건조|경화|양생))|완전하게|절대로?\s*(?:생기|발생|재발|없)|영구적(?:으로)?|100\s*%/g;
@@ -183,10 +233,15 @@ export const AWKWARD: { pattern: RegExp; fix: string }[] = [
   { pattern: new RegExp(`(?:${BRANDS.map((b) => b.name).join("|")})(?:이었|였)(?:어요|습니다)`, "g"), fix: "그 문장을 지우기. 끝인사는 프로그램이 붙임" },
   {
     pattern: /서울\s*(?:[·,/]|과|및)?\s*경기|경기\s*(?:[·,/]|와|및)?\s*서울|(?:서울|경기|수도권)\s*전\s*지?역|생활권/g,
-    fix: "'용인(수지구·기흥구 등)·수원(팔달구·영통구 등)·성남 세부지역'으로 바꾸기",
+    fix: "'용인·수원·성남 지역'으로 바꾸기",
   },
   { pattern: /대충\s*덮지/g, fix: "그 표현을 빼거나 실제로 한 작업으로 바꾸기" },
   { pattern: /줄눈(?:재)?[를을]\s*주입/g, fix: "'줄눈을 채웠다'는 표현으로 바꾸기" },
+  {
+    pattern:
+      /줄눈[^.!?\n]{0,40}결속|결속[^.!?\n]{0,40}줄눈|줄눈재?(?:로|[을를]\s*(?:채워|채우|넣어|메워)[가-힣]*)[^.!?\n]{0,20}(?:결합력|접착력|고정력|지지력)/g,
+    fix: "줄눈은 타일을 붙이는 재료가 아니므로, 오염과 물기가 스며드는 것을 막고 틈새를 마감하는 역할로 고치기",
+  },
   { pattern: /취급\s*(?:품목|범위|작업)[은는][^.!?\n]*(?:입니다|이에요|예요)/g, fix: "'~까지 맡고 있습니다'처럼 서술형 문장으로 바꾸기" },
   { pattern: /까지\s*등(?=[\s,.]|$)/gm, fix: "'등'을 빼고 'A, B까지'처럼 쓰기" },
   { pattern: /[가-힣]+니까\s*\?/g, fix: "'~셨나요?', '~없을까요?'처럼 부드러운 질문으로 바꾸기" },
@@ -202,7 +257,7 @@ export const AWKWARD: { pattern: RegExp; fix: string }[] = [
 
 /** 현재형으로 적힌 시공 동작 */
 export const PRESENT_WORK =
-  /(?:바릅니다|붙입니다|채웁니다|갈아냅니다|닦아냅니다|걷어냅니다|떼어냅니다|뜯어냅니다|발라요|붙여요|채워요|갈아내요|닦아내요|걷어내요|떼어내요|뜯어내요)(?=\s*[.!~]|\s*$)/gm;
+  /(?:바릅니다|붙입니다|채웁니다|갈아냅니다|긁어냅니다|닦아냅니다|걷어냅니다|떼어냅니다|뜯어냅니다|발라요|붙여요|채워요|갈아내요|긁어내요|닦아내요|걷어내요|떼어내요|뜯어내요)(?=\s*[.!~]|\s*$)/gm;
 
 const REPEATED_IDEAS: { label: string; pattern: RegExp; max?: number }[] = [
   { label: "바탕을 정리하지 않으면 접착이 약해진다", pattern: /(?:접착|밀착|부착)[^.!?\n]*(?:떨어지|떨어질|약해|안\s|않|못|방해|어렵)/ },

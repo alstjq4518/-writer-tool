@@ -5,7 +5,18 @@ const STORAGE_KEY = "writer_tool_dynamic_combo_history_v1";
 const MAX_HISTORY_PER_BRAND = 10;
 const LOOKBACK_COUNT = 2; // 직전 2편과 2개 이상 축(유형·구조·마무리)이 겹치지 않게 제외
 
-// 과거 브랜드명·AI 상투어 공통 검수 목록
+// AI 상투어·과장어 공통 금지어. 정보성 글과 현장 글 검수에 똑같이 쓴다.
+export const COMMON_BANNED_PHRASES = [
+  "최저가",
+  "100%",
+  "무조건",
+  "완벽하게",
+  "완벽 시공",
+  "알아보겠습니다",
+  "결론적으로",
+];
+
+// 과거 브랜드명·공통 금지어 검수 목록
 const COMMON_BANNED_TERMS = [
   "손끝홈케어",
   "섭군의집수리",
@@ -17,13 +28,7 @@ const COMMON_BANNED_TERMS = [
   "열쇠히어로",
   "열쇠히어로119",
   "도어락119",
-  "최저가",
-  "100%",
-  "무조건",
-  "완벽하게",
-  "완벽 시공",
-  "알아보겠습니다",
-  "결론적으로",
+  ...COMMON_BANNED_PHRASES,
 ];
 
 // 구조·도입 코드 (1~4)

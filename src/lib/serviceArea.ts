@@ -72,7 +72,7 @@ const UNMAPPED_AREA = new RegExp(
 );
 
 /**
- * 제목에 적힌 지역을 기준으로 주변 출장 지역을 붙인다. 제목에 지역명이 없으면 null이고, 이때는 용인·수원·성남 세부지역으로 안내한다.
+ * 제목에 적힌 지역을 기준으로 주변 출장 지역을 붙인다. 제목에 지역명이 없으면 null이고, 이때는 용인·수원·성남 지역으로 안내한다.
  * 작업 위치와 메모는 제목의 동 이름이 여러 구에 있을 때 구를 가리는 데만 쓴다.
  */
 export function resolveServiceArea(title: string, location: string, memo: string): ServiceArea | null {

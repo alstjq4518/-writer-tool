@@ -44,12 +44,18 @@ import {
   missingMeasures,
   titleSpaces,
   unconfirmedTerms,
+  DIRECTIVE,
+  ENDING_LIMITS,
+  inventedGrinding,
+  locationReasons,
+  missingCtaDetails,
+  processText,
 } from "./bodyRules";
 import { findTip } from "../config/extraTips";
-import { cityOfArea, groupAreas, isNewInstall, isNotEntranceDoor, nearAreas } from "./variation";
+import { areaOrder, isGroupedVisit, isNewInstall, isNotEntranceDoor, nearAreas, visitBase, visitPlaces } from "./variation";
 import { INFO_PHOTO_COUNT, SLOT_TAG } from "./slotTags";
 import { brandKeyOf, closingPhone, omitsCta } from "./dynamicCombo";
-import { checkBrandOutputRules } from "./dynamicPrompts";
+import { COMMON_BANNED_PHRASES, checkBrandOutputRules } from "./dynamicPrompts";
 import { UNIT_PATTERN, publicLocation, stripRegionSuffix } from "./location";
 
 export type Severity = "ERROR" | "WARNING" | "INFO";
@@ -67,8 +73,12 @@ export type Issue = {
 
 const PHOTO_TAG = /\[사진\s*(\d+)\s*(?::\s*([^\]]*))?\]/g;
 
-/** 방문 안내에 넣는 주변 지역의 최소 수 */
-const NEAR_MIN = 5;
+/** 마무리에서 방문을 안내하는 말. 이번 현장에 다녀온 이야기는 뺀다. */
+const VISIT_VERB = /방문(?:하고\s*있|합니다|해요|하며|해\s*(?:시공|작업|드)|드리)|찾아(?:뵙|뵈|갑니다|가고)|출장(?:합니다|\s*방문|갑니다)/;
+const VISIT_WORD = /방문(?!했|한\s)|출장|찾아(?:뵙|뵈|가|갑)/;
+const VISIT_GROUP = /용인\s*[·,/]\s*수원\s*[·,/]\s*성남/;
+/** 글마다 되풀이되던 방문 안내 꼬리말 */
+const VISIT_CLICHE = /찾아뵙고\s*있[가-힣]*|[은는]\s*물론[^.!?\n]{0,60}까지/g;
 
 /** 본문 끝에서 마무리 안내로 보고 유도 문구를 허용하는 길이 */
 const CLOSING_CHARS = 400;
@@ -182,7 +192,13 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
       add("WARNING", field, `동·호수 노출: ${units.join(", ")}`, "동·호수만 빼고 나머지 위치 표현은 그대로 두기");
     }
 
-    const words = FORBIDDEN_WORDS.filter((w) => text.includes(w));
+    // 정보성 글은 아래 동적 조합 검사에서 같은 목록을 본다.
+    const common = ctx.mode === "field" ? COMMON_BANNED_PHRASES.filter((w) => text.includes(w)) : [];
+    if (common.length) {
+      add("ERROR", field, `금지어: ${common.join(", ")}`, "그 표현을 빼거나 담백한 말로 바꾸기");
+    }
+
+    const words = FORBIDDEN_WORDS.filter((w) => text.includes(w) && !common.some((c) => w.includes(c)));
     // "당일 최저가"가 걸리면 그 안의 "최저가"는 따로 표시하지 않는다.
     const distinct = words.filter((w) => !words.some((o) => o !== w && o.includes(w)));
     if (distinct.length) {
@@ -293,6 +309,23 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
   if (brand && share > 0.5) {
     add("WARNING", "body", `~요로 끝나는 문장이 ${Math.round(share * 100)}%`, `절반 아래로 줄이고 다른 어미와 짧은 문장을 섞기. ${brand.endingGuide}`);
   }
+  if (ctx.mode === "field") {
+    const narration = narrationOnly(draft.body);
+    for (const { label, max, pattern } of ENDING_LIMITS) {
+      const count = Array.from(`${narration}\n${narrationOnly(draft.ctaLine)}`.matchAll(pattern)).length;
+      if (count > max) {
+        add("WARNING", "body", `${label} ${count}번 (한 글에 최대 ${max}번)`, `이유를 설명하는 문장 ${max}개까지만 남기고 나머지는 ~습니다, ~입니다나 짧은 단문으로 바꾸기`);
+      }
+    }
+    const reasons = locationReasons(narration, ctx);
+    if (reasons.length) {
+      add("WARNING", "body", `현장 위치 소개에 ~거든요: "${reasons.join('", "')}"`, "'~입니다', '~였습니다'로 바꾸기. ~거든요는 이유를 설명할 때만 쓰기");
+    }
+    const directives = findAll(narrationOnly(processText(draft.body, ctx)), DIRECTIVE);
+    if (directives.length) {
+      add("WARNING", "body", `시공 과정에서 독자에게 지시하는 말투: "${directives.join('", "')}"`, "작업자가 한 일('~확인했습니다')이나 일반 기준('~확인합니다')으로 바꾸기");
+    }
+  }
   // 집수리 업체는 교체·시공만 다룬다. 정보성 글의 본문에서는 임시 보수와 교체를 비교할 수 있어 보지 않는다.
   if (brand && brand.id !== "doorlockhero") {
     const input = ctx.mode === "field" ? `${ctx.title}\n${ctx.memo}\n${Object.values(ctx.facts).join("\n")}` : "";
@@ -380,37 +413,44 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
       add("WARNING", "body", `업체명 ${nameCount}회, 끝인사 포함 (기준 ${brandNameMin}~${brandNameMax}회)`, `본문과 유도 멘트를 합쳐 "${brand.name}"을(를) 도입과 마무리에 한 번씩만 남기기`);
     }
 
-    const near = ctx.area?.near ?? [];
+    const near = nearAreas(ctx);
+    const places = visitPlaces(ctx);
     const mentioned = mentionedAreas(plainBody);
-    if (ctx.area) {
-      const needed = nearAreas(ctx);
-      const lastName = (name: string) => name.split(" ").at(-1) ?? name;
-      const used = near.filter((n) => mentioned.includes(lastName(n)));
-      if (used.length < Math.min(NEAR_MIN, needed.length)) {
-        add("WARNING", "body", `마무리의 주변 방문 지역 ${used.length}곳 (기준 ${NEAR_MIN}~7곳)`, `"${ctx.area.base}"을(를) 맨 앞에 두고 ${groupAreas(needed, ctx.area.base).join(", ")} 순서로 방문 안내에 넣기`);
+    const lastName = (name: string) => name.split(" ").at(-1) ?? name;
+    const ending = plainBody.trim().split("\n").flatMap(splitSentences).slice(-8);
+    const siteNames = ctx.area ? [visitBase(ctx), ctx.area.base].map(lastName) : [];
+    const firstOf = (text: string, names: string[]) => Math.min(...names.map((n) => text.indexOf(n)).filter((i) => i >= 0));
+    const visitRule = `방문 안내를 한 문장으로 쓰기. ${areaOrder(ctx)}`;
+    if (ctx.area && places.length) {
+      const isGrouped = isGroupedVisit(ctx);
+      const names = near.map(lastName);
+      const sentence = ending.find((s) => (isGrouped ? VISIT_GROUP.test(s) : names.some((n) => s.includes(n)))) ?? "";
+      const absent = isGrouped ? (sentence ? [] : places) : names.filter((n) => !sentence.includes(n));
+      if (absent.length) {
+        add("WARNING", "body", `방문 안내에 빠진 지역: ${absent.join(", ")}`, `"${visitBase(ctx)}" 뒤에 ${places.join(", ")}만 이어 한 문장으로 쓰기`);
       }
       // 방문 안내에서 실제 현장 지역이 주변 지역보다 뒤로 밀리지 않았는지 본다.
-      const sentences = plainBody.trim().split("\n").flatMap(splitSentences).slice(-8);
-      const baseName = lastName(ctx.area.base);
-      const at = sentences.findIndex((s) => needed.filter((n) => s.includes(lastName(n))).length >= 2);
-      if (at >= 0) {
-        const first = Math.min(...needed.map((n) => sentences[at].indexOf(lastName(n))).filter((i) => i >= 0));
-        const base = sentences[at].indexOf(baseName);
-        const isOneSentence = brand.id === "kevin";
-        const isBehind = base >= 0 ? base > first : isOneSentence || !(sentences[at - 1] ?? "").includes(baseName);
-        const cities = needed
-          .map((n) => ({ city: cityOfArea(n, ctx.area?.base ?? ""), at: sentences[at].indexOf(lastName(n)) }))
-          .filter((c) => c.at >= 0)
-          .sort((a, b) => a.at - b.at)
-          .map((c) => c.city)
-          .filter((c, i, all) => c !== all[i - 1]);
-        if (new Set(cities).size !== cities.length) {
-          add("WARNING", "body", "같은 시의 구 사이에 다른 시가 끼어 있음", `${groupAreas(needed, ctx.area.base).join(", ")}처럼 같은 시끼리 묶기`);
-        }
-        if (isBehind) add("WARNING", "body", `방문 안내에서 현장 지역(${ctx.area.base})이 맨 앞이 아님`, `${isOneSentence ? "한 문장 안에서 " : ""}지역 이름 가운데 "${ctx.area.base}"을(를) 가장 먼저 쓰기`);
+      const placeAt = isGrouped ? sentence.search(VISIT_GROUP) : firstOf(sentence, names);
+      if (sentence && !(firstOf(sentence, siteNames) < placeAt)) {
+        add("WARNING", "body", `방문 안내에서 현장 지역(${visitBase(ctx)})이 맨 앞이 아님`, `한 문장 안에서 지역 이름 가운데 "${visitBase(ctx)}"을(를) 가장 먼저 쓰기`);
       }
-    } else if (!/용인[^.!?\n]{0,20}수원[^.!?\n]{0,20}성남/.test(plainBody)) {
+    } else if (!ctx.area && !VISIT_GROUP.test(plainBody)) {
       add("INFO", "body", `마무리에 ${VISIT_REGION} 방문 안내가 없음`, `마무리에 ${VISIT_REGION} 방문 안내를 한 번 넣기`);
+    }
+    const visitNames = [...siteNames, ...near.map(lastName)];
+    const visits = ending.filter(
+      (s) => VISIT_VERB.test(s) || (VISIT_WORD.test(s) && (VISIT_GROUP.test(s) || visitNames.some((n) => s.includes(n))))
+    );
+    if (visits.length > 1) {
+      add("WARNING", "body", `방문 안내가 ${visits.length}문장으로 나뉨`, `하나로 합치고 나머지는 지우기. ${visitRule}`);
+    }
+    const nameRepeat = ending.join(" ").split(brand.name).length - 1;
+    if (nameRepeat > 1) {
+      add("WARNING", "body", `마무리에 업체명이 ${nameRepeat}번 나옴`, "방문 안내 문장에 한 번만 남기기");
+    }
+    const visitCliches = findAll(plainBody, VISIT_CLICHE);
+    if (visitCliches.length) {
+      add("WARNING", "body", `되풀이되는 방문 안내 꼬리말: "${visitCliches.join('", "')}"`, visitRule);
     }
     const known = mentionedAreas([ctx.area?.base ?? "", ...near, ctx.region, ctx.location, ctx.title, ctx.memo, wide ? `${VISIT_REGION.replace(/[()·]/g, " / ")} / ${TARGET_REGIONS.map((r) => `${r.city}시`).join(" / ")}` : ""].join(" / "));
     const extra = mentioned.filter((n) => !known.includes(n));
@@ -444,7 +484,15 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
   if (ctx.mode === "field") {
     const invented = unconfirmedTerms(draft.body, ctx);
     if (invented.length) {
-      add("WARNING", "body", `메모에 없는 도구·공법: ${invented.join(", ")}`, "그 명칭을 빼고 메모에 적힌 작업 표현(예: 연삭, 갈아내기)으로만 쓰기");
+      add("WARNING", "body", `메모에 없는 도구·공법: ${invented.join(", ")}`, "그 명칭을 빼고 메모에 적힌 작업 표현으로만 쓰기");
+    }
+    const grinding = inventedGrinding(draft.body, ctx);
+    if (grinding.length) {
+      add("WARNING", "body", `메모에 없는 연삭 표현: ${quoteList(grinding)}`, "'긁어내고', '긁어냈습니다'로 바꾸기");
+    }
+    const ctaDetails = draft.ctaLine.trim() ? missingCtaDetails(draft.ctaLine, ctx) : [];
+    if (ctaDetails.length) {
+      add("WARNING", "ctaLine", `유도 멘트에 빠진 내용: ${ctaDetails.join(", ")}`, `한 줄 안에 자연스럽게 넣기. ${brand?.fieldCtaGuide}`);
     }
     const present = Array.from(narrationOnly(draft.body).matchAll(PRESENT_WORK), (m) => m[0].trim());
     if (present.length >= 2) {
@@ -539,7 +587,7 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
     }
     const copied = tip ? copiedPhrase(plainBody, tip.text) : "";
     if (copied) {
-      add("WARNING", "body", `참고용 실무 포인트를 그대로 옮김: "${copied}..."`, "뜻만 살려 업체 말투와 이번 현장에 맞는 새 문장으로 바꾸기");
+      add("WARNING", "body", `참고용 실무 포인트를 그대로 옮김: "${copied}..."`, "낱말 순서와 문장 짜임을 바꾸고, 이번 현장의 규격이나 상태에 이어 붙여 새 문장으로 쓰기");
     }
     for (const [field, text] of [["body", draft.body], ["ctaLine", draft.ctaLine], ["hashtags", texts.hashtags]] as const) {
       const unlisted = unlistedWords(text, ctx);

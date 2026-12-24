@@ -21,11 +21,11 @@ import { publicLocation } from "./location";
 import { infoCardRules } from "./infoCards";
 import { INFO_PHOTO_COUNT } from "./slotTags";
 import { thumbnailRules } from "./thumbnail";
-import { comparePosition, farewell, orderedPhotos, photoPhases, titleSpaces } from "./bodyRules";
+import { comparePosition, farewell, hasGrinding, orderedPhotos, photoPhases, titleSpaces } from "./bodyRules";
 import { findTip } from "../config/extraTips";
 import { brandKeyOf, closingPhone, omitsCta } from "./dynamicCombo";
-import { buildDynamicPrompt } from "./dynamicPrompts";
-import { areaOrder, focusAngle, groupAreas, isNewInstall, isNotEntranceDoor, nearAreas } from "./variation";
+import { COMMON_BANNED_PHRASES, buildDynamicPrompt } from "./dynamicPrompts";
+import { areaOrder, focusAngle, isNewInstall, isNotEntranceDoor, visitBase, visitPlaces } from "./variation";
 
 /** headings: 응답에서 소제목 줄을 알아볼 때 쓴다. */
 export type Prompt = {
@@ -58,6 +58,10 @@ function brandSection(brand: Brand, isDynamic = false): string {
 - "${brand.name}이었어요", "${brand.name}였어요"처럼 업체명으로 글을 끝맺지 않습니다. "~였습니다"로 바꿔도 마찬가지입니다.`;
 }
 
+/** 현장 글과 정보성 글에 맞는 링크 유도 지침 */
+const ctaGuideOf = (input: GenerateInput, brand: Brand) =>
+  (input.mode === "field" && brand.fieldCtaGuide) || brand.ctaGuide;
+
 const TAG_RULE =
   "태그 하나는 실제로 검색할 법한 2~3단어입니다. 예: #언남동타일교체, #기흥구타일시공, #600각타일교체. #언남동타일교체방문점검, #600각타일교체업체, #용인언남바닥타일처럼 네 단어 이상을 이어 붙이지 않습니다.";
 
@@ -77,7 +81,9 @@ function fixedCombo(input: FieldInput): string {
 - 강조 관점(focusAngle): ${angle.label}. ${angle.guide}. 메모의 사실은 빠짐없이 쓰되 이 관점과 이어지는 사실을 더 자세히 풀고, 나머지는 짧게 적습니다. 문장 순서는 전체의 절반쯤에만 적용해 같은 문형이 이어지지 않게 합니다. 관점에 맞는 내용이 메모에 없으면 이 현장에서 한 일처럼 꾸미지 말고 일반 기준으로 한두 문장만 씁니다. 메모에 없는 점검, 도구, 고객 후기는 지어내지 않습니다. 관점 이름은 글에 적지 않습니다.
 ${
     tip
-      ? `- 일반 실무 포인트(extraTip) 참고 내용: ${tip.text}. 원문 복사 금지, 내용만 참고해 재서술합니다. 이 현장의 품목과 상황에 이어지게 업체 말투로 새 문장을 만들고, 정해진 말머리("보통 ~ 기준은", "상담할 때 자주 ~")로 시작하지 않습니다. 본문, Q&A, 마무리 안내 가운데 어울리는 한 곳에 1~2문장으로 딱 한 번만 씁니다. 원고에 이미 있으면 한 번만 남기고, 없으면 한 번 넣습니다. 이 현장에서 있었던 일, 고객이 한 말, 이번 현장의 치수나 상태처럼 꾸미지 않습니다. 입력에 없는 내용이라는 이유로 지우지 않습니다.\n`
+      ? `- 일반 실무 포인트(extraTip) 참고 내용: ${tip.text}. 원문 복사 금지, 내용만 참고해 재서술합니다. 참고 내용의 낱말 순서와 짜임을 따르지 않고, 이어진 세 낱말 이상을 그대로 쓰지 않습니다. 순서를 바꾸거나 결과부터 말하는 식으로 풀어 씁니다.${
+          input.brandId === "chaeum" ? " 치수나 수량을 확인하는 관점과 이어지게 씁니다." : ""
+        } 이 현장의 품목과 상황에 이어지게 업체 말투로 새 문장을 만들고, 정해진 말머리("보통 ~ 기준은", "상담할 때 자주 ~")로 시작하지 않습니다. 본문, Q&A, 마무리 안내 가운데 어울리는 한 곳에 1~2문장으로 딱 한 번만 씁니다. 원고에 이미 있으면 한 번만 남기고, 없으면 한 번 넣습니다. 이 현장에서 있었던 일, 고객이 한 말, 이번 현장의 치수나 상태처럼 꾸미지 않습니다. 입력에 없는 내용이라는 이유로 지우지 않습니다.\n`
       : ""
   }- 문장 변주: 메모의 문장을 그대로 옮기지 않고 어순과 동의어를 자연스럽게 바꿉니다. 맞춤법, 제목, 위치, 규격·수치, 핵심 키워드는 바꾸지 않습니다.
 - 마무리 지역 안내 틀: ${areaOrder(input)}.
@@ -116,7 +122,14 @@ function siteRules(input: FieldInput): string {
 - 같은 뜻을 말만 바꿔 다시 쓰지 않습니다. 바탕 정리와 접착의 관계, 줄눈이 물기를 막는 역할, 단차 없이 평평하다는 설명은 글 전체에서 각각 한 번이면 충분합니다.
 
 [표현]
-- 입력에 없는 도구, 장비, 공법명을 쓰지 않습니다. 예: 흡입 장비, 샌딩, 수평계, 고무 헤라, 스펀지. 사진 태그의 장면에도 쓰지 않습니다. 입력에 "연삭"이나 "갈아내기"만 있으면 그 말 그대로 씁니다.
+- 입력에 없는 도구, 장비, 공법명을 쓰지 않습니다. 예: 흡입 장비, 샌딩, 수평계, 고무 헤라, 스펀지. 사진 태그의 장면에도 쓰지 않습니다. ${
+    hasGrinding(input)
+      ? '입력에 적힌 "연삭"이나 "갈아내기"는 그 말 그대로 씁니다.'
+      : '입력에 연삭이나 그라인더가 없으므로 "갈아내고"라고 쓰지 않고 "긁어내고"로 씁니다.'
+  }
+- "~거든요"는 글 전체에서 최대 2번, 이유를 설명하는 문장에만 씁니다. 현장 위치를 소개하는 문장은 "~거든요"로 끝내지 않습니다. "~죠"는 글 전체에서 최대 3번입니다. 업체 말투 예시보다 이 횟수가 우선합니다.
+- "${process}" 단계는 작업자가 한 일을 적는 자리입니다. "확인해 보세요", "~하세요"처럼 독자에게 지시하는 말투를 쓰지 않습니다. Q&A의 답도 같습니다.
+- 줄눈은 오염과 물기가 스며드는 것을 막고 틈새를 마감하는 역할로만 설명합니다. "줄눈재로 결속력을 높였다"처럼 타일을 붙잡아 주는 재료로 쓰지 않습니다.
 - ${scenes.length ? "사진 장면은 메모의 순서를 바꾸지 않습니다. 문장으로 시공 과정을 설명할 때는 실제 순서를 따릅니다." : "사진 장면은 실제 시공 순서대로 놓습니다."} 예: 접착제를 바른 뒤에 타일을 붙이고 평탄클립을 고정합니다.
 - 한 문장에 같은 단어를 두 번 쓰지 않습니다. 예: "타일 표면 손상 없이 표면을 정리". "바닥 지면" 같은 겹말은 "바닥면"으로 씁니다. "301 위치의 세대"가 아니라 "301 현장"으로 씁니다.
 - 본드나 접착제 주입 같은 보수 방식은 입력에 적혀 있을 때만 언급합니다. Q&A의 질문과 답에서도 꺼내지 않습니다. 줄눈은 "주입"이 아니라 "채움", "시공"으로 씁니다.${
@@ -192,7 +205,7 @@ ${factRules}
 - ${phone ? `전화번호는 ${phone}만 본문 맨 끝에 한 번 씁니다. 다른 번호와 연락처, 본문 맨 끝이 아닌 곳(ctaLine, 해시태그, 썸네일, 카드)의 번호 표기` : "전화번호와 연락처 표기"}.
 - 다음 품목은 부정문으로도 언급하지 않습니다: ${EXCLUDED_ITEMS.map((i) => i.label).join(", ")}.
 - "철거"라는 단어 대신 "기존 제품 분리"처럼 씁니다. 가스레인지는 교체만 다룹니다.
-- 금지어: ${FORBIDDEN_WORDS.join(", ")}.
+- 금지어: ${Array.from(new Set([...FORBIDDEN_WORDS, ...COMMON_BANNED_PHRASES])).join(", ")}.
 - 번역투·우회 표현: ${STIFF_PHRASES.map((p) => `"${p.example}"`).join(", ")}. 명사만 줄줄이 붙인 말도 풀어 씁니다. 비슷하게 꾸민 말도 쓰지 않고 "붙였습니다", "정리했습니다", "걱정되셨을"처럼 평소 쓰는 말로 적습니다.
 - "점포", "상가"는 입력에 있을 때만 씁니다. 방문 지역을 "서울", "경기", "전지역", "생활권"으로 넓혀 쓰지 않습니다.${
     input.brandId === "doorlockhero" ? "" :  ' 취급 품목을 "집수리 전반"이나 조명 교체로 넓히지 않습니다.\n- "수리", "보수" 대신 "교체", "시공"을 씁니다. 특히 ctaLine, 해시태그, 마무리 문단에는 쓰지 않습니다. 예: "수리 범위를 안내" → "교체 범위를 안내", #타일보수 → #타일교체.'
@@ -228,7 +241,7 @@ function hashtagScope(input: FieldInput): string {
 /** 현장 글에만 쓰는 업체 소개, 취급 품목, 방문 지역 안내 규칙 */
 function appealRules(input: FieldInput, brand: Brand): string {
   const { area } = input;
-  const near = nearAreas(input);
+  const places = visitPlaces(input);
   const tone =
     area?.tier === 1
       ? '"신속하게 방문", "가까운 곳" 같은 표현을 써도 됩니다.'
@@ -241,13 +254,11 @@ function appealRules(input: FieldInput, brand: Brand): string {
           ? "일정 조율까지만 쓰고, 사진 확인이나 상담은 언급하지 않습니다."
           : `이어서 상담 진행 방식을 짧게 녹입니다. 예: ${brand.wideConsultGuide}. 어떻게 진행하는지 설명만 하고, "보내 주세요", "문의해 주세요"처럼 권하는 말은 ctaLine에만 씁니다.`
       }`
-    : near.length
-      ? `- 본문 맨 끝 문단에 업체명과 함께 방문 지역 안내를 한 번만 넣습니다. 기준 지역은 "${area.base}", 주변 지역은 ${groupAreas(near, area.base).map((n) => `"${n}"`).join(", ")}입니다. 이 묶음과 순서대로 모두 넣고 "~까지"로 받습니다. 같은 시의 구 사이에 다른 시를 끼우지 않습니다. "~까지 등"처럼 조사를 겹치지 않습니다. 이 밖의 지역 이름은 덧붙이지 않고, 적힌 행정 명칭을 바꾸지 않습니다.
-- 지역 이름 가운데 "${area.base}"을(를) 반드시 가장 먼저 씁니다. "수지구, 처인구는 물론 언남동도"처럼 현장 지역이 뒤로 밀리는 어순은 쓰지 않습니다. ${
-        brand.id === "kevin" ? "지역 안내는 두 문장으로 쪼개지 않고 한 문장으로 잇습니다." : "문장이 길면 두 문장으로 나눕니다."
-      }
+    : places.length
+      ? `- 본문 맨 끝 문단에 업체명과 함께 방문 지역 안내를 한 문장으로 한 번만 넣습니다. 현장 지역은 "${visitBase(input)}", 이어 붙일 지역은 ${places.map((n) => `"${n}"`).join(", ")}입니다. 이 지역만 이 순서대로 쓰고 다른 시·구·동 이름을 더 나열하지 않습니다. 적힌 행정 명칭을 바꾸지 않고, "~까지 등"처럼 조사를 겹치지 않습니다.
+- 지역 이름 가운데 "${visitBase(input)}"을(를) 반드시 가장 먼저 씁니다.
 - 안내 방식: ${brand.areaGuide}. 예시의 {기준}, {주변}을 채우되 문장은 이번 글에 맞게 새로 씁니다. ${tone}`
-      : `- 본문 맨 끝 문단에 업체명과 함께 "${area.base}"을(를) 중심으로 방문한다는 안내를 한 번만 넣습니다. 주변의 다른 시·구·동 이름은 쓰지 않습니다. ${tone}`;
+      : `- 본문 맨 끝 문단에 업체명과 함께 "${visitBase(input)}"을(를) 중심으로 방문한다는 안내를 한 번만 넣습니다. 주변의 다른 시·구·동 이름은 쓰지 않습니다. ${tone}`;
 
   return `[업체 소개와 방문 안내]
 - 도입부 업체 소개는 1~2문장입니다. ${brand.introGuide}. "안녕하세요"는 쓰지 않습니다.
@@ -257,7 +268,7 @@ function appealRules(input: FieldInput, brand: Brand): string {
 - 다루는 작업은 ${brand.scope}입니다. 다음은 할 수 있는 것처럼 쓰지도, 언급하지도 않습니다: ${brand.bannedWork.list}.
 - [전후 비교 사진]은 ${comparePosition(input)}에 단독 줄로 1번만 넣습니다. 번호를 붙이지 않고, [사진N] 개수에 넣지 않습니다.
 ${areaRules}
-- 방문 안내는 "방문 지역은 A, 그리고 B입니다" 같은 나열이 아니라 서술형 문장으로 씁니다.
+- 방문 안내는 "방문 지역은 A, 그리고 B입니다" 같은 나열이 아니라 서술형 한 문장으로 간결하게 씁니다. "방문하고 있습니다"에 "찾아뵙고 있어요"를 덧붙이는 식으로 두 문장으로 쪼개지 않고, 업체명은 이 문장에 한 번만 씁니다. "찾아뵙고 있어요"와 "~은 물론 ~까지"는 쓰지 않습니다.
 - 방문 안내의 어순: ${areaOrder(input)}. 위 예시와 다르면 이 어순을 따르고, 문체는 업체 말투를 지킵니다.
 - 방문 안내 바로 뒤에 취급 품목을 1문장으로 적고 본문을 마칩니다. ${brand.scope}만 담고 다른 품목으로 넓히지 않으며, 위 예시 문장을 그대로 옮기지 않습니다. "취급 품목은 ~입니다" 같은 보고서식 문장, 같은 단어의 반복, 금지어인 "다양한"은 쓰지 않습니다. 그 뒤에는 아무 문장도 쓰지 않습니다.
 - 마무리 문단과 ctaLine에서 공간을 말할 때는 이번에 작업한 공간이나 품목만 씁니다. 주방 작업 글에 "주방이나 욕실"처럼 관계없는 공간을 섞지 않습니다. 취급 범위 문장만 예외입니다.
@@ -360,7 +371,7 @@ ${brandSection(brand)}
 - 도입: 위 확정 조합의 시작 방식을 따르고, 업체 소개 말투는 아래 [업체 소개와 방문 안내]를 따릅니다.
 - 전개: ${b.guide}.
 - 마무리: ${c.guide}. 이어서 ${brand.closingGuide}. 본문 맨 끝은 방문 지역 안내와 취급 범위 문장입니다.${
-    input.warmup ? "" : `\n- ctaLine: ${c.cta}. 업체 지침은 "${brand.ctaGuide}". 부담 없는 상담·사진 문의 유도를 1~2문장, 줄바꿈 없이 씁니다. 마무리 구성은 위 항목을 따르고, 말투와 내용은 업체 지침을 따릅니다.`
+    input.warmup ? "" : `\n- ctaLine: ${c.cta}. 업체 지침은 "${ctaGuideOf(input, brand)}". 부담 없는 상담·사진 문의 유도를 1~2문장, 줄바꿈 없이 씁니다. 마무리 구성은 위 항목을 따르고, 말투와 내용은 업체 지침을 따릅니다.`
   }
 - 도입·전개·마무리 같은 구성 이름은 글에 적지 않습니다.
 
@@ -439,7 +450,7 @@ ${input.mode === "field" ? `${fixedCombo(input)}\n\n` : ""}${dynamic ? `[원고�
 - 입력에 적힌 사실, 위치, 규격은 바꾸지 않습니다. 제목과 입력이 서로 달라 보여도 추측으로 맞추지 않습니다.
 - 문단은 1~2문장마다 빈 줄로 나눕니다.
 
-${brandSection(brand, dynamic !== "")}${omitsCta(input) ? "" : `\n- 링크 유도 지침: ${brand.ctaGuide}`}
+${brandSection(brand, dynamic !== "")}${omitsCta(input) ? "" : `\n- 링크 유도 지침: ${ctaGuideOf(input, brand)}`}
 
 ${input.mode === "field" ? `${siteRules(input)}\n\n${appealRules(input, brand)}\n\n` : ""}${commonRules(input)}`;
 
