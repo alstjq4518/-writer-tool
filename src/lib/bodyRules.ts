@@ -185,9 +185,47 @@ export const DIRECTIVE = /[가-힣]+(?:\s*보)?(?:세요|십시오)(?![가-힣])
 
 /** 한 글에 쓸 수 있는 횟수가 정해진 어미 */
 export const ENDING_LIMITS = [
-  { label: "~거든요", max: 2, pattern: /거든요(?![가-힣])/g },
-  { label: "~죠", max: 3, pattern: /죠(?![가-힣])/g },
+  { label: "~거든요", ending: "거든요", max: 2, pattern: /거든요(?![가-힣])/g },
+  { label: "~죠", ending: "죠", max: 3, pattern: /죠(?![가-힣])/g },
 ];
+
+/** 해라체 어간의 끝 글자를 ~습니다·~ㅂ니다로 바꾼다. 명사인지 어간인지 가릴 수 없으면 빈 문자열 */
+function toFormal(before: string): string {
+  const last = before.at(-1) ?? "";
+  const code = last.charCodeAt(0) - 0xac00;
+  if (code < 0 || code > 11171) return "";
+  const final = code % 28;
+  const withB = String.fromCharCode(0xac00 + code - final + 17);
+  if (final === 8) return `${withB}니다`;
+  if (final) return `${last}습니다`;
+  const isStem = /(?<![차사종높깊길넓])이$|하$|되$|거$|아니$|[어아러려워해]지$/.test(before);
+  return isStem ? `${withB}니다` : "";
+}
+
+/**
+ * AI 재작성 뒤에도 남은 위반을 마지막에 직접 고친다. 교정본이 버려지면 경고만 남고 본문은 그대로이기 때문이다.
+ * 횟수를 넘긴 ~죠·~거든요는 뒤에서부터 ~습니다로, 메모에 없는 "갈아내"는 "긁어내"로 바꾼다. 인용한 말과 질문은 두고,
+ * 안전하게 바꿀 수 없는 문장은 검수 경고로 남긴다.
+ */
+export function lockBody(source: string, input: GenerateInput): string {
+  if (input.mode !== "field") return source;
+  let body = unwrapMobile(source);
+  if (!hasGrinding(input)) body = body.replace(/갈아(\s*)(?=[내낸냈낼냄])/g, "긁어$1");
+  for (const { max, ending } of ENDING_LIMITS) {
+    const pattern = new RegExp(`^\\s*Q\\d*\\s*[.:].*$|\\[[^\\]\\n]*\\]|["“][^"”\\n]*["”]|([가-힣]{1,3})${ending}(?![가-힣])`, "gm");
+    const hits = Array.from(body.matchAll(pattern)).filter((m) => m[1]);
+    let excess = hits.length - max;
+    for (const hit of hits.reverse()) {
+      if (excess <= 0) break;
+      const end = hit.index + hit[0].length;
+      const formal = toFormal(hit[1]);
+      if (!formal || !/^(?:[.!~…]|\s*$|\s*\n)/.test(body.slice(end))) continue;
+      body = body.slice(0, hit.index) + hit[1].slice(0, -1) + formal + body.slice(end);
+      excess -= 1;
+    }
+  }
+  return body;
+}
 
 /** 현장 위치를 소개하면서 "~거든요"로 끝낸 문장 */
 export function locationReasons(narration: string, input: FieldInput): string[] {
@@ -226,6 +264,8 @@ export const TYPOS: { pattern: RegExp; to: string }[] = [
   { pattern: /줄눈재?\s*주입/g, to: "줄눈 시공" },
   { pattern: /깨끗히/g, to: "깨끗이" },
   { pattern: /진행후/g, to: "진행 후" },
+  { pattern: /굳힘\s*시간/g, to: "굳는 시간" },
+  { pattern: /맑고\s*꽉\s*찬(?=\s*소리)/g, to: "묵직하고 꽉 찬" },
 ];
 
 export const AWKWARD: { pattern: RegExp; fix: string }[] = [
@@ -235,6 +275,12 @@ export const AWKWARD: { pattern: RegExp; fix: string }[] = [
     pattern: /서울\s*(?:[·,/]|과|및)?\s*경기|경기\s*(?:[·,/]|와|및)?\s*서울|(?:서울|경기|수도권)\s*전\s*지?역|생활권/g,
     fix: "'용인·수원·성남 지역'으로 바꾸기",
   },
+  { pattern: /맑(?:고|은|게)[^.!?\n]{0,12}소리/g, fix: "정상 접착이면 '묵직하고 꽉 찬 소리'로 바꾸기" },
+  {
+    pattern: /(?:통통|퉁퉁|둥둥|텅텅?\s*빈|속이?\s*빈)\s*(?:듯한\s*|거리는\s*|울리는\s*)?소리/g,
+    fix: "들뜬 타일의 소리는 '속이 빈 텅텅 소리'로 통일하기",
+  },
+  { pattern: /함께[^.!?\n]*함께/g, fix: "한 문장에 '함께'를 한 번만 남기기" },
   { pattern: /대충\s*덮지/g, fix: "그 표현을 빼거나 실제로 한 작업으로 바꾸기" },
   { pattern: /줄눈(?:재)?[를을]\s*주입/g, fix: "'줄눈을 채웠다'는 표현으로 바꾸기" },
   {

@@ -1,4 +1,5 @@
 import type { Draft, GenerateInput } from "../config/brands";
+import { lockBody } from "./bodyRules";
 import { formatForMobile } from "./mobileFormat";
 import type { InfoCard } from "./infoCards";
 import type { PhotoGuide } from "./slotTags";
@@ -34,6 +35,9 @@ const score = (issues: Issue[]) =>
 
 const finish = (draft: Draft): Draft => ({ ...draft, body: formatForMobile(draft.body) });
 
+/** 재작성으로도 남은 어미 횟수·연삭 표현을 직접 고친 최종 원고 */
+const lock = (draft: Draft, input: GenerateInput): Draft => finish({ ...draft, body: lockBody(draft.body, input) });
+
 /** AI 검수를 한 번 부른다. 실패하거나 결과가 나빠지면 받은 원고를 그대로 돌려준다. */
 export async function reviewOnce(
   call: Call,
@@ -57,9 +61,9 @@ export async function autoReview(
   onFinal: (reviewed: Draft) => void
 ): Promise<ReviewResult> {
   const first = await reviewOnce(call, input, draft, "full");
-  if (!first.ok) return { ...first, retries: 0 };
+  if (!first.ok) return { ...first, draft: lock(first.draft, input), retries: 0 };
   onFinal(first.draft);
-  if (!fixableIssues(validateDraft(first.draft, input)).length) return { ...first, retries: 0 };
+  if (!fixableIssues(validateDraft(first.draft, input)).length) return { ...first, draft: lock(first.draft, input), retries: 0 };
   const second = await reviewOnce(call, input, first.draft, "issues");
-  return { ...second, retries: 1 };
+  return { ...second, draft: lock(second.draft, input), retries: 1 };
 }

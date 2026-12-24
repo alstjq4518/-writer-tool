@@ -6,12 +6,12 @@ const STORAGE_KEY = "writer_style_history";
 const HISTORY_PER_BRAND = 5;
 
 /** 항목별 선택지 수 */
-const CHOICES: Record<keyof Style, number> = { heading: 4, scope: 3, area: 3, compare: 2, farewell: 5, angle: 4 };
+const CHOICES: Record<keyof Style, number> = { heading: 8, scope: 3, area: 3, compare: 2, farewell: 5, angle: 4 };
 /** 직전 글 말고 더 앞까지 피하는 항목과 그 글 수 */
-const RECENT_COUNT: Partial<Record<keyof Style, number>> = { farewell: 3 };
+const RECENT_COUNT: Partial<Record<keyof Style, number>> = { farewell: 3, heading: 5 };
 const KEYS = Object.keys(CHOICES) as (keyof Style)[];
 /** 같은 날 다른 집수리 업체의 글과도 겹치지 않게 고르는 항목 */
-const SHARED_KEYS: (keyof Style)[] = ["heading", "angle"];
+const SHARED_KEYS: (keyof Style)[] = ["angle"];
 
 /** 조합 없이 온 요청에만 쓰는 업체별 시작 번호 */
 const OFFSET: Record<BrandId, number> = { danil: 0, chaeum: 1, kevin: 2, doorlockhero: 3 };
@@ -172,13 +172,42 @@ const SYMPTOMS: [RegExp, string][] = [
 
 type Headings = [string, string, string];
 
-/** 집수리 3개 업체의 소제목 세트. 상태 확인 → 작업 → 마감 순서 */
+/** 집수리 3개 업체의 소제목 세트. 상태 확인 → 작업 → 마감 순서이고, 업체끼리 같은 문구를 쓰지 않는다. */
 function homeHeadings(input: FieldInput, symptom: string, text: string): Headings[] {
+  const isTile = input.itemId === "tile";
+  if (input.brandId === "chaeum") {
+    return [
+      ["규격과 상태 확인", "규격에 맞춘 교체", "마감 확인"],
+      [`${symptom} 범위 체크`, "수량에 맞춘 교체", "마지막 점검 항목"],
+      ["교체 전 체크할 점", "교체 진행 내용", "교체 후 체크"],
+      ["먼저 본 치수와 상태", isTile ? "바탕 정리와 교체" : "기존 제품 분리와 교체", "맞춤 상태 확인"],
+      ["교체 기준 세우기", "기준대로 진행한 시공", "결과 확인"],
+      ["자리와 규격 살피기", "자재 교체 순서", "마감 상태 체크"],
+      ["얼마나 바꿀지 정하기", "바꾼 과정 한눈에", "완료 상태 점검"],
+      ["현장 조건 확인", "조건에 맞춘 작업", "작업 결과 체크"],
+    ];
+  }
+  if (input.brandId === "kevin") {
+    return [
+      ["현장 확인", /부분|일부/.test(text) ? "부분 시공 진행" : "시공 진행", "마무리 상태"],
+      [`${symptom} 확인`, isTile ? "바탕 작업과 타일 시공" : "분리와 설치", "최종 점검"],
+      ["작업 전 상태", "작업 순서", "작업 후 상태"],
+      ["원인 파악", "교체 공정", "마감선 확인"],
+      ["문제 부위", "시공 기록", "완료 기록"],
+      ["착수 전 점검", "본 작업", "완료 점검"],
+      ["상태 진단", "단계별 시공", "마감 체크"],
+      ["작업 범위", "교체 시공", "끝난 현장"],
+    ];
+  }
   return [
     ["상태 점검", "교체 작업", "마감과 확인"],
-    ["현장 확인", /부분|일부/.test(text) ? "부분 시공 진행" : "시공 진행", "마무리 상태"],
+    ["어떤 점이 불편했는지", "교체를 진행한 순서", "끝난 뒤 확인한 점"],
+    ["현장에서 먼저 본 것", "차근차근 교체하기", "정돈된 모습"],
+    [`${symptom} 부위 살펴보기`, isTile ? "바탕 정리부터 새 타일까지" : "기존 제품 분리부터 설치까지", "달라진 모습"],
+    ["교체 범위를 정한 과정", "차례대로 진행한 작업", "작업 뒤 모습"],
     ["불편 원인 살펴보기", "시공 과정 정리", "작업 완료 점검"],
-    [`${symptom} 확인`, input.itemId === "tile" ? "바탕 정리와 교체" : "기존 제품 분리와 교체", "최종 점검"],
+    ["방문해서 확인한 상태", isTile ? "타일 교체 과정" : "제품 교체 과정", "정리 후 확인"],
+    ["손볼 곳 가려내기", "하나씩 바꾼 과정", "마무리된 자리"],
   ];
 }
 
@@ -209,25 +238,37 @@ function doorlockHeadings(input: FieldInput, text: string): Headings[] {
       ["현장 확인 사항", "도어락 신규 설치 작업", "마무리 테스트"],
       ["설치 조건 확인", "본체 시공 과정", "개폐 점검 완료"],
       ["문 상태 살펴보기", "새 도어락 설치", "최종 보안 점검"],
+      ["설치할 문 점검", "새 본체 설치 과정", "잠금 작동 확인"],
+      ["설치 전 살핀 점", "도어락 설치 진행", "설치 후 작동 점검"],
+      ["문 구조 확인", "설치 순서 정리", "잠김 상태 확인"],
+      ["설치 자리 살피기", "도어락 다는 과정", "여닫힘 최종 확인"],
     ];
   }
   const isNonDestructive = /비파괴/.test(text);
   const work =
     input.itemId === "doorlock-open"
-      ? ["개문 작업 진행", "도어락 개문 작업", "개문 과정", isNonDestructive ? "비파괴 개문" : "잠긴 문 개문"]
+      ? ["개문 작업 진행", "도어락 개문 작업", "개문 과정", isNonDestructive ? "비파괴 개문" : "잠긴 문 개문", "개문 순서 정리", "문 여는 작업", "잠김 해제 과정", "개문 진행 기록"]
       : input.itemId === "doorlock-repair"
-        ? ["분해·수리 진행", "도어락 수리 작업", "본체 수리 과정", "고장 부분 수리"]
+        ? ["분해·수리 진행", "도어락 수리 작업", "본체 수리 과정", "고장 부분 수리", "수리 순서 정리", "고장 부위 작업", "작동 복구 과정", "수리 진행 기록"]
         : [
             "분해·설치 진행",
             /교체/.test(text) ? "도어락 교체 작업" : "도어락 설치 작업",
             "본체 시공 과정",
             isNonDestructive && /개문/.test(text) ? "비파괴 개문·교체" : "기존 본체 분리와 설치",
+            "설치 순서 정리",
+            "본체 장착 작업",
+            "도어락 시공 내용",
+            "설치 진행 기록",
           ];
   return [
     ["고장·잠금 상태 점검", work[0], "작동과 번호 확인"],
     ["현장 확인 사항", work[1], "마무리 테스트"],
     ["문제 원인 확인", work[2], "개폐 점검 완료"],
     ["증상 살펴보기", work[3], "최종 보안 점검"],
+    ["도착 후 살핀 점", work[4], "잠금 작동 확인"],
+    ["도어락 상태 확인", work[5], "여닫힘 최종 확인"],
+    ["점검으로 찾은 문제", work[6], "작업 후 작동 점검"],
+    ["문과 본체 살피기", work[7], "잠김 상태 확인"],
   ];
 }
 

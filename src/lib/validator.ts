@@ -77,6 +77,18 @@ const PHOTO_TAG = /\[사진\s*(\d+)\s*(?::\s*([^\]]*))?\]/g;
 const VISIT_VERB = /방문(?:하고\s*있|합니다|해요|하며|해\s*(?:시공|작업|드)|드리)|찾아(?:뵙|뵈|갑니다|가고)|출장(?:합니다|\s*방문|갑니다)/;
 const VISIT_WORD = /방문(?!했|한\s)|출장|찾아(?:뵙|뵈|가|갑)/;
 const VISIT_GROUP = /용인\s*[·,/]\s*수원\s*[·,/]\s*성남/;
+/** 마무리에 나올 수 있는 구 이름 수의 한도 */
+const DISTRICT_MAX = 4;
+/** "수지·기흥"처럼 "구" 없이 적은 이름도 센다. 일반 단어로 쓰이는 이름은 "구"까지 있어야 한다. */
+const districtsIn = (text: string) =>
+  Array.from(
+    new Set([
+      ...mentionedAreas(text).filter((n) => n.endsWith("구")),
+      ...TARGET_REGIONS.flatMap((r) => r.districts).filter(
+        (d) => text.includes(d) || (!/^(?:수정|중원|장안)/.test(d) && text.includes(d.slice(0, -1)))
+      ),
+    ])
+  );
 /** 글마다 되풀이되던 방문 안내 꼬리말 */
 const VISIT_CLICHE = /찾아뵙고\s*있[가-힣]*|[은는]\s*물론[^.!?\n]{0,60}까지/g;
 
@@ -291,7 +303,7 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
         `문체 위반: ${rule.label} ${count}곳`,
         allow
           ? `본문과 유도 멘트를 합쳐 ${allow}개 이내로 줄이기`
-          : `해당 부분만 업체 문체(${brand?.tone})로 고치기`
+          : rule.fix ?? `해당 부분만 업체 문체(${brand?.tone})로 고치기`
       );
     }
   }
@@ -316,6 +328,11 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
       if (count > max) {
         add("WARNING", "body", `${label} ${count}번 (한 글에 최대 ${max}번)`, `이유를 설명하는 문장 ${max}개까지만 남기고 나머지는 ~습니다, ~입니다나 짧은 단문으로 바꾸기`);
       }
+    }
+    const carried = findAll(narration, /(?:작업|시공|교체|과정)[을를]?\s*이어\s*(?:갔|나갔)[가-힣]*/g);
+    const carriedCount = Array.from(narration.matchAll(/(?:작업|시공|교체|과정)[을를]?\s*이어\s*(?:갔|나갔)/g)).length;
+    if (carriedCount > 1) {
+      add("WARNING", "body", `'작업을 이어갔다'는 말 ${carriedCount}번: "${carried.join('", "')}"`, "한 번만 남기고, 나머지는 그 장면에서 실제로 한 작업(분리, 접착, 줄눈 등)으로 바꾸거나 지우기");
     }
     const reasons = locationReasons(narration, ctx);
     if (reasons.length) {
@@ -447,6 +464,15 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
     const nameRepeat = ending.join(" ").split(brand.name).length - 1;
     if (nameRepeat > 1) {
       add("WARNING", "body", `마무리에 업체명이 ${nameRepeat}번 나옴`, "방문 안내 문장에 한 번만 남기기");
+    }
+    const districts = districtsIn(ending.join("\n"));
+    if (districts.length > DISTRICT_MAX) {
+      add("WARNING", "body", `마무리에 구 이름 ${districts.length}개 나열: ${districts.join(", ")}`, visitRule);
+    }
+    const all = plainBody.trim().split("\n").flatMap(splitSentences);
+    const twice = all.find((s, i) => i > 0 && s.includes(brand.name) && all[i - 1].includes(brand.name));
+    if (twice) {
+      add("WARNING", "body", `연속 두 문장에 업체명 반복: "${twice.trim().slice(0, 40)}"`, "앞 문장에만 업체명을 남기고 뒤 문장에서는 빼거나, 두 문장을 하나로 합치기");
     }
     const visitCliches = findAll(plainBody, VISIT_CLICHE);
     if (visitCliches.length) {
