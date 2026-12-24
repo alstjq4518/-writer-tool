@@ -6,9 +6,7 @@ const STORAGE_KEY = "writer_style_history";
 const HISTORY_PER_BRAND = 5;
 
 /** 항목별 선택지 수 */
-const CHOICES: Record<keyof Style, number> = { heading: 8, scope: 3, area: 3, compare: 3, farewell: 5, angle: 4 };
-/** 도어락 글의 [전후 비교 사진] 위치는 두 가지다. */
-const choicesOf = (key: keyof Style, brandId: BrandId) => (key === "compare" && brandId === "doorlockhero" ? 2 : CHOICES[key]);
+const CHOICES: Record<keyof Style, number> = { heading: 8, scope: 3, area: 3, farewell: 5, angle: 4 };
 /** 직전 글 말고 더 앞까지 피하는 항목과 그 글 수 */
 const RECENT_COUNT: Partial<Record<keyof Style, number>> = { farewell: 3, heading: 5 };
 const KEYS = Object.keys(CHOICES) as (keyof Style)[];
@@ -64,7 +62,7 @@ export function toStyle(value: unknown, brandId: BrandId, seed: string): Style {
   const v = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
   return Object.fromEntries(
     KEYS.map((k) => {
-      const count = choicesOf(k, brandId);
+      const count = CHOICES[k];
       const n = v[k];
       const isValid = typeof n === "number" && Number.isInteger(n) && n >= 0 && n < count;
       return [k, isValid ? n : (hash(`${k}:${seed}`) + OFFSET[brandId]) % count];
@@ -81,7 +79,7 @@ export function pickStyle(records: GeneratedRecord[], brandId: BrandId, random: 
   );
 
   const pick = (key: keyof Style): number => {
-    const all = Array.from({ length: choicesOf(key, brandId) }, (_, i) => i);
+    const all = Array.from({ length: CHOICES[key] }, (_, i) => i);
     const recent = own.slice(-(RECENT_COUNT[key] ?? 1)).map((s) => s[key]);
     // 직전 값을 빼고 남는 것이 없으면 있는 후보를 그대로 쓴다.
     const fresh = all.filter((i) => !recent.includes(i));
@@ -287,56 +285,37 @@ const districtOf = (base: string) => base.replace(/^(.*구)\s.*$/, "$1");
 export const visitBase = (input: FieldInput) => districtOf(input.area?.base ?? "");
 const isWholeCity = (base: string) => /^(?:용인|수원|성남)시$/.test(base);
 
-/** 이웃 구 대신 '용인·수원·성남 지역'으로 묶어 안내하는 글인지. 현장 지역이 시까지만 있으면 겹치는 말이 되므로 묶지 않는다. */
-export const isGroupedVisit = (input: FieldInput) =>
-  !!input.area?.near.length && input.style.area === 2 && !isWholeCity(visitBase(input));
-
-/** 생성 전에 화면에 보여 줄 방문 안내 요약. 글마다 실제로 들어갈 이웃 지역은 생성할 때 정해진다. */
-export function visitSummary(area: FieldInput["area"]): string {
-  if (!area) return `${VISIT_REGION} (제목에 지역명 없음)`;
-  const base = districtOf(area.base);
-  if (!area.near.length) return `${base} 중심으로 안내합니다.`;
-  const count = area.near.length > 1 ? " 중 1~2곳" : "";
-  return `${base}에 ${area.near.join(", ")}${count}${isWholeCity(base) ? "" : `(또는 ${VISIT_REGION})`}을 더해 한 문장으로 안내합니다.`;
+/** 받침에 맞는 조사를 붙인다. */
+function withJosa(word: string, afterFinal: string, afterVowel: string): string {
+  const code = word.charCodeAt(word.length - 1) - 0xac00;
+  return word + (code >= 0 && code % 28 ? afterFinal : afterVowel);
 }
 
-/** 이번 글의 방문 안내에 이름을 적을 이웃 지역. 가장 가까운 1곳은 늘 넣고, 두 번째는 글마다 바꾼다. */
-export function nearAreas(input: FieldInput): string[] {
-  const [first, ...rest] = input.area?.near ?? [];
-  if (!first || isGroupedVisit(input)) return [];
-  return rest.length ? [first, rest[input.style.scope % rest.length]] : [first];
+/** 방문 안내에 '용인·수원·성남 지역'을 넣는 글인지. 가까운 곳이 이 세 도시와 이어지지 않는 현장은 현장 지역만 쓴다. */
+export const hasVisitRegion = (area: FieldInput["area"]) => !area || area.near.length > 0;
+
+/** 방문 안내에 쓰는 지역 표현. 구 이름을 나열하지 않고 모든 업체가 '현장 구 + 용인·수원·성남 지역'으로 쓴다. */
+export function visitPlace(area: FieldInput["area"]): string {
+  const base = districtOf(area?.base ?? "");
+  if (!base || isWholeCity(base)) return VISIT_REGION;
+  if (!hasVisitRegion(area)) return base;
+  return /^(?:용인|수원|성남)/.test(base) ? `${withJosa(base, "을", "를")} 비롯한 ${VISIT_REGION}` : `${withJosa(base, "과", "와")} ${VISIT_REGION}`;
 }
 
-/** 방문 안내에서 현장 지역 뒤에 붙일 이름. 붙일 것이 없으면 빈 배열 */
-export const visitPlaces = (input: FieldInput): string[] =>
-  isGroupedVisit(input) ? [VISIT_REGION] : groupAreas(nearAreas(input), visitBase(input));
+/** 생성 전에 화면에 보여 줄 방문 안내 요약 */
+export const visitSummary = (area: FieldInput["area"]): string =>
+  area ? `${visitPlace(area)} (한 문장으로 안내)` : `${VISIT_REGION} (제목에 지역명 없음)`;
 
-/** "수지구", "수원시 영통구"처럼 적힌 이름이 속한 시. 시 이름이 없으면 기준 지역과 같은 시다. */
-const cityOfArea = (name: string, base: string) => (/ |시$/.test(name) ? name : base).split(" ")[0];
-
-/** 같은 시의 구를 한데 묶는다. 예: 수원시 영통구·팔달구 */
-export function groupAreas(names: string[], base: string): string[] {
-  const groups = new Map<string, string[]>();
-  for (const name of names) {
-    const city = cityOfArea(name, base);
-    groups.set(city, [...(groups.get(city) ?? []), name]);
-  }
-  return Array.from(groups.values(), ([first, ...rest]) =>
-    [first, ...rest.map((n) => n.split(" ").at(-1) ?? n)].join("·")
-  );
-}
-
-/** 방문 안내 문장의 서술어. 취급 범위 예시와 함께 글마다 바뀐다. */
-const VISIT_ENDINGS = ["일정에 맞춰 방문합니다", "출장 방문해 시공합니다", "직접 방문해 작업합니다"];
-
-/** 방문 안내 한 문장의 어순과 서술어 */
+/** 이번 글의 방문 안내 예문. 지역은 고정하고 어순과 서술어만 글마다 바꾼다. */
 export function areaOrder(input: FieldInput): string {
-  const base = input.area ? "현장 지역" : `'${VISIT_REGION}'`;
-  const places = visitPlaces(input).length ? `${base}, ${isGroupedVisit(input) ? `'${VISIT_REGION}'` : "주변 지역"}` : base;
-  const orders = [
-    `${places}으로 시작하고 업체명은 그 뒤에 한 번 둡니다`,
-    `업체명으로 시작해 ${places} 순서로 씁니다`,
-    `일정을 맞추는 방식을 먼저 꺼내고 ${places}, 업체명 순서로 잇습니다`,
+  const place = visitPlace(input.area);
+  const name = getBrand(input.brandId)?.name ?? "";
+  const ending = ["일정에 맞춰 방문합니다", "직접 방문합니다", "출장 방문합니다"][input.style.scope];
+  const visit = [`${withJosa(place, "으로", "로")} 출장합니다`, `${withJosa(place, "을", "를")} 직접 방문합니다`, `${place} 현장을 일정에 맞춰 방문합니다`][input.style.scope];
+  const examples = [
+    `${withJosa(place, "은", "는")} ${withJosa(name, "이", "가")} ${ending}`,
+    `${withJosa(name, "은", "는")} ${visit}`,
+    `${withJosa(place, "이라면", "라면")} ${withJosa(name, "이", "가")} ${ending}`,
   ];
-  return `한 문장. ${orders[input.style.area]}. 서술어는 '${VISIT_ENDINGS[input.style.scope]}' 같은 짜임`;
+  return `"${examples[input.style.area]}" 같은 짜임의 한 문장`;
 }

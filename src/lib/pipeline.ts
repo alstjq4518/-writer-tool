@@ -1,6 +1,5 @@
 import type { Draft, GenerateInput } from "../config/brands";
-import { lockBody, placeCompare } from "./bodyRules";
-import { formatForMobile } from "./mobileFormat";
+import { fixTileTerms, lockBody, placeCompare } from "./bodyRules";
 import type { InfoCard } from "./infoCards";
 import type { PhotoGuide } from "./slotTags";
 import type { Thumbnail } from "./thumbnail";
@@ -35,9 +34,13 @@ const failure = (reply: { error: string; detail?: string }) =>
 const score = (issues: Issue[]) =>
   fixableIssues(issues).reduce((sum, i) => sum + (i.severity === "ERROR" ? 100 : 1), 0);
 
-const finish = (draft: Draft, input: GenerateInput): Draft => ({ ...draft, body: formatForMobile(placeCompare(draft.body, input)) });
+const finish = (draft: Draft, input: GenerateInput): Draft => ({
+  ...draft,
+  body: placeCompare(fixTileTerms(draft.body, input), input),
+  ctaLine: fixTileTerms(draft.ctaLine, input),
+});
 
-/** 재작성으로도 남은 어미 횟수·연삭 표현을 직접 고친 최종 원고 */
+/** 재작성으로도 남은 어미 쏠림과 명사형 종결을 직접 고친 최종 원고 */
 const lock = (draft: Draft, input: GenerateInput): Draft => finish({ ...draft, body: lockBody(draft.body, input) }, input);
 
 /** AI 검수를 한 번 부른다. 실패하거나 결과가 나빠지면 받은 원고를 그대로 돌려준다. */
@@ -54,6 +57,12 @@ export async function reviewOnce(
   const isWorse = (hasError(after) && !hasError(before)) || (scope === "issues" && score(after) > score(before));
   if (isWorse) return { draft, ok: true, isRejected: true, message: "검수본이 원고보다 나빠져 적용하지 않았습니다." };
   return { draft: reviewed, ok: true, isRejected: reply.isBodyRejected === true, message: reply.notice ?? "" };
+}
+
+/** 화면의 'AI 다시 검수'. 검수본이 적용됐으면 자동 검수와 똑같이 마지막 고침까지 한다. */
+export async function recheck(call: Call, input: GenerateInput, draft: Draft): Promise<Omit<ReviewResult, "retries">> {
+  const result = await reviewOnce(call, input, draft, "full");
+  return result.ok && !result.isRejected ? { ...result, draft: lock(result.draft, input) } : result;
 }
 
 /** 초안을 검수하고, 고칠 수 있는 항목이 남았을 때만 한 번 더 보완한다. */

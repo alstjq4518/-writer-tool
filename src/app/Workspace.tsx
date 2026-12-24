@@ -40,7 +40,7 @@ import { toPlainText } from "@/lib/plainText";
 import { comboCode, focusAngle, loadGenerated, openingsUsedToday, pickFarewell, pickStyle, pickTip, saveGenerated, updateFarewell, visitSummary, type GeneratedRecord } from "@/lib/variation";
 import { NO_PINS, WARMUP_CLOSING, brandKeyOf, comboLabel, comboOptions, omitsCta, pickCombo, type ComboPins } from "@/lib/dynamicCombo";
 import { commitDynamicCombo } from "@/lib/dynamicPrompts";
-import { autoReview, reviewOnce, type Call } from "@/lib/pipeline";
+import { autoReview, recheck, type Call } from "@/lib/pipeline";
 import { countBodyChars, hasError, validateDraft, type Severity } from "@/lib/validator";
 import InfoCardMaker from "./InfoCardMaker";
 import ThumbnailMaker from "./ThumbnailMaker";
@@ -383,7 +383,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     setErrorMsg("");
     setCheckNote("");
     setBusy("recheck");
-    const { draft, ok, isRejected, message } = await reviewOnce(request, result.input, result.draft, "full");
+    const { draft, ok, isRejected, message } = await recheck(request, result.input, result.draft);
     setResult((now) => now && { ...now, draft, review: isRejected ? REJECTED_LABEL : ok ? "AI 다시 검수 완료" : now.review, isReviewRejected: ok ? isRejected : now.isReviewRejected });
     setErrorMsg(message);
     setCopied(false);

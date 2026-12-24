@@ -1,5 +1,5 @@
 import { BRANDS, FACT_FIELDS, LIMITS, STIFF_PHRASES, getBrand, type FieldInput, type GenerateInput } from "../config/brands";
-import { ITEM_START, splitSentences, unwrapMobile, wrapLine } from "./mobileFormat";
+import { ITEM_START, formatForMobile, splitSentences, unwrapMobile } from "./mobileFormat";
 import { headingSet } from "./variation";
 
 /** 사진 1장 아래에 쓸 수 있는 최대 문장 수 */
@@ -103,47 +103,50 @@ export function unlistedWords(text: string, input: FieldInput): string[] {
 export const measureParagraphs = (plainBody: string) =>
   plainBody.split(/\n\s*\n/).filter((p) => /규격|치수|수량|단차|실측|두께|간격|\d\s*(?:각|mm|cm|장|인치)/.test(p)).length;
 
-/** 집수리 업체는 첫 화면에서 보이도록 늘 [사진1]보다 위에 둔다. */
-const HOME_COMPARE_POSITIONS = [
-  "도입 첫 2~3줄 바로 뒤(남은 도입 문단보다 앞)",
-  "도입 요약이 끝난 뒤, 첫 소제목 바로 앞",
-  "첫 소제목 바로 아래, 단계 설명과 [사진1]보다 앞",
-];
-const DOORLOCK_COMPARE_POSITIONS = ["도입부 바로 뒤, 첫 소제목 앞", "마지막 사진 설명 뒤, 마무리 문단 앞"];
+/** 모든 업체의 현장 글에서 같다. */
+export const COMPARE_POSITION = "도입 두 번째 문단 바로 뒤, 세 번째 문단과 첫 소제목과 [사진1]보다 앞(도입이 한 문단뿐이면 그 문단 바로 뒤)";
+const INTRO_BEFORE_COMPARE = 2;
 
-export const comparePosition = (input: FieldInput) =>
-  (input.brandId === "doorlockhero" ? DOORLOCK_COMPARE_POSITIONS : HOME_COMPARE_POSITIONS)[input.style.compare];
+const isCompare = (block: string) => block.startsWith("[전후 비교 사진");
+export const hasCompare = (body: string) => /\[\s*전후\s*비교\s*사진/.test(body);
 
-/** [전후 비교 사진]이 정해진 자리와 다른 곳에 있는지. 넣지 않은 글은 문제 삼지 않는다. */
-export function isCompareMisplaced(body: string, input: FieldInput): boolean {
-  const at = body.indexOf("[전후 비교 사진");
-  if (at < 0) return false;
-  const photos = Array.from(body.matchAll(/\[사진\s*\d+/g), (m) => m.index);
-  if (input.brandId !== "doorlockhero") return photos.length > 0 && at > photos[0];
-  if (photos.length < 2) return false;
-  return input.style.compare === 0 ? at > photos[1] : at < photos[photos.length - 1];
+/** 빈 줄로 나눈 문단에서 [전후 비교 사진]이 들어갈 순서. blocks에는 그 태그가 없어야 한다. */
+function compareIndex(blocks: string[], input: FieldInput): number {
+  const headings = photoPhases(input).map((p) => p.heading);
+  // 정해진 소제목과 다른 소제목을 썼어도 도입이 끝난 것으로 본다.
+  const isHeading = (b: string) => headings.includes(b) || (!b.includes("\n") && b.length <= 30 && !ITEM_START.test(b) && !/[.!?…~]["'”’)]*$/.test(b));
+  const introEnd = blocks.findIndex((b) => /^\[사진\s*\d/.test(b) || isHeading(b));
+  return Math.min(introEnd < 0 ? blocks.length : introEnd, INTRO_BEFORE_COMPARE);
 }
 
-/** 집수리 현장 글의 [전후 비교 사진]을 이번 글에 정해진 자리로 옮긴다. 빠졌으면 넣는다. AI의 배치에 맡기지 않는다. */
+/** [전후 비교 사진]이 정해진 자리와 다른 곳에 있거나 여러 번 나오는지. 넣지 않은 글은 문제 삼지 않는다. */
+export function isCompareMisplaced(body: string, input: FieldInput): boolean {
+  if (!hasCompare(body)) return false;
+  const blocks = unwrapMobile(body).split("\n\n");
+  const rest = blocks.filter((b) => !isCompare(b));
+  return blocks.length - rest.length !== 1 || blocks.findIndex(isCompare) !== compareIndex(rest, input);
+}
+
+/**
+ * 현장 글을 모바일 줄바꿈으로 정리하고, [전후 비교 사진]을 도입 두 번째 문단 바로 뒤로 옮긴다. 여러 개면 하나만 남긴다.
+ * 태그가 없는 글에는 넣지 않는다. 문단 수가 화면에 보이는 것과 같도록 줄바꿈을 정리한 뒤에 센다.
+ */
 export function placeCompare(source: string, input: GenerateInput): string {
-  if (input.mode !== "field" || input.brandId === "doorlockhero") return source;
-  const isCompare = (block: string) => block.startsWith("[전후 비교 사진");
-  const all = unwrapMobile(source).split("\n\n");
-  const tag = all.find(isCompare) ?? "[전후 비교 사진]";
+  if (input.mode !== "field") return formatForMobile(source);
+  const tidy = source.replace(/\[\s*전후\s*비교\s*사진/g, "[전후 비교 사진");
+  const all = formatForMobile(tidy, photoPhases(input).map((p) => p.heading)).split("\n\n");
+  const tag = all.find(isCompare);
+  if (!tag) return all.join("\n\n");
   const blocks = all.filter((b) => !isCompare(b));
-  const photo = blocks.findIndex((b) => /^\[사진\s*\d/.test(b));
-  const heading = blocks.indexOf(photoPhases(input)[0].heading);
-  // 첫 사진을 도입부에서 먼저 보여 준 글도 있으므로 소제목과 사진 가운데 앞선 곳까지만 내려간다.
-  const introEnd = Math.min(...[heading, photo].filter((i) => i >= 0), blocks.length);
-  let at = introEnd;
-  if (input.style.compare === 0) {
-    at = 0;
-    for (let lines = 0; at < introEnd && lines < 2; at++) lines += wrapLine(blocks[at]).length;
-  } else if (input.style.compare === 2 && heading === introEnd) {
-    at = heading + 1;
-  }
-  blocks.splice(at, 0, tag);
+  blocks.splice(compareIndex(blocks, input), 0, tag);
   return blocks.join("\n\n");
+}
+
+/** 검수에서 [전후 비교 사진]이 새로 생기거나 사라지지 않게 원래 원고에 맞춘다. 자리는 placeCompare가 정한다. */
+export function keepCompare(before: string, after: string): string {
+  const had = hasCompare(before);
+  if (had === hasCompare(after)) return after;
+  return had ? `[전후 비교 사진]\n\n${after}` : after.replace(/\[\s*전후\s*비교\s*사진[^\]\n]*\]\s*/g, "");
 }
 
 /** 이번 글에 뽑힌 끝인사. AI가 쓰지 않고 초안을 받을 때 넣는다. */
@@ -192,12 +195,89 @@ export function unconfirmedTerms(body: string, input: GenerateInput): string[] {
 
 const GRINDING = /연삭|그라인더|갈아\s*(?:내|낸|냈|낼|냄)/g;
 
-/** 입력에 갈아 내는 작업이 적혀 있는지 */
-export const hasGrinding = (input: FieldInput) => `${input.title}\n${workText(input)}`.search(GRINDING) >= 0;
+/** 타일 글인지. 타진 소리와 줄눈·접착제 용어는 이때만 다룬다. 도어락 글에는 쓰지 않는다. */
+export function isTileContext(input: GenerateInput): boolean {
+  if (input.brandId === "doorlockhero") return false;
+  const text = input.mode === "info" ? `${input.topic}\n${input.keyword}` : `${input.title}\n${input.memo}\n${Object.values(input.facts).join("\n")}`;
+  return input.itemId === "tile" || (!input.itemId && /타일|줄눈/.test(text));
+}
+
+/** 입력에 연삭 작업이 적혀 있는지. 메모에 "갈아내기"라고만 적힌 것은 연삭으로 보지 않는다. */
+export const hasGrinding = (input: FieldInput) => /연삭|그라인더|샌딩/.test(`${input.title}\n${workText(input)}`);
+
+/** 뜻이 정해져 있어 바로 바꾸는 타일 현장 은어. 조사가 어긋나지 않게 조사까지 함께 바꾼다. */
+const TILE_SLANG: [RegExp, string][] = [
+  [/(?<![가-힣])장재를/g, "타일을"],
+  [/(?<![가-힣])장재가/g, "타일이"],
+  [/(?<![가-힣])장재는/g, "타일은"],
+  [/(?<![가-힣])장재와/g, "타일과"],
+  [/(?<![가-힣])장재로/g, "타일로"],
+  [/(?<![가-힣])장재(?=[^가-힣]|의|도|만|에|끼리|처럼)/g, "타일"],
+  [/기존\s*밥을/g, "기존 접착제를"],
+  [/기존\s*밥이(?=\s)/g, "기존 접착제가"],
+  [/기존\s*밥은/g, "기존 접착제는"],
+  [/기존\s*밥과/g, "기존 접착제와"],
+  [/기존\s*밥으로/g, "기존 접착제로"],
+  [/기존\s*밥(?=[^가-힣]|도|만|까지|의)/g, "기존 접착제"],
+  [/(?:속이?\s*)?비어\s*있는\s*맑은(?=\s*소리)/g, "속이 빈 텅텅"],
+  [/맑고\s*꽉\s*찬(?=\s*소리)/g, "묵직하고 꽉 찬"],
+];
+
+/** 타일 현장 글의 은어와 메모에 없는 "갈아내"를 바꾼다. */
+export function fixTileTerms(text: string, input: GenerateInput): string {
+  if (input.mode !== "field" || !isTileContext(input)) return text;
+  const fixed = TILE_SLANG.reduce((t, [pattern, to]) => t.replace(pattern, to), text);
+  return hasGrinding(input) ? fixed : fixed.replace(/갈아(\s*)(?=[내낸냈낼냄])/g, "긁어$1");
+}
+
+/** 타일 글에서만 보는 표현 */
+export const TILE_AWKWARD: { pattern: RegExp; fix: string }[] = [
+  { pattern: /(?<![가-힣])장재(?![가-힣]{2})/g, fix: "'타일'로 바꾸기" },
+  { pattern: /기존\s*밥(?=[^가-힣]|[을이은과도의])/g, fix: "'기존 접착제'로 바꾸기" },
+  {
+    pattern: /(?:맑|둔탁|청명|청량)[가-힣]*[^.!?\n]{0,12}소리/g,
+    fix: "정상 부착이면 '묵직하고 꽉 찬 소리', 들뜸이면 '속이 빈 텅텅 소리'로 바꾸기",
+  },
+  {
+    pattern: /(?:통통|퉁퉁|둥둥|텅텅?\s*빈|속이?\s*빈|비어\s*있는)\s*(?:듯한\s*|거리는\s*|울리는\s*)?소리/g,
+    fix: "들뜬 타일의 소리는 '속이 빈 텅텅 소리'나 '텅 비어 울리는 소리'로 통일하기",
+  },
+  {
+    pattern:
+      /줄눈[^.!?\n]{0,40}결속|결속[^.!?\n]{0,40}줄눈|줄눈재?(?:로|[을를]\s*(?:채워|채우|넣어|메워)[가-힣]*)[^.!?\n]{0,20}(?:결합력|접착력|고정력|지지력)/g,
+    fix: "줄눈은 타일을 붙이는 재료가 아니므로, 오염과 물기가 스며드는 것을 막고 틈새를 마감하는 역할로 고치기",
+  },
+];
+
+/** 메모에 있을 때만 쓰는 색상과 자재 종류. 같은 뜻의 다른 말이 메모에 있으면 괜찮다. */
+const DETAILS = [
+  /백색|흰\s*색|하얀\s*색|화이트/g,
+  /회색|그레이/g,
+  /검은\s*색|검정\s*색?|흑색|블랙/g,
+  /아이보리|크림색|미색/g,
+  /베이지/g,
+  /갈색|브라운/g,
+  /은색|실버/g,
+  /금색|골드/g,
+  /무광/g,
+  /유광/g,
+  /포세린|폴리싱/g,
+  /에폭시/g,
+  /도기질|자기질/g,
+];
+/** 도어락 글에서 메모에 없으면 쓰지 않는 문 손상 여부와 잠금 방식 */
+const DOORLOCK_DETAILS = [/비파괴|무파손|파손\s*없이|손상\s*없이/g, /푸시\s*풀/g, /주키/g, /보조키/g, /무타공/g];
+
+/** 입력에 없는데 글에 나온 색상·자재 종류와 도어락 방식 */
+export function inventedDetails(text: string, input: FieldInput): string[] {
+  const source = `${input.title}\n${workText(input)}`;
+  const groups = input.brandId === "doorlockhero" ? [...DETAILS, ...DOORLOCK_DETAILS] : DETAILS;
+  return Array.from(new Set(groups.filter((p) => source.search(p) < 0).flatMap((p) => text.match(p) ?? [])));
+}
 
 /** 입력에 없는데 글에 나온 연삭 표현 */
 export const inventedGrinding = (body: string, input: FieldInput): string[] =>
-  hasGrinding(input) ? [] : Array.from(new Set(body.match(GRINDING) ?? []));
+  !isTileContext(input) || hasGrinding(input) ? [] : Array.from(new Set(body.match(GRINDING) ?? []));
 
 /** 시공 과정 소제목부터 완료 소제목 앞까지의 본문. 소제목이 빠졌으면 사진 번호로 찾는다. */
 export function processText(body: string, input: FieldInput): string {
@@ -232,29 +312,77 @@ function toFormal(before: string): string {
   return isStem ? `${withB}니다` : "";
 }
 
+/** 서술어 없이 명사로 끝낸 문장. "네."처럼 짧은 답은 뺀다. */
+export const nounEndings = (narration: string): string[] =>
+  narration
+    .split("\n")
+    .flatMap(splitSentences)
+    .map((s) => s.trim())
+    .filter((s) => squash(s).length > 4 && /[가-힣][.!]$/.test(s) && !/[다요죠까오네군지][.!]$/.test(s));
+
+const NOUN_FIXES: [RegExp, string][] = [
+  [/(상태|단계)(?=\.(?:\s|$))/gm, "$1입니다"],
+  [/(진행|완료)(?=\.(?:\s|$))/gm, "$1했습니다"],
+  [/자제(?=\.(?:\s|$))/gm, "자제가 필요합니다"],
+];
+
+/** ~했습니다·~입니다·~합니다를 한 종류로 볼 때 이어 쓸 수 있는 문장 수 */
+export const FORMAL_RUN_MAX = 3;
+const isFormal = (ending: string) => /니다$/.test(ending);
+
+/** 같은 어미 3문장이나 ~습니다류 4문장이 이어지면, 그 자리의 ~했습니다를 ~했어요로 바꾼다. */
+function softenFormalRuns(body: string): string {
+  const lines = body.split("\n").map((line) => {
+    const isText = !/^\s*(?:Q\d*\s*[.:]|\[)/.test(line) && /[.!?…~]["'”’)]*$/.test(line);
+    return { line, sentences: isText ? splitSentences(line) : [] };
+  });
+  const flat = lines.flatMap(({ sentences }) => sentences.map((_, at) => ({ sentences, at })));
+  const endings = flat.map(({ sentences, at }) => endingOf(sentences[at]));
+  const back = (i: number, isSame: (e: string) => boolean) => {
+    let count = 0;
+    while (i - count >= 0 && isSame(endings[i - count])) count++;
+    return count;
+  };
+  const soften = (i: number) => {
+    const { sentences, at } = flat[i];
+    if (endings[i] !== "~했습니다" || /드렸습니다[.!~]*$/.test(sentences[at])) return false;
+    let run = 1;
+    for (let n = i - 1; endings[n] === "~요"; n--) run++;
+    for (let n = i + 1; endings[n] === "~요"; n++) run++;
+    if (run > 2) return false;
+    sentences[at] = sentences[at].replace(/습니다(?=[.!~]*$)/, "어요");
+    endings[i] = "~요";
+    return true;
+  };
+  endings.forEach((ending, i) => {
+    if (!isFormal(ending)) return;
+    if (back(i, (e) => e === endings[i]) >= 3 || back(i, isFormal) > FORMAL_RUN_MAX) void (soften(i) || (i > 0 && soften(i - 1)));
+  });
+  return lines.map(({ line, sentences }) => (sentences.length ? sentences.join(" ") : line)).join("\n");
+}
+
 /**
  * AI 재작성 뒤에도 남은 위반을 마지막에 직접 고친다. 교정본이 버려지면 경고만 남고 본문은 그대로이기 때문이다.
- * 횟수를 넘긴 ~죠·~거든요는 뒤에서부터 ~습니다로, 메모에 없는 "갈아내"는 "긁어내"로 바꾼다. 인용한 말과 질문은 두고,
- * 안전하게 바꿀 수 없는 문장은 검수 경고로 남긴다.
+ * 흔한 명사형 종결을 서술어로 맺고, 횟수를 넘긴 ~죠·~거든요를 ~습니다로 바꾼 다음,
+ * 그 결과 ~습니다가 몰린 곳은 ~었어요로 나눈다. 인용한 말과 질문은 두고, 안전하게 바꿀 수 없는 문장은 검수 경고로 남긴다.
  */
 export function lockBody(source: string, input: GenerateInput): string {
   if (input.mode !== "field") return source;
-  let body = unwrapMobile(source);
-  if (!hasGrinding(input)) body = body.replace(/갈아(\s*)(?=[내낸냈낼냄])/g, "긁어$1");
+  let body = NOUN_FIXES.reduce((b, [pattern, to]) => b.replace(pattern, to), unwrapMobile(source));
   for (const { max, ending } of ENDING_LIMITS) {
     const pattern = new RegExp(`^\\s*Q\\d*\\s*[.:].*$|\\[[^\\]\\n]*\\]|["“][^"”\\n]*["”]|([가-힣]{1,3})${ending}(?![가-힣])`, "gm");
     const hits = Array.from(body.matchAll(pattern)).filter((m) => m[1]);
-    let excess = hits.length - max;
-    for (const hit of hits.reverse()) {
-      if (excess <= 0) break;
+    const excess = hits.length - max;
+    // 하나 걸러 하나씩 먼저 바꿔, 남긴 것끼리 이어지지 않게 한다. 앞쪽 위치가 밀리지 않도록 고른 뒤 뒤에서부터 바꾼다.
+    const canFix = hits.filter((m) => toFormal(m[1]) && /^(?:[.!~…]|\s*$|\s*\n)/.test(body.slice(m.index + m[0].length)));
+    const isOdd = (m: RegExpMatchArray) => hits.indexOf(m as RegExpExecArray) % 2 === 1;
+    const chosen = [...canFix.filter(isOdd), ...canFix.filter((m) => !isOdd(m))].slice(0, Math.max(0, excess));
+    for (const hit of chosen.sort((a, b) => b.index - a.index)) {
       const end = hit.index + hit[0].length;
-      const formal = toFormal(hit[1]);
-      if (!formal || !/^(?:[.!~…]|\s*$|\s*\n)/.test(body.slice(end))) continue;
-      body = body.slice(0, hit.index) + hit[1].slice(0, -1) + formal + body.slice(end);
-      excess -= 1;
+      body = body.slice(0, hit.index) + hit[1].slice(0, -1) + toFormal(hit[1]) + body.slice(end);
     }
   }
-  return body;
+  return softenFormalRuns(body);
 }
 
 /** 현장 위치를 소개하면서 "~거든요"로 끝낸 문장 */
@@ -295,7 +423,14 @@ export const TYPOS: { pattern: RegExp; to: string }[] = [
   { pattern: /깨끗히/g, to: "깨끗이" },
   { pattern: /진행후/g, to: "진행 후" },
   { pattern: /굳힘\s*시간/g, to: "굳는 시간" },
-  { pattern: /맑고\s*꽉\s*찬(?=\s*소리)/g, to: "묵직하고 꽉 찬" },
+  { pattern: /(?<=\d)\s*角/g, to: "각" },
+  { pattern: /적치물/g, to: "올려둔 물건" },
+  { pattern: /적치해\s*(?=두|둔|둘|놓)/g, to: "올려 " },
+  { pattern: /적치하(?=[지고는면])/g, to: "올려두" },
+  { pattern: /적치(?:한|된)(?=\s)/g, to: "올려둔" },
+  { pattern: /적치할/g, to: "올려둘" },
+  { pattern: /적치했/g, to: "올려뒀" },
+  { pattern: /적치(?=$|[^가-힣]|[를는도])/gm, to: "올려두기" },
 ];
 
 export const AWKWARD: { pattern: RegExp; fix: string }[] = [
@@ -305,19 +440,9 @@ export const AWKWARD: { pattern: RegExp; fix: string }[] = [
     pattern: /서울\s*(?:[·,/]|과|및)?\s*경기|경기\s*(?:[·,/]|와|및)?\s*서울|(?:서울|경기|수도권)\s*전\s*지?역|생활권/g,
     fix: "'용인·수원·성남 지역'으로 바꾸기",
   },
-  { pattern: /맑(?:고|은|게)[^.!?\n]{0,12}소리/g, fix: "정상 접착이면 '묵직하고 꽉 찬 소리'로 바꾸기" },
-  {
-    pattern: /(?:통통|퉁퉁|둥둥|텅텅?\s*빈|속이?\s*빈)\s*(?:듯한\s*|거리는\s*|울리는\s*)?소리/g,
-    fix: "들뜬 타일의 소리는 '속이 빈 텅텅 소리'로 통일하기",
-  },
   { pattern: /함께[^.!?\n]*함께/g, fix: "한 문장에 '함께'를 한 번만 남기기" },
   { pattern: /대충\s*덮지/g, fix: "그 표현을 빼거나 실제로 한 작업으로 바꾸기" },
   { pattern: /줄눈(?:재)?[를을]\s*주입/g, fix: "'줄눈을 채웠다'는 표현으로 바꾸기" },
-  {
-    pattern:
-      /줄눈[^.!?\n]{0,40}결속|결속[^.!?\n]{0,40}줄눈|줄눈재?(?:로|[을를]\s*(?:채워|채우|넣어|메워)[가-힣]*)[^.!?\n]{0,20}(?:결합력|접착력|고정력|지지력)/g,
-    fix: "줄눈은 타일을 붙이는 재료가 아니므로, 오염과 물기가 스며드는 것을 막고 틈새를 마감하는 역할로 고치기",
-  },
   { pattern: /취급\s*(?:품목|범위|작업)[은는][^.!?\n]*(?:입니다|이에요|예요)/g, fix: "'~까지 맡고 있습니다'처럼 서술형 문장으로 바꾸기" },
   { pattern: /까지\s*등(?=[\s,.]|$)/gm, fix: "'등'을 빼고 'A, B까지'처럼 쓰기" },
   { pattern: /[가-힣]+니까\s*\?/g, fix: "'~셨나요?', '~없을까요?'처럼 부드러운 질문으로 바꾸기" },
@@ -454,16 +579,22 @@ export function yoShare(narration: string): number {
 type EndingRun = { ending: string; count: number; sample: string; sentences: string[] };
 
 /** 같은 어미가 3문장 이상 이어진 곳. 소제목은 문장으로 세지 않고, 명사로 끝난 단문이 끼면 끊긴 것으로 본다. */
-export function monotonousEndings(narration: string): EndingRun[] {
+export const monotonousEndings = (narration: string): EndingRun[] => endingRuns(narration, 3, (ending) => ending);
+
+/** ~습니다류가 한도를 넘겨 이어진 곳. ~했습니다와 ~입니다를 섞어도 이어진 것으로 센다. */
+export const formalRuns = (narration: string): EndingRun[] =>
+  endingRuns(narration, FORMAL_RUN_MAX + 1, (ending) => (isFormal(ending) ? "~습니다류" : ""));
+
+function endingRuns(narration: string, min: number, groupOf: (ending: string) => string): EndingRun[] {
   const runs: EndingRun[] = [];
   let run: EndingRun = { ending: "", count: 0, sample: "", sentences: [] };
   const close = () => {
-    if (run.ending && run.count >= 3) runs.push(run);
+    if (run.ending && run.count >= min) runs.push(run);
   };
   for (const line of narration.split("\n").map((l) => l.trim()).filter(Boolean)) {
     if (!/[.!?…~]["'”’)]*$/.test(line) && !/(?:다|요|죠)$/.test(line)) continue;
     for (const sentence of splitSentences(line)) {
-      const ending = endingOf(sentence);
+      const ending = groupOf(endingOf(sentence));
       if (ending === run.ending) {
         run.count += 1;
         run.sentences.push(sentence.trim());

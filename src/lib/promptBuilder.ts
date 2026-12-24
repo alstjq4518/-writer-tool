@@ -21,11 +21,11 @@ import { publicLocation } from "./location";
 import { infoCardRules } from "./infoCards";
 import { INFO_PHOTO_COUNT } from "./slotTags";
 import { thumbnailRules } from "./thumbnail";
-import { comparePosition, copiedPhrase, farewell, hasGrinding, monotonousEndings, orderedPhotos, photoPhases, titleSpaces } from "./bodyRules";
+import { COMPARE_POSITION, copiedPhrase, farewell, formalRuns, hasCompare, hasGrinding, isTileContext, monotonousEndings, orderedPhotos, photoPhases, titleSpaces } from "./bodyRules";
 import { findTip } from "../config/extraTips";
 import { brandKeyOf, closingPhone, omitsCta } from "./dynamicCombo";
 import { COMMON_BANNED_PHRASES, buildDynamicPrompt } from "./dynamicPrompts";
-import { areaOrder, focusAngle, isNewInstall, isNotEntranceDoor, visitBase, visitPlaces } from "./variation";
+import { areaOrder, focusAngle, hasVisitRegion, isNewInstall, isNotEntranceDoor, visitPlace } from "./variation";
 
 /** headings: 응답에서 소제목 줄을 알아볼 때 쓴다. */
 export type Prompt = {
@@ -49,7 +49,7 @@ function requireBrand(input: GenerateInput): Brand {
 function brandSection(brand: Brand, isDynamic = false): string {
   return `[업체]
 - 업체명: ${brand.name} (${brand.category})${isDynamic ? "" : `\n- 설득 포인트: ${brand.persuasion}\n- 문체: ${brand.tone}`}
-- 문장 끝(가장 중요): 한 가지 어미로 통일하지 않고 ~습니다, ~입니다, ~해요, ~죠, ~거든요, ~텐데요와 짧은 단문을 업체 말투에 맞게 섞습니다. ${brand.endingGuide} 같은 어미(~요, ~했어요, ~었어요, ~했습니다, ~합니다)를 3문장 이상 잇지 않습니다. 사진이나 문단이 바뀌어도 이어서 셉니다. ~요로 끝나는 문장은 전체의 절반을 넘기지 않습니다. 예문은 말투만 참고하고 그 내용은 글에 쓰지 않습니다. 질문은 "~습니까?"가 아니라 "~셨나요?", "~없을까요?"처럼 부드럽게 씁니다. 이 지침의 설명 문장 말투는 따라 하지 않습니다.${
+- 문장 끝(가장 중요): 한 가지 어미로 통일하지 않고 ~습니다, ~입니다, ~해요, ~죠, ~거든요, ~텐데요를 업체 말투에 맞게 섞습니다. ${brand.endingGuide} 같은 어미(~요, ~했어요, ~었어요, ~했습니다, ~합니다)를 3문장 이상 잇지 않습니다. 사진이나 문단이 바뀌어도 이어서 셉니다. ~요로 끝나는 문장은 전체의 절반을 넘기지 않습니다. 예문은 말투만 참고하고 그 내용은 글에 쓰지 않습니다. 질문은 "~습니까?"가 아니라 "~셨나요?", "~없을까요?"처럼 부드럽게 씁니다. 이 지침의 설명 문장 말투는 따라 하지 않습니다.${
     isDynamic
       ? ""
       : `\n- 호흡: ${brand.rhythm}\n- 자연스럽게 쓸 어휘: ${brand.vocabulary.join(", ")} (전부 넣을 필요 없음, 내용에 맞는 것만)`
@@ -62,8 +62,10 @@ function brandSection(brand: Brand, isDynamic = false): string {
 const ctaGuideOf = (input: GenerateInput, brand: Brand) =>
   (input.mode === "field" && brand.fieldCtaGuide) || brand.ctaGuide;
 
-const TAG_RULE =
-  "태그 하나는 실제로 검색할 법한 2~3단어입니다. 예: #언남동타일교체, #기흥구타일시공, #600각타일교체. #언남동타일교체방문점검, #600각타일교체업체, #용인언남바닥타일처럼 네 단어 이상을 이어 붙이지 않습니다.";
+const tagRule = (input: GenerateInput) =>
+  input.brandId === "doorlockhero"
+    ? "태그 하나는 실제로 검색할 법한 2~3단어입니다. 예: #기흥구도어락, #도어락교체, #디지털도어락설치. 네 단어 이상을 이어 붙이지 않습니다."
+    : "태그 하나는 실제로 검색할 법한 2~3단어입니다. 예: #언남동타일교체, #기흥구타일시공, #600각타일교체. #언남동타일교체방문점검, #600각타일교체업체, #용인언남바닥타일처럼 네 단어 이상을 이어 붙이지 않습니다.";
 
 const countBasis = (input: GenerateInput) =>
   input.mode === "field" ? "공백을 포함하고 [사진N] 태그와 해시태그를 뺀 기준으로" : "공백과 [사진1: 설명] 같은 위치 태그를 뺀 기준으로";
@@ -88,9 +90,19 @@ ${
   }- 문장 변주: 메모의 문장을 그대로 옮기지 않고 어순과 동의어를 자연스럽게 바꿉니다. 맞춤법, 제목, 위치, 규격·수치, 핵심 키워드는 바꾸지 않습니다.
 - 마무리 지역 안내 틀: ${areaOrder(input)}.
 - 마무리 취급 범위 문장: "${brand.scopeExamples[input.style.scope]}" 같은 짜임.
-- [전후 비교 사진] 위치: ${comparePosition(input)}.
 - 끝인사: "${farewell(input).replace(/\n/g, " ")}" (프로그램이 붙이므로 글에는 쓰지 않습니다)`;
 }
+
+/** 타일 글에만 넣는 용어 규칙. 도어락 글과 다른 품목 글에는 섞지 않는다. */
+const tileRules = (input: FieldInput) => `
+- 타일 규격은 "600각"처럼 숫자와 한글로 씁니다. "장재"는 "타일", "기존 밥"은 "기존 접착제"로 씁니다. ${
+  hasGrinding(input)
+    ? '입력에 적힌 "연삭"은 그 말 그대로 씁니다.'
+    : '입력에 연삭이나 그라인더가 없으므로 "갈아내고"라고 쓰지 않고 "긁어내고"로 씁니다.'
+}
+- 타일을 두드린 소리는 두 가지로만 적습니다. 정상 부착은 "묵직하고 꽉 찬 소리"(또는 "단단하고 꽉 찬 소리"), 들뜸은 "속이 빈 텅텅 소리"(또는 "텅 비어 울리는 소리")입니다. "맑은 소리"는 어느 쪽에도 쓰지 않습니다. 입력에 두드려 본 이야기가 없으면 이 현장에서 확인한 것처럼 쓰지 않습니다.
+- 줄눈은 오염과 물기가 스며드는 것을 막고 틈새를 마감하는 역할로만 설명합니다. "줄눈재로 결속력을 높였다"처럼 타일을 붙잡아 주는 재료로 쓰지 않습니다. "주입"이 아니라 "채움", "시공"으로 쓰고, 닦아 낸 것은 "줄눈 가루"가 아니라 "줄눈 잔여물"입니다.
+- "굳힘 시간"이 아니라 "굳는 시간"이나 "양생 시간"으로 씁니다. 본드나 접착제 주입은 입력에 있을 때만 언급합니다.`;
 
 /** 초안과 교정에 똑같이 적용하는 현장 글의 분량·표현·구조 규칙 */
 function siteRules(input: FieldInput): string {
@@ -98,6 +110,7 @@ function siteRules(input: FieldInput): string {
   const process = phases[1].heading;
   const scenes = orderedPhotos(input);
   const { unknown } = titleSpaces(input);
+  const isTile = isTileContext(input);
   // 도입과 마무리에 쓰는 약 500자를 뺀 나머지를 사진 수로 나눈다.
   const { min, max } = BODY_RANGE.field;
   const budget = (min + max) / 2 - 500;
@@ -107,7 +120,7 @@ function siteRules(input: FieldInput): string {
   return `[사진과 작업 단계]
 - 사진 순서는 작업 단계와 맞춥니다: ${phases.map((p) => `${p.heading} 단계 사진${p.from}~${p.to}`).join(" / ")}.
 - 소제목은 ${phases.map((p) => `"${p.heading}"`).join(", ")} 3개만 이 순서로 쓰고, 각 단계의 첫 사진 앞에 둡니다.
-- 시공 단계(분리, 바탕 정리, 접착, 붙이기, 줄눈 시공·재시공, 연결)는 모두 "${process}" 안에서 끝냅니다. "${phases[2].heading}" 아래에는 끝난 모습, 청소, 확인만 씁니다.${
+- 시공 단계(${isTile ? "분리, 바탕 정리, 접착, 붙이기, 줄눈 시공·재시공" : "분리, 설치, 연결, 고정"})는 모두 "${process}" 안에서 끝냅니다. "${phases[2].heading}" 아래에는 끝난 모습, 청소, 확인만 씁니다.${
     scenes.length
       ? `\n- 사진 순서는 메모에 적힌 그대로입니다. 번호를 바꾸거나 합치거나 건너뛰지 않고, 각 태그의 장면도 같은 번호의 메모 내용을 씁니다: ${scenes.map((t, i) => `[사진${i + 1}] ${t}`).join(" / ")}.`
       : ""
@@ -119,22 +132,22 @@ function siteRules(input: FieldInput): string {
       : ""
   }
 - 사진 설명에는 그 장면에서 한 작업과 확인한 상태만 씁니다. 양생 시간, 보행 주의, 가벼운 당부를 사진마다 붙이지 않습니다. 주의사항은 종류마다 본문에서 가장 알맞은 한 곳(보통 마감 단계)에 딱 1회만 쓰고, 마무리의 체크리스트나 관리 팁에서도 이미 쓴 것은 되풀이하지 않습니다.
-- 같은 뜻을 말만 바꿔 다시 쓰지 않습니다. 바탕 정리와 접착의 관계, 줄눈이 물기를 막는 역할, 단차 없이 평평하다는 설명은 글 전체에서 각각 한 번이면 충분합니다.
+- 같은 뜻을 말만 바꿔 다시 쓰지 않습니다.${isTile ? " 바탕 정리와 접착의 관계, 줄눈이 물기를 막는 역할, 단차 없이 평평하다는 설명은 글 전체에서 각각 한 번이면 충분합니다." : ""}
 
 [표현]
-- 입력에 없는 도구, 장비, 공법명을 쓰지 않습니다. 예: 흡입 장비, 샌딩, 수평계, 고무 헤라, 스펀지. 사진 태그의 장면에도 쓰지 않습니다. ${
-    hasGrinding(input)
-      ? '입력에 적힌 "연삭"이나 "갈아내기"는 그 말 그대로 씁니다.'
-      : '입력에 연삭이나 그라인더가 없으므로 "갈아내고"라고 쓰지 않고 "긁어내고"로 씁니다.'
-  }
+- 입력에 없는 도구, 장비, 공법명을 쓰지 않습니다. 예: 흡입 장비, 샌딩, 수평계, 고무 헤라, 스펀지. 사진 태그의 장면에도 쓰지 않습니다.
+- 자재의 색상, 종류, 재질, 상표는 입력에 적힌 것만 씁니다. 적혀 있지 않으면 ${isTile ? '"줄눈재"' : '"새 제품"'}처럼 이름만 씁니다.${isTile ? ' 예: 입력에 없는데 "백색 줄눈제"라고 쓰지 않습니다.' : ""}${
+    input.brandId === "doorlockhero"
+      ? "\n- 입력에 없는 도어락 모델명, 무파손·비파괴 여부, 잠금 방식(주키, 보조키, 푸시풀, 무타공)과 현관문 종류를 지어내지 않습니다."
+      : ""
+  }${isTile ? tileRules(input) : ""}
+- 모든 문장은 서술어로 맺습니다. "꺾인 상태.", "마감 단계.", "교체 진행.", "보행 자제."처럼 명사로 끝내지 않습니다. 체크리스트 항목도 서술형으로 씁니다.
+- "~했습니다", "~입니다", "~합니다"는 모두 같은 ~습니다류로 봅니다. 섞어 쓰더라도 3문장까지만 잇고, 그 안에 "~했어요", "~해요"를 한 번 넣습니다.
 - "~거든요"는 글 전체에서 최대 2번, 이유를 설명하는 문장에만 씁니다. 현장 위치를 소개하는 문장은 "~거든요"로 끝내지 않습니다. "~죠"는 글 전체에서 최대 3번입니다. 업체 말투 예시보다 이 횟수가 우선합니다. "작업을 이어갔죠"처럼 뜻 없이 다음 단계로 넘기는 말은 되풀이하지 않습니다.
-- 타일을 두드린 소리는 두 가지로만 적습니다. 정상 접착은 "묵직하고 꽉 찬 소리", 들뜸은 "속이 빈 텅텅 소리"입니다. "맑고 꽉 찬 소리"는 쓰지 않습니다. 입력에 두드려 본 이야기가 없으면 이 현장에서 확인한 것처럼 쓰지 않습니다.
-- "굳힘 시간"이 아니라 "굳는 시간"이나 "양생 시간"으로 씁니다.
 - "${process}" 단계는 작업자가 한 일을 적는 자리입니다. "확인해 보세요", "~하세요"처럼 독자에게 지시하는 말투를 쓰지 않습니다. Q&A의 답도 같습니다.
-- 줄눈은 오염과 물기가 스며드는 것을 막고 틈새를 마감하는 역할로만 설명합니다. "줄눈재로 결속력을 높였다"처럼 타일을 붙잡아 주는 재료로 쓰지 않습니다.
-- ${scenes.length ? "사진 장면은 메모의 순서를 바꾸지 않습니다. 문장으로 시공 과정을 설명할 때는 실제 순서를 따릅니다." : "사진 장면은 실제 시공 순서대로 놓습니다."} 예: 접착제를 바른 뒤에 타일을 붙이고 평탄클립을 고정합니다.
-- 한 문장에 같은 단어를 두 번 쓰지 않습니다. 예: "타일 표면 손상 없이 표면을 정리". "바닥 지면" 같은 겹말은 "바닥면"으로 씁니다. "301 위치의 세대"가 아니라 "301 현장"으로 씁니다.
-- 본드나 접착제 주입 같은 보수 방식은 입력에 적혀 있을 때만 언급합니다. Q&A의 질문과 답에서도 꺼내지 않습니다. 줄눈은 "주입"이 아니라 "채움", "시공"으로 씁니다.${
+- ${scenes.length ? "사진 장면은 메모의 순서를 바꾸지 않습니다. 문장으로 시공 과정을 설명할 때는 실제 순서를 따릅니다." : "사진 장면은 실제 시공 순서대로 놓습니다."}${isTile ? " 예: 접착제를 바른 뒤에 타일을 붙이고 평탄클립을 고정합니다." : ""}
+- 한 문장에 같은 단어를 두 번 쓰지 않습니다. 예: "표면 손상 없이 표면을 정리".${isTile ? ' "바닥 지면" 같은 겹말은 "바닥면"으로 씁니다.' : ""} "301 위치의 세대"가 아니라 "301 현장"으로 씁니다.
+- 입력에 없는 다른 시공 방식은 Q&A의 질문과 답에서도 꺼내지 않습니다.${
     isNewInstall(input)
       ? "\n- 잠금장치가 없던 문에 처음 설치한 현장입니다. 기존 도어락이나 본체를 떼어 냈다고 쓰지 않습니다."
       : ""
@@ -144,8 +157,8 @@ function siteRules(input: FieldInput): string {
       : ""
   }
 - 이 현장에서 한 작업은 과거형으로 씁니다. 예: "발랐습니다", "붙였어요". 일반적인 기준이나 관리 방법을 설명할 때만 현재형을 씁니다.
-- "매일 딛는 바닥이 안전해야", "기초 청소가 기본입니다"처럼 어느 글에나 들어갈 수 있는 추상적인 문장을 쓰지 않습니다. 그 자리에는 이번 현장의 규격이나 조건을 씁니다.
-- "대충 덮지 않고", "맞추어집니다"는 쓰지 않습니다. 줄눈을 닦아 마무리할 때는 "줄눈 가루"가 아니라 "줄눈 잔여물"로 씁니다.${
+- "기초 청소가 기본입니다"처럼 어느 글에나 들어갈 수 있는 추상적인 문장을 쓰지 않습니다. 그 자리에는 이번 현장의 규격이나 조건을 씁니다.
+- "대충 덮지 않고", "맞추어집니다"는 쓰지 않습니다.${
     unknown.length
       ? `\n- 제목에 있는 ${unknown.join(", ")}은(는) 작업 내용에 없습니다. 그곳을 작업했다고 쓰지 말고, 작업 내용에 적힌 공간만 다룹니다.`
       : ""
@@ -206,9 +219,12 @@ ${factRules}
 [절대 금지]
 - ${phone ? `전화번호는 ${phone}만 본문 맨 끝에 한 번 씁니다. 다른 번호와 연락처, 본문 맨 끝이 아닌 곳(ctaLine, 해시태그, 썸네일, 카드)의 번호 표기` : "전화번호와 연락처 표기"}.
 - 다음 품목은 부정문으로도 언급하지 않습니다: ${EXCLUDED_ITEMS.map((i) => i.label).join(", ")}.
-- "철거"라는 단어 대신 "기존 제품 분리"처럼 씁니다. 가스레인지는 교체만 다룹니다.
+- 한자는 한 글자도 쓰지 않습니다. 규격과 단위도 숫자와 한글로 씁니다.
+- "철거"라는 단어 대신 "기존 제품 분리"처럼 씁니다.${input.brandId === "doorlockhero" ? "" : " 가스레인지는 교체만 다룹니다."}
 - 금지어: ${Array.from(new Set([...FORBIDDEN_WORDS, ...COMMON_BANNED_PHRASES])).join(", ")}.
-- 번역투·우회 표현: ${STIFF_PHRASES.map((p) => `"${p.example}"`).join(", ")}. 명사만 줄줄이 붙인 말도 풀어 씁니다. 비슷하게 꾸민 말도 쓰지 않고 "붙였습니다", "정리했습니다", "걱정되셨을"처럼 평소 쓰는 말로 적습니다.
+- 번역투·우회 표현: ${STIFF_PHRASES.filter((p) => input.brandId !== "doorlockhero" || !/집수리|타일|들뜨|자재/.test(p.example))
+    .map((p) => `"${p.example}"`)
+    .join(", ")}. 명사만 줄줄이 붙인 말도 풀어 씁니다. 비슷하게 꾸민 말도 쓰지 않고 "붙였습니다", "정리했습니다", "걱정되셨을"처럼 평소 쓰는 말로 적습니다.
 - "점포", "상가"는 입력에 있을 때만 씁니다. 방문 지역을 "서울", "경기", "전지역", "생활권"으로 넓혀 쓰지 않습니다.${
     input.brandId === "doorlockhero" ? "" :  ' 취급 품목을 "집수리 전반"이나 조명 교체로 넓히지 않습니다.\n- "수리", "보수" 대신 "교체", "시공"을 씁니다. 특히 ctaLine, 해시태그, 마무리 문단에는 쓰지 않습니다. 예: "수리 범위를 안내" → "교체 범위를 안내", #타일보수 → #타일교체.'
   }
@@ -216,7 +232,7 @@ ${factRules}
 - 마크다운 기호(**, ##, -)와 HTML, 이모지.
 
 [출력]
-- 해시태그: ${TAG_RULE}
+- 해시태그: ${tagRule(input)}
 - JSON 하나만 출력합니다: body(문자열), ctaLine(문자열), hashtags(문자열 배열).
 - 글 제목은 이미 정해져 있으므로 출력하지 않고, 본문 첫 줄에도 적지 않습니다. 본문은 그 제목이 말하는 내용에 맞춥니다.
 - 해시태그는 hashtags에만 넣고 body에는 쓰지 않습니다.${
@@ -241,9 +257,8 @@ function hashtagScope(input: FieldInput): string {
 }
 
 /** 현장 글에만 쓰는 업체 소개, 취급 품목, 방문 지역 안내 규칙 */
-function appealRules(input: FieldInput, brand: Brand): string {
+function appealRules(input: FieldInput, brand: Brand, usesCompare = true): string {
   const { area } = input;
-  const places = visitPlaces(input);
   const tone =
     area?.tier === 1
       ? '"신속하게 방문", "가까운 곳" 같은 표현을 써도 됩니다.'
@@ -256,11 +271,10 @@ function appealRules(input: FieldInput, brand: Brand): string {
           ? "일정 조율까지만 쓰고, 사진 확인이나 상담은 언급하지 않습니다."
           : `이어서 상담 진행 방식을 짧게 녹입니다. 예: ${brand.wideConsultGuide}. 어떻게 진행하는지 설명만 하고, "보내 주세요", "문의해 주세요"처럼 권하는 말은 ctaLine에만 씁니다.`
       }`
-    : places.length
-      ? `- 본문 맨 끝 문단에 업체명과 함께 방문 지역 안내를 한 문장으로 한 번만 넣습니다. 현장 지역은 "${visitBase(input)}", 이어 붙일 지역은 ${places.map((n) => `"${n}"`).join(", ")}입니다. 이 지역만 이 순서대로 쓰고 다른 시·구·동 이름을 더 나열하지 않습니다. 적힌 행정 명칭을 바꾸지 않고, "~까지 등"처럼 조사를 겹치지 않습니다.
-- 지역 이름 가운데 "${visitBase(input)}"을(를) 반드시 가장 먼저 씁니다.
-- 안내 방식: ${brand.areaGuide}. 예시의 {기준}, {주변}을 채우되 문장은 이번 글에 맞게 새로 씁니다. ${tone}`
-      : `- 본문 맨 끝 문단에 업체명과 함께 "${visitBase(input)}"을(를) 중심으로 방문한다는 안내를 한 번만 넣습니다. 주변의 다른 시·구·동 이름은 쓰지 않습니다. ${tone}`;
+    : `- 본문 맨 끝 문단에 업체명과 함께 방문 지역 안내를 한 문장으로 한 번만 넣습니다. 지역은 "${visitPlace(area)}"만 쓰고, 이웃한 시·구·동 이름을 나열하지 않습니다.${
+        hasVisitRegion(area) ? " 현장 지역을 가장 먼저 씁니다." : ""
+      }
+- 안내 방식: ${brand.areaGuide}. ${tone}`;
 
   return `[업체 소개와 방문 안내]
 - 도입부 업체 소개는 1~2문장입니다. ${brand.introGuide}. "안녕하세요"는 쓰지 않습니다.
@@ -268,13 +282,17 @@ function appealRules(input: FieldInput, brand: Brand): string {
 - 고객의 요청이나 불편은 현장 정보에 적힌 것만 사실대로 씁니다. "다른 업체는 다 거절했다", "사장님밖에 없다" 같은 고객 대화, 후기, 비교를 지어내지 않습니다. 고객 질문으로 시작하는 구성인데 적힌 질문이 없으면, 독자가 궁금해할 질문으로 쓰고 실제 고객이 한 말처럼 쓰지 않습니다.
 - 현장 정보에 부분 교체, 비파괴 해결, 당일 작업 같은 장점이 적혀 있으면 도입이나 중간 문단에서 고객 부담이 줄어드는 점으로 짚습니다. 적혀 있지 않으면 언급하지 않습니다.
 - 다루는 작업은 ${brand.scope}입니다. 다음은 할 수 있는 것처럼 쓰지도, 언급하지도 않습니다: ${brand.bannedWork.list}.
-- [전후 비교 사진]은 단독 줄로 1번만 넣습니다. 자리: ${comparePosition(input)}. 번호를 붙이지 않고, [사진N] 개수에 넣지 않습니다.
+${
+    usesCompare
+      ? `- 도입은 빈 줄로 나눈 문단 2개 이상으로 씁니다. [전후 비교 사진]은 단독 줄로 1번만 넣습니다. 자리: ${COMPARE_POSITION}. 번호를 붙이지 않고, [사진N] 개수에 넣지 않습니다.`
+      : "- 이 원고에는 [전후 비교 사진]이 없습니다. 새로 넣지 않습니다."
+  }
 ${areaRules}
 - 방문 안내는 "방문 지역은 A, 그리고 B입니다" 같은 나열이 아니라 서술형 한 문장으로 간결하게 씁니다. "방문하고 있습니다"에 "찾아뵙고 있어요"를 덧붙이는 식으로 두 문장으로 쪼개지 않고, 업체명은 이 문장에 한 번만 씁니다. "찾아뵙고 있어요"와 "~은 물론 ~까지"는 쓰지 않습니다.
 - 연속한 두 문장에 업체명을 되풀이하지 않고, 한 문장에 "함께"를 두 번 쓰지 않습니다.
-- 방문 안내의 어순: ${areaOrder(input)}. 위 예시와 다르면 이 어순을 따르고, 문체는 업체 말투를 지킵니다.
+- 방문 안내 예문: ${areaOrder(input)}. 짜임만 참고하고 업체 말투로 씁니다.
 - 방문 안내 바로 뒤에 취급 품목을 1문장으로 적고 본문을 마칩니다. ${brand.scope}만 담고 다른 품목으로 넓히지 않으며, 위 예시 문장을 그대로 옮기지 않습니다. "취급 품목은 ~입니다" 같은 보고서식 문장, 같은 단어의 반복, 금지어인 "다양한"은 쓰지 않습니다. 그 뒤에는 아무 문장도 쓰지 않습니다.
-- 마무리 문단과 ctaLine에서 공간을 말할 때는 이번에 작업한 공간이나 품목만 씁니다. 주방 작업 글에 "주방이나 욕실"처럼 관계없는 공간을 섞지 않습니다. 취급 범위 문장만 예외입니다.
+- 마무리 문단과 ctaLine에서 공간을 말할 때는 이번에 작업한 공간이나 품목만 쓰고, 관계없는 공간을 섞지 않습니다. 취급 범위 문장만 예외입니다.
 - 한 문장에 "인근"을 두 번 쓰지 않습니다.`;
 }
 
@@ -364,7 +382,7 @@ function buildFieldPrompt(input: FieldInput): Prompt {
   const b = SLOTS.B[input.slots.b];
   const c = SLOTS.C[input.slots.c];
 
-  const system = `당신은 집수리·도어락 현장 기록을 네이버 블로그 글로 정리하는 작성자입니다. 현장 정보 1건으로 ${brand.name}의 글 1편을 씁니다.
+  const system = `당신은 ${input.brandId === "doorlockhero" ? "도어락" : "집수리"} 현장 기록을 네이버 블로그 글로 정리하는 작성자입니다. 현장 정보 1건으로 ${brand.name}의 글 1편을 씁니다.
 
 ${fixedCombo(input)}
 
@@ -413,7 +431,11 @@ ${inputSummary(input)}`;
 /** 앞부분만 알려 주면 AI가 지나치기 쉬운 문제는, 고칠 문장을 원고에서 뽑아 방법과 함께 넘긴다. */
 function rewriteTargets(input: GenerateInput, draft: Draft): string {
   const body = unwrapMobile(draft.body);
-  const runs = monotonousEndings(narrationOnly(body)).map(
+  const narration = narrationOnly(body);
+  const formal = input.mode === "field" ? formalRuns(narration) : [];
+  // ~습니다류 묶음에 이미 든 문장은 다시 적지 않는다.
+  const others = monotonousEndings(narration).filter((r) => !formal.some((f) => f.sentences.includes(r.sentences[0])));
+  const runs = [...formal, ...others].map(
     ({ ending, count, sentences }, i) =>
       `(${i + 1}) ${ending} ${count}문장 연속 → 적어도 ${Math.floor(count / 3)}문장의 끝을 바꿔 2문장까지만 이어지게\n${sentences.map((s) => `  · ${s}`).join("\n")}`
   );
@@ -425,8 +447,8 @@ function rewriteTargets(input: GenerateInput, draft: Draft): string {
     runs.length
       ? `[어미를 바꿀 문장] 아래 묶음을 모두 고칩니다. 3번째 문장마다 끝을 바꾸면 연속이 끊깁니다.
 - 방법 ㄱ: 앞뒤 두 문장을 "~하고", "~한 뒤"로 이어 한 문장으로 만들기
-- 방법 ㄴ: 명사로 끝나는 짧은 단문으로 바꾸기. 예: "바탕을 정리했습니다." → "다음은 바탕 정리."
-- 방법 ㄷ: 까닭이나 상태를 말하는 문장을 "~입니다", "~합니다"로 바꾸기
+- 방법 ㄴ: "~했습니다"를 "~했어요"로, 일반 설명의 "~합니다"를 "~해요"로 바꾸기
+- "~상태.", "~진행."처럼 명사로 끝내지 않습니다. "~했습니다"를 "~입니다"로 바꾸는 것은 같은 ~습니다류라 연속이 끊기지 않습니다.
 - 한 가지 방법만 되풀이하지 않습니다. ~죠와 ~거든요로 바꿔 횟수를 채우지 않고, 바꾼 뒤 앞뒤 문장과 새로 3문장이 이어지지 않는지 다시 셉니다.
 ${runs.join("\n")}`
       : "",
@@ -463,7 +485,7 @@ export function buildReviewPrompt(input: GenerateInput, draft: Draft, issues: Is
       ? `[검수 순서] 원고 처음부터 끝까지 한 문장씩 아래를 모두 확인하고, 어긋난 곳을 고칩니다.
 1. 오타, 맞춤법, 띄어쓰기, 비문. 예: 바닥 지문·바닥 지면 → 바닥면, 물려두는 → 물려 두는, 맞추어집니다 → 맞춰집니다. 같은 말은 한 가지로 통일하고, 한 문장에 겹친 단어를 줄입니다.
 2. ${input.mode === "field" ? "이 현장에서 한 작업은 과거형인지. 일반 기준과 관리 방법만 현재형으로 둡니다." : "입력에 없는데 실제 다녀온 현장처럼 쓴 문장이나 \"아래 사진처럼\", \"사진 속\"처럼 특정 사진을 가리키는 말이 없는지."}
-3. 처음부터 문장 끝만 이어서 읽어 같은 어미가 3문장 이상 이어지면 일부를 다른 어미나 짧은 단문으로 바꿉니다.${input.mode === "field" ? " ~죠와 ~거든요는 개수를 세어 각각 3번, 2번을 넘으면 넘은 만큼 ~습니다나 단문으로 바꿉니다." : ""} 한 가지 어미로 통일하지 않습니다. 번역투·우회 표현도 평소 쓰는 말로 고칩니다.
+3. 처음부터 문장 끝만 이어서 읽어 같은 어미가 3문장 이상 이어지면 일부를 다른 어미로 바꿉니다.${input.mode === "field" ? " ~죠와 ~거든요는 개수를 세어 각각 3번, 2번을 넘으면 넘은 만큼 ~했어요, ~했습니다를 섞어 바꿉니다. ~했습니다와 ~입니다를 합친 ~습니다류도 3문장까지만 잇습니다. 명사로 끝난 문장은 서술어로 맺습니다." : ""} 한 가지 어미로 통일하지 않습니다. 번역투·우회 표현도 평소 쓰는 말로 고칩니다.
 4. 구어, 방어적 표현, 과장. 예: "대충 덮지 않고", "마음 놓이고 편안한", "~실 때, 편하실 때"처럼 겹친 말, "확실하게 방지", "전혀 생기지 않도록".
 5. 입력에 없는 도구, 장비, 공법, 수치, 고객 대화, 후기. 있으면 지웁니다.
 6. 양생 시간, 보행 주의, 가벼운 당부가 여러 번 나오면 가장 알맞은 한 곳만 남기고 지웁니다.${input.mode === "field" ? " 사진 설명이 모두 같은 길이면 1~3문장으로 섞습니다." : ""} 같은 뜻을 되풀이한 문장과 어느 글에나 쓸 수 있는 추상적인 문장. 되풀이한 말은 처음 한 번만 남기고, 추상적인 말은 입력의 규격·조건으로 바꿉니다.
@@ -487,7 +509,7 @@ ${input.mode === "field" ? `${fixedCombo(input)}\n\n` : ""}${dynamic ? `[원고�
 
 ${brandSection(brand, dynamic !== "")}${omitsCta(input) ? "" : `\n- 링크 유도 지침: ${ctaGuideOf(input, brand)}`}
 
-${input.mode === "field" ? `${siteRules(input)}\n\n${appealRules(input, brand)}\n\n` : ""}${commonRules(input)}`;
+${input.mode === "field" ? `${siteRules(input)}\n\n${appealRules(input, brand, hasCompare(draft.body))}\n\n` : ""}${commonRules(input)}`;
 
   const list = issues.map((i, n) => `${n + 1}. [${i.field}] ${i.message} → ${i.fix}`).join("\n") || "없음";
   const targets = rewriteTargets(input, draft);

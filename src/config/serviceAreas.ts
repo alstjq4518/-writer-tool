@@ -53,7 +53,6 @@ export const SERVICE_AREAS = ([1, 2, 3] as const).flatMap((tier) =>
   Object.entries(TIERS[tier]).map(([key, near]) => ({ key, near, tier }))
 );
 
-/** 방문 안내에는 가까운 1~2곳만 쓰므로 후보도 짧게 둔다. */
 const NEAR_POOL_MAX = 3;
 /** 방문 안내에 적는 시 */
 const VISIT_CITY = /^(?:용인|수원|성남)시/;
@@ -90,7 +89,7 @@ export function expandNear(baseKey: string): string[] {
 export type ServiceArea = {
   /** 제목에 적힌 기준 지역 (시·구·동) */
   base: string;
-  /** 가까운 순서의 주변 지역 후보. 글에는 이 가운데 2곳까지만 쓴다. 매핑에 없는 지역이면 비어 있다. */
+  /** 가까운 순서의 주변 지역. 글에는 적지 않고, 용인·수원·성남과 이어지는 현장인지 보는 데만 쓴다. 매핑에 없는 지역이면 비어 있다. */
   near: string[];
   tier: AreaTier | null;
 };

@@ -20,7 +20,7 @@ import { toStyle } from "@/lib/variation";
 import { INFO_CARD_SCHEMA, parseCards } from "@/lib/infoCards";
 import { keepSlots, normalizeSlots } from "@/lib/slotTags";
 import { resolveThumbnail, thumbnailSchema } from "@/lib/thumbnail";
-import { TYPOS, farewell, replaceRepairTags, stripTail } from "@/lib/bodyRules";
+import { TYPOS, farewell, fixTileTerms, keepCompare, placeCompare, replaceRepairTags, stripTail } from "@/lib/bodyRules";
 import { findRegression, fixableIssues, redactPhoneNumbers, validateDraft } from "@/lib/validator";
 
 export const maxDuration = 60;
@@ -444,7 +444,7 @@ export async function POST(req: NextRequest) {
       // 걸린 항목만 보완할 때는 지적되지 않은 필드를 AI가 바꿨더라도 원본을 유지한다.
       const touched = new Set<keyof Draft>(scope === "full" ? ["body", "ctaLine", "hashtags"] : issues.map((i) => i.field));
       // 정보성 글의 이미지 위치 태그는 검수 과정에서 바뀌거나 사라져도 원래대로 되돌린다.
-      const fixed = input.mode === "info" ? { ...result.draft, body: keepSlots(draft.body, result.draft.body) } : result.draft;
+      const fixed = input.mode === "info" ? { ...result.draft, body: keepSlots(draft.body, result.draft.body) } : { ...result.draft, body: keepCompare(draft.body, result.draft.body) };
       // 교정하면서 본문이 불어나거나 없던 사실이 붙으면 원래 본문을 지킨다.
       const regression = touched.has("body") ? findRegression(draft.body, fixed.body, input) : null;
       const merged: Draft = {
@@ -454,6 +454,7 @@ export async function POST(req: NextRequest) {
         farewell: draft.farewell,
         hashtags: replaceRepairTags(touched.has("hashtags") && fixed.hashtags.length ? fixed.hashtags : draft.hashtags, input.brandId),
       };
+      if (input.mode === "field") merged.body = placeCompare(merged.body, input);
       return NextResponse.json({
         draft: merged,
         isBodyRejected: regression !== null,
@@ -466,6 +467,11 @@ export async function POST(req: NextRequest) {
     const draft: Draft = { ...result.draft, title: input.mode === "info" ? input.topic : input.title, farewell: farewell(input) };
     draft.hashtags = replaceRepairTags(draft.hashtags, input.brandId);
     if (omitsCta(input)) draft.ctaLine = "";
+    // AI가 [전후 비교 사진]을 어디에 두었든 첫 화면에 보이는 자리로 옮긴다.
+    if (input.mode === "field") {
+      draft.body = placeCompare(fixTileTerms(draft.body, input), input);
+      draft.ctaLine = fixTileTerms(draft.ctaLine, input);
+    }
     const thumbnail = resolveThumbnail(result.raw.thumbnail, input, draft);
     if (input.mode === "field") return NextResponse.json({ draft, thumbnail });
 

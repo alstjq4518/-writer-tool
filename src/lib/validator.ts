@@ -23,7 +23,7 @@ import {
   EXAGGERATION,
   PRESENT_WORK,
   TYPOS,
-  comparePosition,
+  COMPARE_POSITION,
   fullAddressCount,
   isCompareMisplaced,
   findRepeats,
@@ -46,16 +46,22 @@ import {
   unconfirmedTerms,
   DIRECTIVE,
   ENDING_LIMITS,
+  FORMAL_RUN_MAX,
   inventedGrinding,
   locationReasons,
   missingCtaDetails,
   processText,
+  TILE_AWKWARD,
+  formalRuns,
+  inventedDetails,
+  isTileContext,
+  nounEndings,
 } from "./bodyRules";
 import { findTip } from "../config/extraTips";
-import { areaOrder, isGroupedVisit, isNewInstall, isNotEntranceDoor, nearAreas, visitBase, visitPlaces } from "./variation";
+import { areaOrder, hasVisitRegion, isNewInstall, isNotEntranceDoor, visitBase } from "./variation";
 import { INFO_PHOTO_COUNT, SLOT_TAG } from "./slotTags";
 import { brandKeyOf, closingPhone, omitsCta } from "./dynamicCombo";
-import { COMMON_BANNED_PHRASES, checkBrandOutputRules } from "./dynamicPrompts";
+import { BRAND_CONFIGS, COMMON_BANNED_PHRASES, checkBrandOutputRules } from "./dynamicPrompts";
 import { UNIT_PATTERN, publicLocation, stripRegionSuffix } from "./location";
 
 export type Severity = "ERROR" | "WARNING" | "INFO";
@@ -204,6 +210,18 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
       add("WARNING", field, `동·호수 노출: ${units.join(", ")}`, "동·호수만 빼고 나머지 위치 표현은 그대로 두기");
     }
 
+    const hanja = findAll(text, /[\u4e00-\u9fff]+/g);
+    if (hanja.length) {
+      add("WARNING", field, `한자 표기: ${hanja.join(", ")}`, "숫자와 한글로만 쓰기");
+    }
+    // 열쇠·차키처럼 위에서 제외 품목으로 잡은 말은 되풀이하지 않는다.
+    if (ctx.mode === "field" && ctx.brandId === "doorlockhero") {
+      const spam = (BRAND_CONFIGS.doorlock.excludedWarningTerms as string[]).filter(
+        (w) => text.includes(w) && !EXCLUDED_ITEMS.some((i) => w.search(i.pattern) >= 0)
+      );
+      if (spam.length) add("WARNING", field, `도어락 스팸·과장어: ${spam.join(", ")}`, "그 표현을 빼고 담백하게 쓰기");
+    }
+
     // 정보성 글은 아래 동적 조합 검사에서 같은 목록을 본다.
     const common = ctx.mode === "field" ? COMMON_BANNED_PHRASES.filter((w) => text.includes(w)) : [];
     if (common.length) {
@@ -313,7 +331,7 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
       "WARNING",
       "body",
       `같은 어미가 3문장 이상 이어짐 ${runs.length}곳: ${runs.slice(0, 4).map((r) => `"${r.sample}..."부터 ${r.ending} ${r.count}문장`).join(", ")}`,
-      `이어진 문장 가운데 일부만 다른 어미나 짧은 단문으로 바꾸기. ${brand.endingGuide}`
+      `이어진 문장 가운데 일부만 다른 어미로 바꾸기. 명사로 끝내지 않기. ${brand.endingGuide}`
     );
   }
 
@@ -326,8 +344,16 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
     for (const { label, max, pattern } of ENDING_LIMITS) {
       const count = Array.from(`${narration}\n${narrationOnly(draft.ctaLine)}`.matchAll(pattern)).length;
       if (count > max) {
-        add("WARNING", "body", `${label} ${count}번 (한 글에 최대 ${max}번)`, `이유를 설명하는 문장 ${max}개까지만 남기고 나머지는 ~습니다, ~입니다나 짧은 단문으로 바꾸기`);
+        add("WARNING", "body", `${label} ${count}번 (한 글에 최대 ${max}번)`, `이유를 설명하는 문장 ${max}개까지만 남기고 나머지는 ~했어요, ~했습니다를 섞어 바꾸기`);
       }
+    }
+    const formal = formalRuns(narration);
+    if (formal.length) {
+      add("WARNING", "body", `~습니다류가 ${FORMAL_RUN_MAX}문장을 넘게 이어짐 ${formal.length}곳: ${formal.slice(0, 4).map((r) => `"${r.sample}..."부터 ${r.count}문장`).join(", ")}`, `세 문장 안에 한 번은 ~했어요, ~해요로 바꾸기. 명사로 끝내지 않기. ${brand?.endingGuide}`);
+    }
+    const nouns = nounEndings(narration);
+    if (nouns.length) {
+      add("WARNING", "body", `명사로 끝난 문장 ${nouns.length}개: "${nouns.slice(0, 4).join('", "')}"`, "'~했습니다', '~했어요', '~입니다'처럼 서술어로 맺기");
     }
     const carried = findAll(narration, /(?:작업|시공|교체|과정)[을를]?\s*이어\s*(?:갔|나갔)[가-힣]*/g);
     const carriedCount = Array.from(narration.matchAll(/(?:작업|시공|교체|과정)[을를]?\s*이어\s*(?:갔|나갔)/g)).length;
@@ -430,33 +456,25 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
       add("WARNING", "body", `업체명 ${nameCount}회, 끝인사 포함 (기준 ${brandNameMin}~${brandNameMax}회)`, `본문과 유도 멘트를 합쳐 "${brand.name}"을(를) 도입과 마무리에 한 번씩만 남기기`);
     }
 
-    const near = nearAreas(ctx);
-    const places = visitPlaces(ctx);
     const mentioned = mentionedAreas(plainBody);
     const lastName = (name: string) => name.split(" ").at(-1) ?? name;
     const ending = plainBody.trim().split("\n").flatMap(splitSentences).slice(-8);
     const siteNames = ctx.area ? [visitBase(ctx), ctx.area.base].map(lastName) : [];
     const firstOf = (text: string, names: string[]) => Math.min(...names.map((n) => text.indexOf(n)).filter((i) => i >= 0));
     const visitRule = `방문 안내를 한 문장으로 쓰기. ${areaOrder(ctx)}`;
-    if (ctx.area && places.length) {
-      const isGrouped = isGroupedVisit(ctx);
-      const names = near.map(lastName);
-      const sentence = ending.find((s) => (isGrouped ? VISIT_GROUP.test(s) : names.some((n) => s.includes(n)))) ?? "";
-      const absent = isGrouped ? (sentence ? [] : places) : names.filter((n) => !sentence.includes(n));
-      if (absent.length) {
-        add("WARNING", "body", `방문 안내에 빠진 지역: ${absent.join(", ")}`, `"${visitBase(ctx)}" 뒤에 ${places.join(", ")}만 이어 한 문장으로 쓰기`);
-      }
-      // 방문 안내에서 실제 현장 지역이 주변 지역보다 뒤로 밀리지 않았는지 본다.
-      const placeAt = isGrouped ? sentence.search(VISIT_GROUP) : firstOf(sentence, names);
-      if (sentence && !(firstOf(sentence, siteNames) < placeAt)) {
-        add("WARNING", "body", `방문 안내에서 현장 지역(${visitBase(ctx)})이 맨 앞이 아님`, `한 문장 안에서 지역 이름 가운데 "${visitBase(ctx)}"을(를) 가장 먼저 쓰기`);
+    if (ctx.area && hasVisitRegion(ctx.area)) {
+      const sentence = ending.find((s) => VISIT_GROUP.test(s)) ?? "";
+      const isWholeCity = /^(?:용인|수원|성남)시$/.test(visitBase(ctx));
+      if (!sentence) {
+        add("WARNING", "body", `마무리에 ${VISIT_REGION} 방문 안내가 없음`, visitRule);
+      } else if (!isWholeCity && !(firstOf(sentence, siteNames) < sentence.search(VISIT_GROUP))) {
+        add("WARNING", "body", `방문 안내에서 현장 지역(${visitBase(ctx)})이 맨 앞이 아님`, visitRule);
       }
     } else if (!ctx.area && !VISIT_GROUP.test(plainBody)) {
-      add("INFO", "body", `마무리에 ${VISIT_REGION} 방문 안내가 없음`, `마무리에 ${VISIT_REGION} 방문 안내를 한 번 넣기`);
+      add("INFO", "body", `마무리에 ${VISIT_REGION} 방문 안내가 없음`, visitRule);
     }
-    const visitNames = [...siteNames, ...near.map(lastName)];
     const visits = ending.filter(
-      (s) => VISIT_VERB.test(s) || (VISIT_WORD.test(s) && (VISIT_GROUP.test(s) || visitNames.some((n) => s.includes(n))))
+      (s) => VISIT_VERB.test(s) || (VISIT_WORD.test(s) && (VISIT_GROUP.test(s) || siteNames.some((n) => s.includes(n))))
     );
     if (visits.length > 1) {
       add("WARNING", "body", `방문 안내가 ${visits.length}문장으로 나뉨`, `하나로 합치고 나머지는 지우기. ${visitRule}`);
@@ -478,7 +496,7 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
     if (visitCliches.length) {
       add("WARNING", "body", `되풀이되는 방문 안내 꼬리말: "${visitCliches.join('", "')}"`, visitRule);
     }
-    const known = mentionedAreas([ctx.area?.base ?? "", ...near, ctx.region, ctx.location, ctx.title, ctx.memo, wide ? `${VISIT_REGION.replace(/[()·]/g, " / ")} / ${TARGET_REGIONS.map((r) => `${r.city}시`).join(" / ")}` : ""].join(" / "));
+    const known = mentionedAreas([ctx.area?.base ?? "", ctx.region, ctx.location, ctx.title, ctx.memo, wide ? `${VISIT_REGION.replace(/[()·]/g, " / ")} / ${TARGET_REGIONS.map((r) => `${r.city}시`).join(" / ")}` : ""].join(" / "));
     const extra = mentioned.filter((n) => !known.includes(n));
     if (extra.length) {
       add(wide ? "INFO" : "WARNING", "body", `입력과 방문 안내에 없는 지역: ${extra.join(", ")}`, "해당 지역명을 빼기");
@@ -499,7 +517,7 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
       const found = findAll(texts[field], pattern);
       if (found.length) add("WARNING", field, `오타: ${quoteList(found)}`, to ? `"${to}"(으)로 바꾸기` : "그 말을 빼고 문장을 자연스럽게 잇기");
     }
-    for (const { pattern, fix } of AWKWARD) {
+    for (const { pattern, fix } of isTileContext(ctx) ? [...AWKWARD, ...TILE_AWKWARD] : AWKWARD) {
       const found = findAll(field === "body" && ctx.mode === "info" ? plainBody : texts[field], pattern);
       if (found.length) add("WARNING", field, `어색한 표현: ${quoteList(found)}`, fix);
     }
@@ -511,6 +529,12 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
     const invented = unconfirmedTerms(draft.body, ctx);
     if (invented.length) {
       add("WARNING", "body", `메모에 없는 도구·공법: ${invented.join(", ")}`, "그 명칭을 빼고 메모에 적힌 작업 표현으로만 쓰기");
+    }
+    for (const field of ["body", "ctaLine", "hashtags"] as const) {
+      const details = inventedDetails(texts[field], ctx);
+      if (details.length) {
+        add("WARNING", field, `메모에 없는 색상·종류·방식: ${details.join(", ")}`, "그 말을 빼고 '줄눈재', '새 제품'처럼 메모에 적힌 만큼만 쓰기");
+      }
     }
     const grinding = inventedGrinding(draft.body, ctx);
     if (grinding.length) {
@@ -571,7 +595,7 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
       }
     }
     if (isCompareMisplaced(draft.body, ctx)) {
-      add("WARNING", "body", "[전후 비교 사진] 위치가 이번 글의 구성과 다름", `[전후 비교 사진] 줄만 옮기기. 자리: ${comparePosition(ctx)}`);
+      add("WARNING", "body", "[전후 비교 사진]이 도입 두 번째 문단 바로 뒤가 아니거나 여러 번 나옴", `[전후 비교 사진]을 하나만 남기고 그 줄만 옮기기. 자리: ${COMPARE_POSITION}`);
     }
 
     if (spaces.unknown.length) {
