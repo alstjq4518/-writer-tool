@@ -456,6 +456,7 @@ export async function POST(req: NextRequest) {
       };
       return NextResponse.json({
         draft: merged,
+        isBodyRejected: regression !== null,
         notice: regression ? `검수본의 본문은 적용하지 않고 이전 본문을 그대로 두었습니다. AI 다시 검수를 누르거나 직접 고쳐 주세요.\n[검수본 제외 사유: ${regression}]` : undefined,
       });
     }

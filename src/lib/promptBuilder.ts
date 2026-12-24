@@ -15,13 +15,13 @@ import {
   type GenerateInput,
   type InfoInput,
 } from "../config/brands";
-import { countBodyChars, redactPhoneNumbers, type Issue } from "./validator";
-import { unwrapMobile } from "./mobileFormat";
+import { countBodyChars, narrationOnly, redactPhoneNumbers, stripPhotoTags, type Issue } from "./validator";
+import { splitSentences, unwrapMobile } from "./mobileFormat";
 import { publicLocation } from "./location";
 import { infoCardRules } from "./infoCards";
 import { INFO_PHOTO_COUNT } from "./slotTags";
 import { thumbnailRules } from "./thumbnail";
-import { comparePosition, farewell, hasGrinding, orderedPhotos, photoPhases, titleSpaces } from "./bodyRules";
+import { comparePosition, copiedPhrase, farewell, hasGrinding, monotonousEndings, orderedPhotos, photoPhases, titleSpaces } from "./bodyRules";
 import { findTip } from "../config/extraTips";
 import { brandKeyOf, closingPhone, omitsCta } from "./dynamicCombo";
 import { COMMON_BANNED_PHRASES, buildDynamicPrompt } from "./dynamicPrompts";
@@ -410,6 +410,37 @@ ${inputSummary(input)}`;
   return { system, user: redactPhoneNumbers(user), headings: headingsOf(input) };
 }
 
+/** 앞부분만 알려 주면 AI가 지나치기 쉬운 문제는, 고칠 문장을 원고에서 뽑아 방법과 함께 넘긴다. */
+function rewriteTargets(input: GenerateInput, draft: Draft): string {
+  const body = unwrapMobile(draft.body);
+  const runs = monotonousEndings(narrationOnly(body)).map(
+    ({ ending, count, sentences }, i) =>
+      `(${i + 1}) ${ending} ${count}문장 연속 → 적어도 ${Math.floor(count / 3)}문장의 끝을 바꿔 2문장까지만 이어지게\n${sentences.map((s) => `  · ${s}`).join("\n")}`
+  );
+  const tip = input.mode === "field" ? findTip(input.brandId, input.itemId, input.tipId) : undefined;
+  const copied = tip
+    ? stripPhotoTags(body).split("\n").flatMap(splitSentences).filter((s) => copiedPhrase(s, tip.text))
+    : [];
+  return [
+    runs.length
+      ? `[어미를 바꿀 문장] 아래 묶음을 모두 고칩니다. 3번째 문장마다 끝을 바꾸면 연속이 끊깁니다.
+- 방법 ㄱ: 앞뒤 두 문장을 "~하고", "~한 뒤"로 이어 한 문장으로 만들기
+- 방법 ㄴ: 명사로 끝나는 짧은 단문으로 바꾸기. 예: "바탕을 정리했습니다." → "다음은 바탕 정리."
+- 방법 ㄷ: 까닭이나 상태를 말하는 문장을 "~입니다", "~합니다"로 바꾸기
+- 한 가지 방법만 되풀이하지 않습니다. ~죠와 ~거든요로 바꿔 횟수를 채우지 않고, 바꾼 뒤 앞뒤 문장과 새로 3문장이 이어지지 않는지 다시 셉니다.
+${runs.join("\n")}`
+      : "",
+    copied.length
+      ? `[새로 쓸 문장] 참고용 실무 포인트를 거의 그대로 옮긴 문장입니다. 낱말 한두 개만 바꾸지 말고 문장을 버린 뒤 새로 씁니다.
+- 뜻 하나만 남겨 1~2문장으로 쓰고, 말하는 순서를 뒤집거나 결과부터 말합니다. 이번 품목과 규격에 이어 붙이되 이 현장에서 있었던 일처럼 꾸미지 않습니다.
+- 참고 내용과 이어진 세 낱말 이상이 겹치지 않아야 합니다.
+${copied.map((s) => `  · ${s}`).join("\n")}`
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
 /** scope가 full이면 원고 전체를 기준에 맞춰 검수하고, issues면 걸린 항목만 보완한다. */
 export function buildReviewPrompt(input: GenerateInput, draft: Draft, issues: Issue[], scope: "full" | "issues"): Prompt {
   const brand = requireBrand(input);
@@ -445,6 +476,7 @@ export function buildReviewPrompt(input: GenerateInput, draft: Draft, issues: Is
 ${input.mode === "field" ? `${fixedCombo(input)}\n\n` : ""}${dynamic ? `[원고를 쓸 때 적용한 지침] 편집할 때도 이 조합을 유지합니다.\n${dynamic}\n\n` : ""}${task}
 
 [편집 원칙]
+- 사용자 메시지의 [어미를 바꿀 문장]과 [새로 쓸 문장]은 빠짐없이 고칩니다. 하나라도 그대로 돌려주면 검수에 실패한 것입니다. 내보내기 전에 처음부터 문장 끝만 다시 읽어 같은 어미가 3문장 이어지는 곳이 없는지 확인합니다.
 - 문제가 없는 문장은 그대로 둡니다. 문장 중간에서 줄을 바꾸지 않습니다.
 - 본문은 ${countBasis(input)} 현재 ${chars}자로, ${length}
 - ${photos}${
@@ -458,9 +490,10 @@ ${brandSection(brand, dynamic !== "")}${omitsCta(input) ? "" : `\n- 링크 유�
 ${input.mode === "field" ? `${siteRules(input)}\n\n${appealRules(input, brand)}\n\n` : ""}${commonRules(input)}`;
 
   const list = issues.map((i, n) => `${n + 1}. [${i.field}] ${i.message} → ${i.fix}`).join("\n") || "없음";
+  const targets = rewriteTargets(input, draft);
   const user = `걸린 항목:
 ${list}
-
+${targets && `\n${redactPhoneNumbers(targets)}\n`}
 입력 정보:
 ${redactPhoneNumbers(inputSummary(input))}
 

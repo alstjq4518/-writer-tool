@@ -451,10 +451,12 @@ export function yoShare(narration: string): number {
   return endings.length < 10 ? 0 : endings.filter((e) => e === "~요").length / endings.length;
 }
 
+type EndingRun = { ending: string; count: number; sample: string; sentences: string[] };
+
 /** 같은 어미가 3문장 이상 이어진 곳. 소제목은 문장으로 세지 않고, 명사로 끝난 단문이 끼면 끊긴 것으로 본다. */
-export function monotonousEndings(narration: string): { ending: string; count: number; sample: string }[] {
-  const runs: { ending: string; count: number; sample: string }[] = [];
-  let run = { ending: "", count: 0, sample: "" };
+export function monotonousEndings(narration: string): EndingRun[] {
+  const runs: EndingRun[] = [];
+  let run: EndingRun = { ending: "", count: 0, sample: "", sentences: [] };
   const close = () => {
     if (run.ending && run.count >= 3) runs.push(run);
   };
@@ -462,10 +464,12 @@ export function monotonousEndings(narration: string): { ending: string; count: n
     if (!/[.!?…~]["'”’)]*$/.test(line) && !/(?:다|요|죠)$/.test(line)) continue;
     for (const sentence of splitSentences(line)) {
       const ending = endingOf(sentence);
-      if (ending === run.ending) run.count += 1;
-      else {
+      if (ending === run.ending) {
+        run.count += 1;
+        run.sentences.push(sentence.trim());
+      } else {
         close();
-        run = { ending, count: 1, sample: sentence.trim().slice(0, 24) };
+        run = { ending, count: 1, sample: sentence.trim().slice(0, 24), sentences: [sentence.trim()] };
       }
     }
   }

@@ -7,7 +7,7 @@ import type { Thumbnail } from "./thumbnail";
 import { fixableIssues, hasError, validateDraft, type Issue } from "./validator";
 
 export type ApiReply =
-  | { ok: true; draft: Draft; thumbnail?: Thumbnail; infoCards?: InfoCard[]; photoGuides?: PhotoGuide[]; notice?: string }
+  | { ok: true; draft: Draft; thumbnail?: Thumbnail; infoCards?: InfoCard[]; photoGuides?: PhotoGuide[]; notice?: string; isBodyRejected?: boolean }
   | { ok: false; error: string; detail?: string };
 
 /** full: 전체 기준으로 검수, issues: 검증에 걸린 항목만 보완 */
@@ -19,6 +19,8 @@ export type ReviewResult = {
   draft: Draft;
   /** 검수 API가 끝까지 성공했는지 */
   ok: boolean;
+  /** 검수본이 제외돼 이전 본문이 그대로 남았는지 */
+  isRejected: boolean;
   /** 추가로 부른 재보완 횟수 */
   retries: 0 | 1;
   /** 화면에 띄울 안내. 둘째 줄부터는 작게 표시한다. */
@@ -44,14 +46,14 @@ export async function reviewOnce(
   input: GenerateInput,
   draft: Draft,
   scope: ReviewScope
-): Promise<{ draft: Draft; ok: boolean; message: string }> {
+): Promise<Omit<ReviewResult, "retries">> {
   const reply = await call({ action: "review", scope, input, draft });
-  if (!reply.ok) return { draft, ok: false, message: failure(reply) };
+  if (!reply.ok) return { draft, ok: false, isRejected: false, message: failure(reply) };
   const reviewed = finish(reply.draft, input);
   const [before, after] = [validateDraft(draft, input), validateDraft(reviewed, input)];
   const isWorse = (hasError(after) && !hasError(before)) || (scope === "issues" && score(after) > score(before));
-  if (isWorse) return { draft, ok: true, message: "검수본이 원고보다 나빠져 적용하지 않았습니다." };
-  return { draft: reviewed, ok: true, message: reply.notice ?? "" };
+  if (isWorse) return { draft, ok: true, isRejected: true, message: "검수본이 원고보다 나빠져 적용하지 않았습니다." };
+  return { draft: reviewed, ok: true, isRejected: reply.isBodyRejected === true, message: reply.notice ?? "" };
 }
 
 /** 초안을 검수하고, 고칠 수 있는 항목이 남았을 때만 한 번 더 보완한다. */
@@ -66,5 +68,6 @@ export async function autoReview(
   onFinal(first.draft);
   if (!fixableIssues(validateDraft(first.draft, input)).length) return { ...first, draft: lock(first.draft, input), retries: 0 };
   const second = await reviewOnce(call, input, first.draft, "issues");
-  return { ...second, draft: lock(second.draft, input), retries: 1 };
+  // 한 번이라도 적용됐으면 본문은 검수를 거친 것이다.
+  return { ...second, isRejected: first.isRejected && second.isRejected, draft: lock(second.draft, input), retries: 1 };
 }

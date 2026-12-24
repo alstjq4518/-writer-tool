@@ -283,11 +283,22 @@ export function headingSet(input: FieldInput): Headings {
 }
 
 /** 방문 안내에 쓰는 현장 지역. 구까지 있으면 동 이름은 뺀다. 예: 용인시 기흥구 언남동 → 용인시 기흥구 */
-export const visitBase = (input: FieldInput) => (input.area?.base ?? "").replace(/^(.*구)\s.*$/, "$1");
+const districtOf = (base: string) => base.replace(/^(.*구)\s.*$/, "$1");
+export const visitBase = (input: FieldInput) => districtOf(input.area?.base ?? "");
+const isWholeCity = (base: string) => /^(?:용인|수원|성남)시$/.test(base);
 
 /** 이웃 구 대신 '용인·수원·성남 지역'으로 묶어 안내하는 글인지. 현장 지역이 시까지만 있으면 겹치는 말이 되므로 묶지 않는다. */
 export const isGroupedVisit = (input: FieldInput) =>
-  !!input.area?.near.length && input.style.area === 2 && !/^(?:용인|수원|성남)시$/.test(visitBase(input));
+  !!input.area?.near.length && input.style.area === 2 && !isWholeCity(visitBase(input));
+
+/** 생성 전에 화면에 보여 줄 방문 안내 요약. 글마다 실제로 들어갈 이웃 지역은 생성할 때 정해진다. */
+export function visitSummary(area: FieldInput["area"]): string {
+  if (!area) return `${VISIT_REGION} (제목에 지역명 없음)`;
+  const base = districtOf(area.base);
+  if (!area.near.length) return `${base} 중심으로 안내합니다.`;
+  const count = area.near.length > 1 ? " 중 1~2곳" : "";
+  return `${base}에 ${area.near.join(", ")}${count}${isWholeCity(base) ? "" : `(또는 ${VISIT_REGION})`}을 더해 한 문장으로 안내합니다.`;
+}
 
 /** 이번 글의 방문 안내에 이름을 적을 이웃 지역. 가장 가까운 1곳은 늘 넣고, 두 번째는 글마다 바꾼다. */
 export function nearAreas(input: FieldInput): string[] {

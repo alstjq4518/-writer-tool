@@ -7,7 +7,6 @@ import {
   LIMITS,
   SLOTS,
   TARGET_REGIONS,
-  VISIT_REGION,
   getBrand,
   guessItem,
   type Brand,
@@ -38,7 +37,7 @@ import { addCardSlot, removeCardSlot, slotsIn, type PhotoGuide } from "@/lib/slo
 import { hidesBrandName, thumbnailTexts, type Thumbnail, type ThumbnailDesign } from "@/lib/thumbnail";
 import { farewell, memoPhotos } from "@/lib/bodyRules";
 import { toPlainText } from "@/lib/plainText";
-import { comboCode, focusAngle, loadGenerated, openingsUsedToday, pickFarewell, pickStyle, pickTip, saveGenerated, updateFarewell, type GeneratedRecord } from "@/lib/variation";
+import { comboCode, focusAngle, loadGenerated, openingsUsedToday, pickFarewell, pickStyle, pickTip, saveGenerated, updateFarewell, visitSummary, type GeneratedRecord } from "@/lib/variation";
 import { NO_PINS, WARMUP_CLOSING, brandKeyOf, comboLabel, comboOptions, omitsCta, pickCombo, type ComboPins } from "@/lib/dynamicCombo";
 import { commitDynamicCombo } from "@/lib/dynamicPrompts";
 import { autoReview, reviewOnce, type Call } from "@/lib/pipeline";
@@ -89,6 +88,8 @@ const BUSY_LABEL: Record<Exclude<Busy, "">, string> = {
   recheck: "AI 검수 중...",
 };
 
+const REJECTED_LABEL = "검수본 미적용(제외됨)";
+
 const CARD_COUNTS: [InfoInput["cardCount"], string][] = [[0, "0장 (썸네일 + 사진만)"], [1, "1장"], [2, "2장"]];
 
 const newResultId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -108,6 +109,8 @@ type Result = {
   buildings: string[];
   /** 검수 완료 배지 문구. 아직 끝나지 않았으면 빈 문자열 */
   review: string;
+  /** 검수본이 제외돼 이전 본문이 그대로 남았는지 */
+  isReviewRejected?: boolean;
 };
 
 function loadWarmup(): Partial<Record<BrandId, boolean>> {
@@ -370,7 +373,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
       update({ draft });
       setBusy("final");
     });
-    update({ draft: reviewed.draft, review: reviewed.ok ? `자동 검수 완료(재보완 ${reviewed.retries}회)` : "" });
+    update({ draft: reviewed.draft, review: reviewed.isRejected ? REJECTED_LABEL : reviewed.ok ? `자동 검수 완료(재보완 ${reviewed.retries}회)` : "", isReviewRejected: reviewed.isRejected });
     setErrorMsg([reply.notice, reviewed.message].filter(Boolean).join("\n"));
     setBusy("");
   };
@@ -380,8 +383,8 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     setErrorMsg("");
     setCheckNote("");
     setBusy("recheck");
-    const { draft, ok, message } = await reviewOnce(request, result.input, result.draft, "full");
-    setResult((now) => now && { ...now, draft, review: ok ? "AI 다시 검수 완료" : now.review });
+    const { draft, ok, isRejected, message } = await reviewOnce(request, result.input, result.draft, "full");
+    setResult((now) => now && { ...now, draft, review: isRejected ? REJECTED_LABEL : ok ? "AI 다시 검수 완료" : now.review, isReviewRejected: ok ? isRejected : now.isReviewRejected });
     setErrorMsg(message);
     setCopied(false);
     setBusy("");
@@ -737,9 +740,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                     <p>제목: {resolved.title || "없음 (결과 화면에서 직접 입력하세요)"}</p>
                     <p>
                       방문 안내:{" "}
-                      {resolved.area
-                        ? [resolved.area.base, resolved.area.near.join(", ")].filter(Boolean).join(" + ") + (resolved.area.near.length > 1 ? " 중 1~2곳 (또는 용인·수원·성남 지역)" : "")
-                        : `${VISIT_REGION} (제목에 지역명 없음)`}
+                      {visitSummary(resolved.area)}
                     </p>
                     <p>품목: {resolved.item?.label ?? `${brand.name} 취급 품목을 찾지 못함`}</p>
                     <p>사진: {listedPhotos ? `메모에 적힌 사진1~${listedPhotos} 순서 그대로` : `${photoCount}장 (메모에 "사진1: ..."처럼 적으면 그 순서를 따릅니다)`}</p>
@@ -920,7 +921,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                   )}
                   {result.input.warmup && " / 워밍업"}
                   {result.review && (
-                    <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-800">{result.review}</span>
+                    <span className={`ml-2 rounded-full px-2 py-0.5 font-semibold ${result.isReviewRejected ? "bg-amber-100 text-amber-900" : "bg-emerald-100 text-emerald-800"}`}>{result.review}</span>
                   )}
                 </p>
 

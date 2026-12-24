@@ -139,7 +139,7 @@ function findAll(text: string, pattern: RegExp): string[] {
 }
 
 /** 고객 말 인용과 Q. 줄은 업체 문체가 아니므로 문체 검사에서 뺀다. */
-function narrationOnly(text: string): string {
+export function narrationOnly(text: string): string {
   return stripPhotoTags(text)
     .replace(/^\s*Q\d*\s*[.:].*$/gm, "")
     .replace(/["“][^"”\n]*["”]/g, "");
@@ -693,21 +693,19 @@ export function fixableIssues(issues: Issue[]): Issue[] {
   return issues.filter((i) => i.severity !== "INFO" && i.field !== "title" && i.field !== "farewell" && !i.manual);
 }
 
-/** 교정으로 늘어나도 되는 글자 수. 빠진 안내 문장 1~2개 분량 */
-const FIX_GROWTH_MAX = 150;
-
 /** 교정본이 원고보다 나빠졌으면 이유를 돌려준다. */
 export function findRegression(before: string, after: string, ctx: GenerateInput): string | null {
   const [from, to] = [before, after].map((b) => countBodyChars(b, ctx.mode));
   const { min, max } = BODY_RANGE[ctx.mode];
-  // 분량이 모자란 원고는 기준 안에서 늘어나도 된다.
-  const limit = Math.max(from < min ? min + FIX_GROWTH_MAX : 0, from + FIX_GROWTH_MAX);
-  if (to > from && to > Math.min(limit, max)) return `본문이 ${from}자에서 ${to}자로 늘어남`;
+  // 기준 범위 안으로 늘어난 것은 정상적인 보강이다. 최대 기준을 넘겨 더 늘어났을 때만 막는다.
+  if (to > from && to > max) return `본문이 ${from}자에서 ${to}자로 늘어나 최대 ${max}자를 넘음`;
   if (to < min && to < from * 0.75) return `본문이 ${from}자에서 ${to}자로 크게 줄어듦`;
   const known = unconfirmedTerms(before, ctx);
   const invented = unconfirmedTerms(after, ctx).filter((t) => !known.includes(t));
   if (invented.length) return `메모에 없는 도구·공법이 추가됨(${invented.join(", ")})`;
-  if (ctx.mode === "field") {
+  // 모자란 분량을 채우면 사진 설명이 길어질 수 있다. 이때는 막지 않고 검수 경고로만 알린다.
+  const isRefill = from < min && to >= min;
+  if (ctx.mode === "field" && !isRefill) {
     const longCount = (body: string) =>
       photoLayout(body).sections.slice(0, -1).filter(isLongSection).length;
     if (longCount(after) > longCount(before)) return "사진 설명이 길어짐";
