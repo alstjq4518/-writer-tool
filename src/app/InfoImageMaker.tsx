@@ -7,7 +7,7 @@ import {
   DEFAULT_IMAGE_STYLE,
   DESCRIPTION_MAX,
   IMAGE_NOTICE,
-  IMAGE_SIZE,
+  IMAGE_OUTPUTS,
   IMAGE_STYLES,
   type ImageStyle,
 } from "@/lib/imageStyles";
@@ -37,6 +37,7 @@ type Props = {
 };
 
 export default function InfoImageMaker({ accessCode, brand, topic, slots, busy }: Props) {
+  const { w, h } = IMAGE_OUTPUTS[brand.id];
   const [style, setStyle] = useState<ImageStyle>(DEFAULT_IMAGE_STYLE);
   const [shots, setShots] = useState<Record<number, Shot>>({});
   const [loading, setLoading] = useState(0);
@@ -117,7 +118,7 @@ export default function InfoImageMaker({ accessCode, brand, topic, slots, busy }
             {IMAGE_STYLES[value]}
           </button>
         ))}
-        <span className="text-xs text-slate-500">{brand.name} / 가로 4:3</span>
+        <span className="text-xs text-slate-500">{brand.name} / {w}×{h}</span>
       </div>
 
       {!slots.length && <p className="text-xs text-slate-500">본문에 [사진1: 설명] 태그가 없습니다.</p>}
@@ -148,8 +149,8 @@ export default function InfoImageMaker({ accessCode, brand, topic, slots, busy }
               <Image
                 src={shot.image.url}
                 alt={`사진 ${n} 미리보기: ${description}`}
-                width={IMAGE_SIZE.w}
-                height={IMAGE_SIZE.h}
+                width={w}
+                height={h}
                 unoptimized
                 className="mx-auto block h-auto w-full max-w-md border border-slate-200"
               />

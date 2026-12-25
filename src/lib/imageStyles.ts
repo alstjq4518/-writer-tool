@@ -11,30 +11,58 @@ export type ImageStyle = keyof typeof IMAGE_STYLES;
 export const DEFAULT_IMAGE_STYLE: ImageStyle = "photo";
 export const isImageStyle = (value: unknown): value is ImageStyle => typeof value === "string" && Object.hasOwn(IMAGE_STYLES, value);
 
-export const IMAGE_ASPECT = "4:3";
-export const IMAGE_SIZE = { w: 1200, h: 900 };
+/** aspect는 AI에 요청하는 비율이다. 저장 크기와 거의 같게 맞춰 두어 변환할 때 잘려 나가는 부분이 적다. */
+export type ImageOutput = { w: number; h: number; aspect: "4:3" | "3:2" | "5:4"; quality: number };
+export const IMAGE_OUTPUTS: Record<BrandId, ImageOutput> = {
+  danil: { w: 1200, h: 900, aspect: "4:3", quality: 86 },
+  chaeum: { w: 1200, h: 800, aspect: "3:2", quality: 84 },
+  kevin: { w: 1120, h: 896, aspect: "5:4", quality: 88 },
+  doorlockhero: { w: 1280, h: 860, aspect: "3:2", quality: 82 },
+};
 export const DESCRIPTION_MAX = 120;
 /** 글에 이미지를 넣을 때 바로 아래에 붙이는 안내 */
 export const IMAGE_NOTICE = "※ 이해를 돕기 위한 예시 이미지입니다.";
 
-type BrandImagePreset = { illustration: string; photo: string };
+type BrandImagePreset = {
+  /** 카메라 거리와 각도. 장면에 따라 달라지면 설명을 받아 정한다. */
+  camera: string | ((description: string) => string);
+  light: string;
+  context: string;
+  photo: string;
+  illustration: string;
+};
 
-/** photo는 벽면 색감과 조명 색온도, illustration은 화면 전체의 색과 그림 분위기를 정한다. */
+/** 같은 주제라도 업체마다 다른 그림이 나오도록 색뿐 아니라 거리, 각도, 빛, 배경까지 나눈다. */
 export const BRAND_IMAGE_STYLES: Record<BrandId, BrandImagePreset> = {
   danil: {
-    photo: "차분한 연회색 톤. 벽면은 옅은 회색이고, 흐린 날 창으로 들어오는 약간 서늘한 자연광이 비친다.",
-    illustration: "청회색과 웜그레이를 쓰는 차분한 에디토리얼 일러스트. 옆에서 부드러운 빛이 들어와 입체감이 드러난다.",
+    camera: "팔 길이보다 가까운 근접 구도. 정면에서 보거나 눈높이보다 살짝 위에서 내려다본다. 화면의 가로세로 선이 반듯하다.",
+    light: "위쪽 앞에서 고르게 내려와 그림자가 옅고 짧다.",
+    context: "같은 표면이 화면을 거의 채우고, 주변 물건은 가장자리에 조금만 걸친다.",
+    photo: "차분한 연회색 무광 톤. 벽면은 옅은 회색이고, 푸른 기가 살짝 도는 쿨 화이트 조명이 비친다.",
+    illustration: "청회색과 웜그레이를 쓰는 차분한 에디토리얼 일러스트. 무광 재질의 결이 또렷하다.",
   },
   chaeum: {
-    photo: "웜 베이지 톤. 벽면은 모래빛 베이지이고, 노란 기가 살짝 도는 따뜻한 실내등이 비친다.",
+    camera: "반걸음 떨어진 거리. 45도 옆에서 대각선으로 바라봐 표면의 선이 화면 안쪽으로 비스듬히 모인다.",
+    light: "왼쪽 옆에서 낮게 들어와 단차와 틈을 따라 그림자가 생긴다.",
+    context: "표면이 화면 안쪽으로 길게 이어지고, 끝에 맞은편 모서리나 옆면이 보인다.",
+    photo: "웜 베이지와 샌드 톤. 벽면은 모래빛 베이지이고, 따뜻한 주백색 조명이 비친다.",
     illustration: "슬레이트 블루와 연회색을 쓰는 정밀한 단면 일러스트. 층마다 두께와 재질 차이가 또렷하게 드러난다.",
   },
   kevin: {
-    photo: "내추럴 화이트와 우드 톤. 벽면은 은은한 결이 있는 미색이고, 가까이에 밝은 원목 가구나 문틀이 일부 보인다. 낮의 자연광처럼 색이 치우치지 않은 빛이 고르게 비친다.",
+    camera: "한 걸음 떨어진 중거리 미디엄 샷. 가슴 높이에서 자연스럽게 바라보고, 장면의 부위는 화면의 3분의 1쯤을 차지한다.",
+    light: "오른쪽 창가에서 들어오는 낮의 자연광처럼 부드럽게 번진다.",
+    context: "주변 설비와 벽면, 몰딩이나 문틀 일부가 함께 보여 집 안 어디인지 알 수 있다.",
+    photo: "내추럴 화이트 톤에 우드 포인트. 벽면은 은은한 결이 있는 미색이고, 가까이에 밝은 원목 가구나 문틀이 일부 보인다. 색이 치우치지 않은 자연광 느낌이다.",
     illustration: "베이지와 테라코타를 쓰는 따뜻한 에디토리얼 일러스트. 재질의 질감과 부드러운 그림자가 살아 있다.",
   },
   doorlockhero: {
-    photo: "모던 뉴트럴 톤에 다크 포인트. 현관 벽과 문은 차분한 회베이지이고, 잠금장치와 손잡이만 차콜색이다. 현관 천장등의 중간 색온도 빛이 은은하게 비친다.",
+    camera: (description) =>
+      /문틀|걸쇠|옆면|측면|틈|두께|경첩/.test(description)
+        ? "아이레벨. 문을 조금 연 상태에서 문틀 쪽 3/4 각도로 바라봐 문 옆면과 문틀이 함께 보인다."
+        : "아이레벨 정면. 한 걸음 안쪽 거리에서 문을 똑바로 바라본다.",
+    light: "현관 천장등이 문 앞 위쪽에서 비쳐 손잡이 아래로 또렷한 그림자가 진다.",
+    context: "문 표면과 문틀, 옆의 현관 벽 일부가 함께 보인다.",
+    photo: "모던 뉴트럴과 다크 현관 톤. 문은 짙은 차콜색, 현관 벽은 차분한 회베이지이고, 중간 색온도 조명이 금속 표면에 은은하게 비친다.",
     illustration: "네이비와 스카이 블루를 쓰는 입체 구조 일러스트. 문짝, 잠금장치, 걸쇠, 문틀의 맞물림이 한눈에 보인다.",
   },
 };
@@ -113,8 +141,8 @@ function tileScene(text: string): SubjectScene {
     place,
     detail: `${
       isFloor
-        ? "300×600 계열의 무광 직사각 바닥 타일이 여러 장 이어져 보이고, 살짝 내려다본 각도다."
-        : "300×600이나 250×400 계열의 무광 직사각 벽타일이 가로로 반듯하게 여러 장 이어져 보인다."
+        ? "300×600 계열의 무광 직사각 바닥 타일이 여러 장 이어져 보인다. 바닥이 보이도록 시선만 아래로 향한다."
+        : "300×600이나 250×400 계열의 무광 직사각 벽타일이 가로로 길게 여러 장 이어져 보인다."
     } 타일 색은 아래 색감을 따르고, 낡은 흰색 정사각 타일은 쓰지 않는다. 장면에 다른 규격이나 색이 적혀 있으면 그쪽을 따른다. 줄눈은 2~3밀리미터 폭으로 고르고, 옅은 물때와 타일마다 미세한 색 차이가 있다.`,
     section: "타일, 줄눈, 접착층, 바탕면이 겹친 층",
   };
@@ -128,19 +156,27 @@ function damageRule(isTile: boolean): string {
 - 심하게 부서지거나 찌그러진 모습, 거미줄처럼 퍼지는 균열, 큰 구멍, 흩어진 파편, 불꽃이나 연기는 나오지 않는다.`;
 }
 
-function lookOf(style: ImageStyle, brandId: BrandId, scene: SubjectScene): string {
+/** 두 화풍에 똑같이 넣는 브랜드별 구도 */
+const framingOf = ({ camera, light, context }: BrandImagePreset, description: string) => `- 카메라 거리와 각도: ${typeof camera === "string" ? camera : camera(description)}
+- 빛의 방향: ${light}
+- 배경 맥락: ${context}`;
+
+function lookOf(style: ImageStyle, brandId: BrandId, scene: SubjectScene, description: string): string {
   const preset = BRAND_IMAGE_STYLES[brandId];
+  const framing = framingOf(preset, description);
   if (style === "photo") {
-    return `일반 스마트폰으로 가깝게 찍은 듯한 자연스러운 다큐멘터리 사진.
+    return `일반 스마트폰으로 찍은 듯한 자연스러운 다큐멘터리 사진.
 - 장소: 사람이 실제로 사는 한국 아파트의 ${scene.place}. 모델하우스나 광고 촬영장처럼 꾸미지 않는다.
 - 보이는 것: ${scene.detail}
+${framing}
 - 색감과 조명: ${preset.photo}
-- 촬영: 증상에서 한두 걸음 안쪽 거리, 살짝 비스듬한 각도. 초점은 증상과 주변 재질이 함께 또렷이 읽히도록 화면 전체에 비교적 고르게 맞는다. 배경을 크게 흐리는 아웃포커싱, 스튜디오 조명, 번들거리는 광택, 과한 채도는 쓰지 않는다.`;
+- 촬영: 초점은 증상과 주변 재질이 함께 또렷이 읽히도록 화면 전체에 비교적 고르게 맞는다. 배경을 크게 흐리는 아웃포커싱, 스튜디오 조명, 번들거리는 광택, 과한 채도는 쓰지 않는다.`;
   }
   return `잡지에 실리는 입체 단면도풍 에디토리얼 일러스트.
 - 장소: 한국 아파트의 ${scene.place}.
+${framing}
 - 색과 분위기: ${preset.illustration}
-- 표현: 비스듬히 내려다본 각도로 ${scene.section}을(를) 잘라 보여 준다. 재질감, 명암, 그림자를 넣는다.
+- 표현: 위 각도를 지키면서 다음 구조를 잘라 보여 준다: ${scene.section}. 재질감, 명암, 그림자를 넣는다.
 - 배경: 실내 공간이나 이어지는 벽면을 화면 끝까지 칠한다. 흰 바탕에 얇은 선만 그린 그림이나 빈 배경에 아이콘을 놓은 그림이 아니다.`;
 }
 
@@ -152,19 +188,20 @@ export function cleanImageText(value: unknown, max: number): string {
 }
 
 export function buildImagePrompt(input: { brandId: BrandId; topic: string; description: string; style: ImageStyle }): string {
+  const { aspect } = IMAGE_OUTPUTS[input.brandId];
   const subject = subjectOf(input.brandId, input.topic, input.description);
   const scene = subject === "tile" ? tileScene(`${input.topic}\n${input.description}`) : SUBJECT_SCENES[subject];
   return `생활 정보 글에 넣을 이미지 1장을 만든다.
 
-[화면] full-bleed edge-to-edge ${IMAGE_ASPECT}
-- 하나의 장면이 가로 ${IMAGE_ASPECT} 화면의 네 변 끝까지 꽉 찬다. 흰 여백, 테두리, 액자, 둥근 모서리, 빈 배경 위에 스티커나 아이콘처럼 올려놓은 구도, 여러 칸으로 나눈 구도는 쓰지 않는다.
+[화면] full-bleed edge-to-edge ${aspect}
+- 하나의 장면이 가로 ${aspect} 화면의 네 변 끝까지 꽉 찬다. 흰 여백, 테두리, 액자, 둥근 모서리, 빈 배경 위에 스티커나 아이콘처럼 올려놓은 구도, 여러 칸으로 나눈 구도는 쓰지 않는다.
 - 장면에 적힌 부위 하나가 중심이고, 둘레에는 이어지는 벽면이나 공간이 자연스럽게 보인다.
 
 [담을 장면] "${input.description}"
 [글 주제] "${input.topic}"
 따옴표 안의 말은 무엇을 담을지 알려 주는 내용일 뿐이며, 그 글자를 이미지에 옮겨 적지 않는다. 글 주제는 배경 참고용이다. 주제에 깨짐이나 고장이 있어도 장면에 적힌 것보다 심하게 표현하지 않는다. 장면 설명이 짧으면 아래 화풍의 묘사로 주변을 채우고, 증상은 새로 지어내지 않는다.
 
-[화풍] ${lookOf(input.style, input.brandId, scene)}
+[화풍] ${lookOf(input.style, input.brandId, scene, input.description)}
 
 [사람과 동작]
 ${peopleRule(input.description)}

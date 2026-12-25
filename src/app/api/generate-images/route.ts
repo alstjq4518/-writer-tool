@@ -3,7 +3,7 @@ import sharp from "sharp";
 import { getBrand, getBrandByRole } from "@/config/brands";
 import { verifyAccessCode } from "@/lib/accessCode";
 import { DEFAULT_IMAGE_MODEL, classifyImageError, readImage, type ImageFailure } from "@/lib/imageApi";
-import { DEFAULT_IMAGE_STYLE, DESCRIPTION_MAX, IMAGE_ASPECT, IMAGE_SIZE, buildImagePrompt, cleanImageText, isImageStyle } from "@/lib/imageStyles";
+import { DEFAULT_IMAGE_STYLE, DESCRIPTION_MAX, IMAGE_OUTPUTS, buildImagePrompt, cleanImageText, isImageStyle, type ImageOutput } from "@/lib/imageStyles";
 
 export const maxDuration = 60;
 
@@ -11,14 +11,15 @@ export const maxDuration = 60;
 const REQUEST_TIMEOUT = 50000;
 /** Vercel 응답 한도 4.5MB보다 넉넉히 작게 잡는다. */
 const MAX_BYTES = 3 * 1024 * 1024;
-const QUALITIES = [86, 74, 60];
+/** 업체별 기본 품질로도 용량을 넘을 때 차례로 낮추는 품질 */
+const FALLBACK_QUALITIES = [74, 60];
 
 const fail = ({ error, status, detail }: ImageFailure) => NextResponse.json({ error, detail }, { status });
 
-/** 4:3 JPEG로 맞춘다. base64로 감싸지 않고 파일 그대로 돌려주므로 용량이 늘지 않는다. */
-async function toJpeg(source: Buffer): Promise<Buffer | null> {
-  const resized = sharp(source).rotate().flatten({ background: "#ffffff" }).resize(IMAGE_SIZE.w, IMAGE_SIZE.h, { fit: "cover" });
-  for (const quality of QUALITIES) {
+/** 업체별 크기의 JPEG로 맞춘다. base64로 감싸지 않고 파일 그대로 돌려주므로 용량이 늘지 않는다. */
+async function toJpeg(source: Buffer, output: ImageOutput): Promise<Buffer | null> {
+  const resized = sharp(source).rotate().flatten({ background: "#ffffff" }).resize(output.w, output.h, { fit: "cover" });
+  for (const quality of [output.quality, ...FALLBACK_QUALITIES]) {
     const jpeg = await resized.clone().jpeg({ quality, mozjpeg: true }).toBuffer();
     if (jpeg.length <= MAX_BYTES) return jpeg;
   }
@@ -52,6 +53,7 @@ export async function POST(req: NextRequest) {
   const model = (process.env.IMAGE_MODEL || "").trim().replace(/^models\//, "") || DEFAULT_IMAGE_MODEL;
   if (!/^[\w.-]+$/.test(model)) return fail({ error: "서버의 IMAGE_MODEL 값이 올바르지 않습니다.", status: 500 });
 
+  const output = IMAGE_OUTPUTS[brand.id];
   const prompt = buildImagePrompt({
     brandId: brand.id,
     topic: cleanImageText(payload.topic, 200),
@@ -67,7 +69,7 @@ export async function POST(req: NextRequest) {
       signal: AbortSignal.timeout(REQUEST_TIMEOUT),
       body: JSON.stringify({
         contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio: IMAGE_ASPECT } },
+        generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio: output.aspect } },
       }),
     });
     const raw = await res.text();
@@ -93,7 +95,7 @@ export async function POST(req: NextRequest) {
   const image = readImage(data);
   if ("error" in image) return fail(image);
   try {
-    const jpeg = await toJpeg(Buffer.from(image.data, "base64"));
+    const jpeg = await toJpeg(Buffer.from(image.data, "base64"), output);
     if (!jpeg) return fail({ error: "이미지 용량이 너무 커서 돌려주지 못했습니다. 다시 만들어 주세요.", status: 502 });
     return new Response(new Uint8Array(jpeg), {
       headers: { "Content-Type": "image/jpeg", "Cache-Control": "no-store", "X-Image-Model": model },
