@@ -33,7 +33,7 @@ import {
 import { getVisualPreset } from "@/config/brandVisualPresets";
 import { checkCardSlots, checkImageText, type ImageIssue } from "@/lib/imageText";
 import { CARD_MAX, cardTexts, emptyCard, type InfoCard } from "@/lib/infoCards";
-import { addCardSlot, removeCardSlot, slotsIn, type PhotoGuide } from "@/lib/slotTags";
+import { addCardSlot, photoSlots, removeCardSlot, slotsIn, type PhotoGuide } from "@/lib/slotTags";
 import { hidesBrandName, thumbnailTexts, type Thumbnail, type ThumbnailDesign } from "@/lib/thumbnail";
 import { farewell, memoPhotos } from "@/lib/bodyRules";
 import { toPlainText } from "@/lib/plainText";
@@ -43,6 +43,7 @@ import { commitDynamicCombo } from "@/lib/dynamicPrompts";
 import { autoReview, recheck, type Call } from "@/lib/pipeline";
 import { countBodyChars, hasError, validateDraft, type Severity } from "@/lib/validator";
 import InfoCardMaker from "./InfoCardMaker";
+import InfoImageMaker from "./InfoImageMaker";
 import ThumbnailMaker from "./ThumbnailMaker";
 
 const WARMUP_KEY = "writer_warmup_brands";
@@ -1142,6 +1143,19 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                   showBrand={!hidesBrandName(result.input)}
                   allowSolid={infoResult !== null}
                 />
+                {/* 탭을 잠깐 바꿔도 만든 이미지가 사라지지 않게 숨기기만 한다. 현장 글 결과에는 아예 넣지 않는다. */}
+                {result.input.mode === "info" && (
+                  <div hidden={!infoResult}>
+                    <InfoImageMaker
+                      key={`photos-${result.id}`}
+                      accessCode={accessCode}
+                      brand={getBrand(result.input.brandId) ?? brand}
+                      topic={result.input.topic}
+                      slots={photoSlots(result.draft.body)}
+                      busy={busy !== ""}
+                    />
+                  </div>
+                )}
                 {infoResult && (
                   <InfoCardMaker
                     key={`cards-${result.id}`}

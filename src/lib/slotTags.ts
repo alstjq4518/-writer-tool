@@ -141,6 +141,17 @@ export const slotsIn = (body: string) =>
     return tag ? [nameOf(tag)] : [];
   });
 
+export type PhotoSlot = { n: number; caption: string };
+
+/** 본문의 [사진N: 설명] 태그를 번호와 설명으로 뽑는다. 같은 번호가 두 번 나오면 처음 것만 쓴다. */
+export const photoSlots = (body: string): PhotoSlot[] =>
+  toBlocks(body)
+    .flatMap((b) => {
+      const tag = parseTag(b);
+      return tag?.kind === "photo" ? [{ n: tag.n, caption: tag.caption }] : [];
+    })
+    .filter((slot, i, all) => slot.n > 0 && all.findIndex((s) => s.n === slot.n) === i);
+
 /** 직접 추가한 카드의 태그를 본문에 넣는다. */
 export const addCardSlot = (body: string, n: number) =>
   slotsIn(body).includes(cardSlot(n)) ? body : insertAt(toBlocks(body), cardSlot(n), 0.75).join("\n\n");

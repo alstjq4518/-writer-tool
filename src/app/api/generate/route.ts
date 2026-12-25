@@ -11,6 +11,7 @@ import {
   type GenerateInput,
 } from "@/config/brands";
 import { findTip } from "@/config/extraTips";
+import { verifyAccessCode } from "@/lib/accessCode";
 import { MEMO_SENT_MAX, sanitizeText } from "@/lib/memoParser";
 import { resolveServiceArea } from "@/lib/serviceArea";
 import { formatForMobile } from "@/lib/mobileFormat";
@@ -49,24 +50,6 @@ function resolveModels(stage: Stage): string[] {
   const configured = parse(process.env.GEMINI_FALLBACK_MODELS);
   const defaults = isReview ? DEFAULT_REVIEW_FALLBACK_MODELS : DEFAULT_FALLBACK_MODELS;
   return Array.from(new Set([primary, ...(configured.length ? configured : defaults)]));
-}
-
-function verifyAccessCode(code: string): { valid: boolean; role: string } {
-  const raw = process.env.WRITER_PASSWORDS || "";
-  const input = (code || "").trim();
-  if (!raw || !input) return { valid: false, role: "" };
-
-  const pairs = raw.split(",").map((item) => item.trim()).filter(Boolean);
-  for (const pair of pairs) {
-    const idx = pair.indexOf(":");
-    if (idx === -1) continue;
-    const role = pair.slice(0, idx).trim();
-    const pw = pair.slice(idx + 1).trim();
-    if (pw && pw === input) {
-      return { valid: true, role };
-    }
-  }
-  return { valid: false, role: "" };
 }
 
 const DRAFT_SCHEMA = {
