@@ -33,6 +33,7 @@ import {
 import { getVisualPreset } from "@/config/brandVisualPresets";
 import { checkCardSlots, checkImageText, type ImageIssue } from "@/lib/imageText";
 import { photoDetail, type ImageDescs } from "@/lib/imageDescs";
+import { createInfoNaming, type InfoNaming } from "@/lib/infoFileName";
 import { CARD_MAX, cardTexts, emptyCard, type InfoCard } from "@/lib/infoCards";
 import { addCardSlot, photoSlots, removeCardSlot, slotsIn, type PhotoGuide } from "@/lib/slotTags";
 import { hideThumbnailNames, hidesBrandName, infoThumbnailTexts, thumbnailTexts, type Thumbnail, type ThumbnailDesign } from "@/lib/thumbnail";
@@ -107,6 +108,8 @@ type Result = {
   guides: PhotoGuide[];
   /** 정보성 글의 AI 이미지 전용 묘사. 본문과 복사본에는 넣지 않는다. */
   imageDescs?: ImageDescs;
+  /** 정보성 글 이미지의 저장 이름 형식. 현장 글에는 없다. */
+  naming?: InfoNaming;
   /** 정보성 글에서 직접 고정한 유형·구조·마무리. 다시 뽑을 때도 지킨다. */
   pins: ComboPins;
   /** 중복 비교용 단지명·건물명 */
@@ -372,7 +375,8 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     // 뒤 단계가 실패해도 초안이 남도록 먼저 화면에 띄운다.
     const base: Result = {
       id: newResultId(), input, draft: reply.draft, thumbnail: reply.thumbnail,
-      cards: reply.infoCards ?? [], guides: reply.photoGuides ?? [], imageDescs: reply.imageDescs, pins: usedPins, buildings, review: "",
+      cards: reply.infoCards ?? [], guides: reply.photoGuides ?? [], imageDescs: reply.imageDescs,
+      naming: input.mode === "info" ? createInfoNaming(input.topic, reply.draft.body) : undefined, pins: usedPins, buildings, review: "",
     };
     setResult(base);
     setCopied(false);
@@ -1144,13 +1148,14 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                   </p>
                 )}
                 {/* 정보성 글은 전용 썸네일과 사진을 쓴다. 탭을 잠깐 바꿔도 만든 이미지가 사라지지 않게 숨기기만 한다. */}
-                {result.input.mode === "info" ? (
+                {result.input.mode === "info" && result.naming ? (
                   <div hidden={!infoResult} className="space-y-4">
                     <InfoVisuals
                       key={result.id}
                       accessCode={accessCode}
                       brand={getBrand(result.input.brandId) ?? brand}
                       topic={result.input.topic}
+                      naming={result.naming}
                       slots={photoSlots(result.draft.body).map((slot) => ({ ...slot, detail: photoDetail(result.imageDescs, slot) }))}
                       thumbnailDesc={result.imageDescs?.thumbnail ?? ""}
                       busy={busy !== ""}
@@ -1173,11 +1178,12 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                     allowSolid={false}
                   />
                 )}
-                {infoResult && (
+                {infoResult?.naming && (
                   <InfoCardMaker
                     key={`cards-${result.id}`}
                     preset={getVisualPreset(brand.name)}
                     cards={infoResult.cards}
+                    naming={infoResult.naming}
                     issues={cardIssues}
                     busy={busy !== ""}
                     onChange={(index, card) => editCards(infoResult.cards.map((c, i) => (i === index ? card : c)))}

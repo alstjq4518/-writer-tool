@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type DragEvent } from "react";
 import type { Brand } from "@/config/brands";
 import { checkImageText, type ImageIssue } from "@/lib/imageText";
 import { DESCRIPTION_MAX, IMAGE_NOTICE } from "@/lib/imageStyles";
-import { infoFileName } from "@/lib/infoFileName";
+import { infoFileName, type InfoNaming } from "@/lib/infoFileName";
 import { backgroundRect, drawInfoThumbnail, emphasisMarks, loadInfoFont, type Backgrounds, type Target } from "@/lib/infoThumbnail";
 import {
   INFO_LAYOUTS,
@@ -43,6 +43,7 @@ const shotKey = (target: Target) => `thumbnail-${target}`;
 type Props = {
   brand: Brand;
   topic: string;
+  naming: InfoNaming;
   text: Thumbnail;
   onText: (text: Thumbnail) => void;
   issues: ImageIssue[];
@@ -85,7 +86,7 @@ async function prepare({ brand, text, hidesRegion, backgrounds, adjusts, solid }
 }
 
 export default function InfoThumbnailMaker(props: Props) {
-  const { brand, topic, text, onText, issues, hidesRegion, busy, slots, thumbnailDesc, images, picks, onPick, target, onSide, adjusts, onAdjust } = props;
+  const { brand, topic, naming, text, onText, issues, hidesRegion, busy, slots, thumbnailDesc, images, picks, onPick, target, onSide, adjusts, onAdjust } = props;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const requested = useRef(new Set<string>());
   /** 이미지 주소별로 캔버스에 그릴 준비가 끝난 사진 */
@@ -184,7 +185,7 @@ export default function InfoThumbnailMaker(props: Props) {
     (await prepare({ brand, text, hidesRegion, backgrounds: { main, left, right }, adjusts, solid })).paint(canvas);
     canvas.toBlob(
       (blob) => {
-        if (blob) saveBlob(blob, infoFileName("thumb", extension));
+        if (blob) saveBlob(blob, infoFileName(naming, { kind: "image", n: 0 }, extension));
         else setError("이미지를 저장하지 못했습니다. 다시 시도해 주세요.");
       },
       extension === "png" ? "image/png" : "image/jpeg",

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { VisualPreset } from "@/config/brandVisualPresets";
-import { infoFileName } from "@/lib/infoFileName";
+import { infoFileName, type InfoNaming } from "@/lib/infoFileName";
 import { cardSize, drawInfoCard } from "@/lib/infoCardCanvas";
 import {
   CARD_ICONS,
@@ -33,6 +33,7 @@ const buttonClass =
 type Props = {
   preset: VisualPreset;
   cards: InfoCard[];
+  naming: InfoNaming;
   /** 카드별 문구 경고. cards와 순서가 같다. */
   issues: ImageIssue[][];
   /** 자동 검수 중에는 본문 태그가 바뀌면 안 되므로 카드 추가·삭제를 막는다. */
@@ -42,7 +43,7 @@ type Props = {
   onRemove: (index: number) => void;
 };
 
-export default function InfoCardMaker({ preset, cards, issues, busy, onChange, onAdd, onRemove }: Props) {
+export default function InfoCardMaker({ preset, cards, naming, issues, busy, onChange, onAdd, onRemove }: Props) {
   if (!cards.length) {
     return (
       <section className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4">
@@ -59,6 +60,7 @@ export default function InfoCardMaker({ preset, cards, issues, busy, onChange, o
           key={card.id}
           preset={preset}
           card={card}
+          naming={naming}
           number={i + 1}
           issues={issues[i] ?? []}
           busy={busy}
@@ -73,9 +75,10 @@ export default function InfoCardMaker({ preset, cards, issues, busy, onChange, o
   );
 }
 
-function CardEditor({ preset, card, number, issues, busy, onChange, onRemove }: {
+function CardEditor({ preset, card, naming, number, issues, busy, onChange, onRemove }: {
   preset: VisualPreset;
   card: InfoCard;
+  naming: InfoNaming;
   number: number;
   issues: ImageIssue[];
   busy: boolean;
@@ -113,7 +116,7 @@ function CardEditor({ preset, card, number, issues, busy, onChange, onRemove }: 
   const handleSave = async () => {
     setMessage("");
     try {
-      saveBlob(await toPng(), infoFileName("card", "png", number));
+      saveBlob(await toPng(), infoFileName(naming, { kind: "card", n: number }, "png"));
     } catch {
       setMessage("이미지를 저장하지 못했습니다. 다시 시도해 주세요.");
     }

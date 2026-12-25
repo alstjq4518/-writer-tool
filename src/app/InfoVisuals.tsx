@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Brand } from "@/config/brands";
 import type { ImageIssue } from "@/lib/imageText";
+import type { InfoNaming } from "@/lib/infoFileName";
 import type { Target } from "@/lib/infoThumbnail";
 import type { PhotoSlot } from "@/lib/slotTags";
 import type { Thumbnail } from "@/lib/thumbnail";
@@ -23,6 +24,8 @@ type Props = {
   /** 지금 선택한 업체가 아니라 이 글의 업체 */
   brand: Brand;
   topic: string;
+  /** 이 글의 저장 이름 형식 */
+  naming: InfoNaming;
   slots: DetailedSlot[];
   thumbnailDesc: string;
   busy: boolean;
@@ -34,7 +37,7 @@ type Props = {
 };
 
 /** 정보성 글의 썸네일과 본문 사진. 만든 사진을 썸네일 배경으로 바로 넘긴다. */
-export default function InfoVisuals({ accessCode, brand, topic, slots, thumbnailDesc, busy, text, onText, issues, hidesRegion }: Props) {
+export default function InfoVisuals({ accessCode, brand, topic, naming, slots, thumbnailDesc, busy, text, onText, issues, hidesRegion }: Props) {
   const images = useInfoImages({ accessCode, brandId: brand.id, topic });
   const [picks, setPicks] = useState<Partial<Record<Target, Pick>>>({});
   const [adjusts, setAdjusts] = useState<Partial<Record<Target, PhotoAdjust>>>({});
@@ -68,6 +71,7 @@ export default function InfoVisuals({ accessCode, brand, topic, slots, thumbnail
       <InfoThumbnailMaker
         brand={brand}
         topic={topic}
+        naming={naming}
         text={text}
         onText={onText}
         issues={issues}
@@ -83,7 +87,7 @@ export default function InfoVisuals({ accessCode, brand, topic, slots, thumbnail
         adjusts={adjusts}
         onAdjust={(to, adjust) => setAdjusts((now) => ({ ...now, [to]: adjust }))}
       />
-      <InfoImageMaker brand={brand} topic={topic} slots={slots} busy={busy} images={images} onUse={sendToThumbnail} />
+      <InfoImageMaker brand={brand} topic={topic} naming={naming} slots={slots} busy={busy} images={images} onUse={sendToThumbnail} />
     </>
   );
 }

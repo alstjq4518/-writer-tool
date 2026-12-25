@@ -9,7 +9,7 @@ import {
   IMAGE_STYLES,
   type ImageStyle,
 } from "@/lib/imageStyles";
-import { infoFileName } from "@/lib/infoFileName";
+import { infoFileName, type InfoNaming } from "@/lib/infoFileName";
 import ImageIssues from "./ImageIssues";
 import type { DetailedSlot } from "./InfoVisuals";
 import { saveBlob } from "./saveBlob";
@@ -22,6 +22,7 @@ type Props = {
   /** 지금 선택한 업체가 아니라 이 글의 업체 */
   brand: Brand;
   topic: string;
+  naming: InfoNaming;
   slots: DetailedSlot[];
   /** 자동 검수 중에는 사진 설명이 바뀔 수 있어 생성을 막는다. */
   busy: boolean;
@@ -30,7 +31,7 @@ type Props = {
   onUse: (key: string) => void;
 };
 
-export default function InfoImageMaker({ brand, topic, slots, busy, images, onUse }: Props) {
+export default function InfoImageMaker({ brand, topic, naming, slots, busy, images, onUse }: Props) {
   const { w, h } = IMAGE_OUTPUTS[brand.id];
   const { style, setStyle, shots, loading, isQueued, isWorking, update, generate, stop } = images;
 
@@ -151,7 +152,7 @@ export default function InfoImageMaker({ brand, topic, slots, busy, images, onUs
               <button
                 type="button"
                 disabled={!shot.image || isLoading || blocked || !!shot.error}
-                onClick={() => shot.image && saveBlob(shot.image.blob, infoFileName("photo", "jpg", n))}
+                onClick={() => shot.image && saveBlob(shot.image.blob, infoFileName(naming, { kind: "image", n }, "jpg"))}
                 className={buttonClass}
               >
                 JPG 저장
