@@ -38,7 +38,7 @@ import { hidesBrandName, thumbnailTexts, type Thumbnail, type ThumbnailDesign } 
 import { farewell, memoPhotos } from "@/lib/bodyRules";
 import { toPlainText } from "@/lib/plainText";
 import { comboCode, focusAngle, loadGenerated, openingsUsedToday, pickFarewell, pickStyle, pickTip, saveGenerated, updateFarewell, visitSummary, type GeneratedRecord } from "@/lib/variation";
-import { NO_PINS, WARMUP_CLOSING, brandKeyOf, comboLabel, comboOptions, omitsCta, pickCombo, type ComboPins } from "@/lib/dynamicCombo";
+import { NO_PINS, WARMUP_CLOSING, brandKeyOf, comboLabel, comboOptions, pickCombo, type ComboPins } from "@/lib/dynamicCombo";
 import { commitDynamicCombo } from "@/lib/dynamicPrompts";
 import { autoReview, recheck, type Call } from "@/lib/pipeline";
 import { countBodyChars, hasError, validateDraft, type Severity } from "@/lib/validator";
@@ -513,7 +513,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
           />
           <span className="text-sm">
             <span className="font-semibold">신규 블로그 워밍업 모드</span>
-            <span className="text-slate-600"> (초반 5~10개 글: 링크 유도 멘트 자동 제외)</span>
+            <span className="text-slate-600"> (초반 5~10개 글: 링크 유도 멘트 자동 제외. 정보성 글은 항상 제외)</span>
             <span className="block text-xs text-slate-500">
               {brand.name} 기록 {brandLogCount}개
               {warmup && brandLogCount >= WARMUP_POSTS && ". 10개를 채웠으니 워밍업을 꺼도 됩니다."}
@@ -1071,7 +1071,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                     <input
                       value={result.draft.ctaLine}
                       onChange={(e) => editDraft({ ctaLine: e.target.value })}
-                      placeholder={result.input.warmup ? "워밍업 모드라 비워 둡니다" : omitsCta(result.input) ? "순수 정보 마감형(④)이라 비워 둡니다" : ""}
+                      placeholder={result.input.mode === "info" ? "정보성 글이라 비워 둡니다" : result.input.warmup ? "워밍업 모드라 비워 둡니다" : ""}
                       className={`${inputClass} font-normal`}
                     />
                   </label>

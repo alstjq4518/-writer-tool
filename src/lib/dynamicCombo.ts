@@ -5,14 +5,14 @@ import { BRAND_CONFIGS, CLOSINGS, STRUCTURES, pickDynamicCombo, resolveBrandKey 
 export type ComboPins = Pick<DynamicCombo, "typeCode" | "structureId" | "closingId">;
 export const NO_PINS: ComboPins = { typeCode: "", structureId: "", closingId: "" };
 
-/** 워밍업 글에는 전화번호와 문의 유도를 넣을 수 없어 항상 이 마무리(④)를 쓴다. */
+/** 워밍업 글은 항상 이 마무리(④)를 쓴다. */
 export const WARMUP_CLOSING = "4";
 
 type Option = { label: string };
-type BrandConfig = { phone: string; types: Record<string, Option> };
+type BrandConfig = { types: Record<string, Option> };
 const configs: Record<string, BrandConfig> = BRAND_CONFIGS;
 const structures: Record<string, Option & { code: string }> = STRUCTURES;
-const closings: Record<string, Option & { code: string; includePhone: boolean }> = CLOSINGS;
+const closings: Record<string, Option & { code: string }> = CLOSINGS;
 
 export function brandKeyOf(brandId: BrandId): string {
   const key: string | null = resolveBrandKey(getBrand(brandId)?.name ?? "");
@@ -49,12 +49,5 @@ export const comboLabel = (brandId: BrandId, combo: DynamicCombo) =>
     .map((o) => o.label)
     .join(" · ");
 
-/** 이번 글의 본문 맨 끝에 한 번 쓰기로 한 업체 전화번호. 쓰지 않는 글이면 빈 문자열 */
-export const closingPhone = (input: GenerateInput): string =>
-  input.mode === "info" && input.combo && closings[input.combo.closingId].includePhone
-    ? configs[brandKeyOf(input.brandId)].phone
-    : "";
-
-/** 유도 멘트를 비워 두는 글인지. 워밍업과 순수 정보 마감형(④)이 해당한다. */
-export const omitsCta = (input: GenerateInput): boolean =>
-  input.warmup || (input.mode === "info" && input.combo !== null && !closings[input.combo.closingId].includePhone);
+/** 유도 멘트를 비워 두는 글인지. 정보성 글은 워밍업 여부와 상관없이 항상 비운다. */
+export const omitsCta = (input: GenerateInput): boolean => input.warmup || input.mode === "info";

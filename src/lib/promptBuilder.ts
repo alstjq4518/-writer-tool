@@ -19,11 +19,12 @@ import { countBodyChars, narrationOnly, redactPhoneNumbers, stripPhotoTags, type
 import { splitSentences, unwrapMobile } from "./mobileFormat";
 import { publicLocation } from "./location";
 import { infoCardRules } from "./infoCards";
+import { infoRules } from "./infoRules";
 import { INFO_PHOTO_COUNT } from "./slotTags";
 import { thumbnailRules } from "./thumbnail";
 import { COMPARE_POSITION, copiedPhrase, farewell, formalRuns, hasCompare, hasGrinding, isTileContext, monotonousEndings, orderedPhotos, photoPhases, titleSpaces } from "./bodyRules";
 import { findTip } from "../config/extraTips";
-import { brandKeyOf, closingPhone, omitsCta } from "./dynamicCombo";
+import { brandKeyOf, omitsCta } from "./dynamicCombo";
 import { COMMON_BANNED_PHRASES, buildDynamicPrompt } from "./dynamicPrompts";
 import { areaOrder, focusAngle, hasVisitRegion, isNewInstall, isNotEntranceDoor, visitPlace } from "./variation";
 
@@ -189,7 +190,6 @@ function dynamicSection(input: GenerateInput): string {
 }
 
 function commonRules(input: GenerateInput): string {
-  const phone = closingPhone(input);
   const factRules =
     input.mode === "info"
       ? `- 특정 현장 후기가 아니라 일반 정보 글입니다. ${input.siteFact ? "입력된 이번 현장 고유 사실 말고는 " : ""}실제로 다녀온 현장이나 고객이 있었던 것처럼 쓰지 않습니다.
@@ -217,7 +217,7 @@ function commonRules(input: GenerateInput): string {
 ${factRules}
 
 [절대 금지]
-- ${phone ? `전화번호는 ${phone}만 본문 맨 끝에 한 번 씁니다. 다른 번호와 연락처, 본문 맨 끝이 아닌 곳(ctaLine, 해시태그, 썸네일, 카드)의 번호 표기` : "전화번호와 연락처 표기"}.
+- 전화번호와 연락처 표기.
 - 다음 품목은 부정문으로도 언급하지 않습니다: ${EXCLUDED_ITEMS.map((i) => i.label).join(", ")}.
 - 한자는 한 글자도 쓰지 않습니다. 규격과 단위도 숫자와 한글로 씁니다.
 - "철거"라는 단어 대신 "기존 제품 분리"처럼 씁니다.${input.brandId === "doorlockhero" ? "" : " 가스레인지는 교체만 다룹니다."}
@@ -242,7 +242,7 @@ ${factRules}
     input.warmup
       ? '워밍업 모드이므로 반드시 빈 문자열(""). 본문에도 문의·상담·링크·안내글·사진 전달을 유도하는 문장을 넣지 않습니다.'
       : omitsCta(input)
-        ? '순수 정보 마감형이므로 반드시 빈 문자열(""). 본문에도 문의·상담·링크·사진 전달을 유도하는 문장을 넣지 않습니다.'
+        ? '정보성 글이므로 반드시 빈 문자열(""). 본문에도 문의·상담·링크·사진 전달을 유도하는 문장을 넣지 않습니다.'
         : "본문 아래 내부 문의 안내글 링크 카드 바로 위에 놓일 1줄. 이 유도 문장은 body에 넣지 않습니다."
   }`;
 }
@@ -344,7 +344,7 @@ ${brandSection(brand, dynamic !== "")}
     input.tip
       ? "입력된 현장 팁·주의사항을 본문에 자연스럽게 녹입니다."
       : "이 주제에 맞는 실전 작업자 기준 체크 팁 1~2가지를 스스로 판단해 본문에 자연스럽게 녹입니다. 널리 통용되는 확인 방법만 씁니다."
-  }${omitsCta(input) ? "" : `\n- ctaLine: 업체 지침은 "${brand.ctaGuide}".`}
+  }
 
 [본문]
 - 공백과 대괄호 위치 태그를 제외하고 ${BODY_RANGE.info.min}~${BODY_RANGE.info.max}자. 최대 ${BODY_RANGE.info.hardMax}자를 넘기지 않습니다.
@@ -361,12 +361,14 @@ ${brandSection(brand, dynamic !== "")}
       ? `infoCards 수에 맞춰 ${input.cardCount === 1 ? "[설명 카드 1]" : "[설명 카드 1], [설명 카드 2]"} 태그를 그 카드가 다루는 문단 바로 뒤에 둡니다.`
       : "[설명 카드] 태그는 쓰지 않습니다."
   } 태그끼리 붙이지 않고, 소제목 바로 뒤나 목록 중간에 두지 않습니다.
-- 사진 설명은 비슷한 현장 사진으로 맞춰 넣기 쉽게 부위와 상황만 넓게 적습니다. 좋은 예: [사진1: 솟아오른 주방 바닥 타일 상태 확인], [사진2: 가스레인지 상판과 화구 전반 모습], [사진3: 작업 마무리 후 주변 정리 상태]. 피할 예: "균열 부위에 비산 방지용 테이프를 임시로 부착해 둔 모습", "특정 공구로 내부 나사를 푸는 근접 장면"처럼 구하기 어려운 좁은 동작.
+- 사진 설명은 아래 [정보성 글 전용 규칙]의 장면에서 고릅니다. "특정 공구로 내부 나사를 푸는 근접 장면"처럼 구하기 어려운 좁은 동작은 피합니다.
 - 본문 문장에는 "아래 사진처럼", "위 사진에서 보시는 것처럼", "사진 속 부분을 보시면"처럼 특정 사진을 가리키는 말을 쓰지 않습니다. 사진이 없어도 자연스럽게 읽혀야 합니다.
 - 주의사항과 당부는 종류마다 본문에서 가장 알맞은 한 곳에 딱 1회만 씁니다.
 
 [해시태그]
 - 제목/주제의 품목·증상·상황 관련 ${LIMITS.hashtagMin}~${LIMITS.hashtagMax}개${input.region ? "(지역 포함)" : ""}. #으로 시작하고 띄어쓰기 없이 씁니다.
+
+${infoRules(input)}
 
 ${commonRules(input)}
 
@@ -471,7 +473,7 @@ export function buildReviewPrompt(input: GenerateInput, draft: Draft, issues: Is
   const chars = countBodyChars(draft.body, input.mode);
   const photos =
     input.mode === "info"
-      ? "[썸네일], [사진N: 설명], [설명 카드 N] 위치 태그는 번호와 위치를 그대로 두고, 새로 만들거나 지우지 않습니다. 사진 설명은 오타나 금지 표현이 있을 때만 고칩니다."
+      ? "[썸네일], [사진N: 설명], [설명 카드 N] 위치 태그는 번호와 위치를 그대로 두고, 새로 만들거나 지우지 않습니다. 사진 설명은 오타나 금지 표현이 있거나 시공 현장이 있어야 찍을 수 있는 장면일 때만 고칩니다."
       : `사진 태그는 ${input.photoCount}개와 번호 순서를 유지하고, 장면을 다른 번호로 옮기지 않습니다. 시공 단계가 완료 소제목 아래에 있을 때만 고칩니다.`;
   const length =
     chars < range.min
@@ -509,7 +511,7 @@ ${input.mode === "field" ? `${fixedCombo(input)}\n\n` : ""}${dynamic ? `[원고�
 
 ${brandSection(brand, dynamic !== "")}${omitsCta(input) ? "" : `\n- 링크 유도 지침: ${ctaGuideOf(input, brand)}`}
 
-${input.mode === "field" ? `${siteRules(input)}\n\n${appealRules(input, brand, hasCompare(draft.body))}\n\n` : ""}${commonRules(input)}`;
+${input.mode === "field" ? `${siteRules(input)}\n\n${appealRules(input, brand, hasCompare(draft.body))}\n\n` : `${infoRules(input)}\n\n`}${commonRules(input)}`;
 
   const list = issues.map((i, n) => `${n + 1}. [${i.field}] ${i.message} → ${i.fix}`).join("\n") || "없음";
   const targets = rewriteTargets(input, draft);

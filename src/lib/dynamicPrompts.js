@@ -50,36 +50,32 @@ export const STRUCTURES = {
   },
   4: {
     code: "4",
-    label: "비교표·목록형 (소제목 3개 + 3줄 정리)",
-    rule: "간단한 비교표나 번호 목록 1개를 본문 중심에 두고, 소제목 3개와 핵심 3줄 정리로 마감합니다.",
+    label: "비교표·목록형 (소제목 3개)",
+    rule: "간단한 비교표나 번호 목록 1개를 본문 중심에 두고, 소제목 3개로 설명합니다.",
   },
 };
 
-// 마무리·문의 유도 코드 (①~④)
+// 마무리 코드 (①~④). 정보성 글에는 전화번호와 문의 유도를 넣지 않으므로 모두 정보로 끝난다.
 export const CLOSINGS = {
   1: {
     code: "①",
-    label: "사진 확인 안내형",
-    includePhone: true,
-    rule: "현재 상태 사진 2장 정도를 보내 주시면 가능 여부를 먼저 확인해 드린다는 문장과 전화번호 1회만 배치합니다.",
+    label: "점검 시기 안내형",
+    rule: "언제, 어떤 변화가 보이면 다시 확인해야 하는지 1~2문장으로 적고 끝냅니다.",
   },
   2: {
     code: "②",
-    label: "자가 점검 질문형",
-    includePhone: true,
-    rule: "독자가 스스로 확인해 볼 질문 2개로 본문을 끝맺고, 맨 아래에 전화번호 1줄만 담백하게 적습니다.",
+    label: "자가 점검 기준형",
+    rule: "독자가 지금 바로 확인할 수 있는 점검 기준을 1~2문장으로 적고 끝냅니다.",
   },
   3: {
     code: "③",
-    label: "사전 문의 완화형",
-    includePhone: true,
-    rule: "바로 교체하지 않더라도 치수·시기만 편하게 물어봐도 된다는 문장과 전화번호 1회만 배치합니다.",
+    label: "안전 주의형",
+    rule: "그대로 두면 위험한 상태와 피해야 할 행동을 1~2문장으로 짚고 끝냅니다.",
   },
   4: {
     code: "④",
-    label: "순수 정보 마감형 (번호 생략)",
-    includePhone: false,
-    rule: "전화번호와 문의 유도 문구를 아예 넣지 말고, 본문 핵심 기준 1~2문장으로만 깔끔하게 끝냅니다.",
+    label: "핵심 기준 요약형",
+    rule: "본문의 핵심 판단 기준을 1~2문장으로만 깔끔하게 정리하고 끝냅니다.",
   },
 };
 
@@ -89,7 +85,6 @@ export const BRAND_CONFIGS = {
     key: "single",
     code: "A",
     name: "단일홈솔루션",
-    phone: "010-2694-5143",
     role: "집수리 교체 전문 브랜드의 현장 상담 담당자",
     services: "타일 교체, 가스레인지·인덕션·하이라이트 교체, 주방 후드 교체, 욕실 도기 교체",
     excluded: "가스레인지 수리, 철거",
@@ -122,7 +117,6 @@ export const BRAND_CONFIGS = {
     key: "chaeum",
     code: "B",
     name: "채움홈픽스",
-    phone: "010-5933-4518",
     role: "집수리 규격·실측 전문 브랜드의 실무 안내자",
     services: "타일 교체, 가스레인지·인덕션·하이라이트 교체, 주방 후드 교체, 욕실 도기 교체",
     excluded: "가스레인지 수리, 철거",
@@ -135,7 +129,7 @@ export const BRAND_CONFIGS = {
     types: {
       B1: {
         label: "실측 가이드형",
-        rule: "문의 전 줄자로 직접 잴 위치·단위·사진 찍는 정면 구도를 안내합니다.",
+        rule: "제품을 고르기 전 줄자로 직접 잴 위치·단위와 기록용 사진을 찍는 정면 구도를 안내합니다.",
       },
       B2: {
         label: "호환·타공 체크형",
@@ -155,7 +149,6 @@ export const BRAND_CONFIGS = {
     key: "kevin",
     code: "C",
     name: "케빈홈픽스",
-    phone: "010-7639-1429",
     role: "집수리 안전·마감 점검 전문 브랜드의 현장 기술자",
     services: "타일 교체, 가스레인지·인덕션·하이라이트 교체, 주방 후드 교체, 욕실 도기 교체",
     excluded: "가스레인지 수리, 철거",
@@ -188,7 +181,6 @@ export const BRAND_CONFIGS = {
     key: "doorlock",
     code: "D",
     name: "도어락히어로",
-    phone: "010-2131-5143",
     role: "디지털 도어락 교체·설치·잠금해제 전문 브랜드의 현장 엔지니어",
     services: "디지털 도어락 신규 설치·교체, 고장 진단, 잠김 해제(개문)",
     excluded: "열쇠 복사, 키 제작, 차키 제작",
@@ -206,8 +198,7 @@ export const BRAND_CONFIGS = {
     tone: "침착하고 믿음 가는 안내 톤('~입니다', '~해 보시면 됩니다', '~거든요', '~죠'), 과장 긴급체·특수문자 남발 금지",
     photoGuide: "[사진1: 현관문 옆면·걸쇠·번호판 상태]",
     extraBanned: ["단일홈솔루션", "채움홈픽스", "케빈홈픽스"],
-    // 도어락 분야는 스팸 필터링 예방을 위해 ④(번호 생략 순수 정보) 비중을 높게 배정 (~35%)
-    closingWeights: { 1: 22, 2: 21, 3: 22, 4: 35 },
+    closingWeights: { 1: 25, 2: 25, 3: 25, 4: 25 },
     types: {
       D1: {
         label: "증상별 1차 대처형",
@@ -219,7 +210,7 @@ export const BRAND_CONFIGS = {
       },
       D3: {
         label: "교체 준비·확인형",
-        rule: "고장 시 문 안쪽·옆면·바깥쪽 사진 중 어떤 것을 찍어 보내면 상담이 정확한지 정리합니다.",
+        rule: "고장 시 문 안쪽·옆면·바깥쪽에서 무엇을 확인하고 기록해 두면 교체 제품을 고르기 쉬운지 정리합니다.",
       },
       D4: {
         label: "설치 마감·보안 점검형",
@@ -339,17 +330,15 @@ export function buildDynamicPrompt({ brandKey, keyword, region = "", siteFact = 
   const typeObj = brand.types[chosen.typeCode];
   const structObj = STRUCTURES[chosen.structureId];
   const closeObj = CLOSINGS[chosen.closingId];
-  const phoneRule = closeObj.includePhone
-    ? `전화번호(${brand.phone})는 본문 최하단에 평문으로 딱 1회만 적고, 중간에 반복하지 마세요.`
-    : `이번 글은 순수 정보 마감형입니다. 전화번호(${brand.phone})와 문의 유도 문구를 절대 넣지 마세요.`;
 
   const factLine = siteFact.trim()
     ? siteFact.trim()
     : "(현장 메모 없음: 일반론 반복을 피하고 구체적 가정 상황 1가지를 자연스럽게 설정)";
 
-  return `당신은 '${brand.name}'${closeObj.includePhone ? `(${brand.phone})` : ""}의 ${brand.role}입니다.
+  return `당신은 '${brand.name}'의 ${brand.role}입니다.
 주력 업무는 ${brand.services}입니다.
 활동 권역은 ${brand.regions}입니다.
+위 업체 정보는 전문 분야와 말투를 맞추기 위한 참고용입니다. 글에서 업체나 업무를 소개하지 마세요.
 '${brand.excluded}' 업무는 취급하지 않으므로 가능한 것처럼 쓰지 마세요.
 
 [이번 글 자동 조합: ${chosen.code}]
@@ -366,7 +355,7 @@ export function buildDynamicPrompt({ brandKey, keyword, region = "", siteFact = 
 - 양생 시간, 보행 주의, 당부 같은 주의사항은 종류마다 가장 알맞은 한 곳에 딱 1회만 쓰세요.
 - 팁·FAQ·규칙의 예시 문장은 원문 복사 금지입니다. 내용만 참고해 이번 주제와 말투에 맞게 새로 풀어 쓰세요.
 - 상투어·과장어('오늘은 ~에 대해 알아보겠습니다', '결론적으로', '완벽하게', '무조건', '최저가', '100%')를 쓰지 마세요.
-- ${phoneRule}
+- 전화번호, 업체 소개, 상담·문의를 권하는 문구를 절대 넣지 마세요.
 - [이번 현장 고유 사실]을 본문 자연스러운 위치에 녹여 AI 일반론처럼 보이지 않게 작성하세요.
 - 소제목 이름과 문단 길이를 직전 글과 다르게 구성하고, 고정 맺음말 패턴을 피하세요.
 - 사진 배치 위치는 ${brand.photoGuide} 형태로 2~3곳만 표시하세요.
@@ -374,8 +363,8 @@ export function buildDynamicPrompt({ brandKey, keyword, region = "", siteFact = 
 - 본문만 출력하고, 조합 코드(${chosen.code})나 메타 설명은 글에 넣지 마세요.`;
 }
 
-// 기존 금지어 검수 파이프라인에 붙일 교차 브랜드·번호 규칙 검수 함수
-export function checkBrandOutputRules(text, brandKey, combo) {
+// 기존 금지어 검수 파이프라인에 붙일 교차 브랜드 규칙 검수 함수
+export function checkBrandOutputRules(text, brandKey) {
   const brand = BRAND_CONFIGS[brandKey];
   if (!brand) return [];
 
@@ -390,23 +379,6 @@ export function checkBrandOutputRules(text, brandKey, combo) {
     if (text.includes(term)) {
       issues.push({ level: "warning", message: `문맥 확인 필요(제외·과장어): "${term}"` });
     }
-  }
-
-  const normalizedPhone = brand.phone.replace(/-/g, "");
-  const digitsOnly = text.replace(/[^0-9]/g, "");
-  const phoneCount = digitsOnly.split(normalizedPhone).length - 1;
-  const expectPhone = combo ? CLOSINGS[combo.closingId]?.includePhone : true;
-
-  if (!expectPhone && phoneCount > 0) {
-    issues.push({
-      level: "error",
-      message: `마무리 ④(순수 정보형)인데 전화번호가 ${phoneCount}회 포함됨`,
-    });
-  } else if (expectPhone && phoneCount > 1) {
-    issues.push({
-      level: "warning",
-      message: `전화번호가 ${phoneCount}회 중복 삽입됨 (1회 권장)`,
-    });
   }
 
   return issues;

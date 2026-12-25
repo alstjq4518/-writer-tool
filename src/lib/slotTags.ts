@@ -17,7 +17,7 @@ export type PhotoGuide = { slot: string; guide: string };
 
 export const INFO_PHOTO_COUNT = 3;
 /** AI가 사진 자리를 빠뜨렸을 때 쓰는, 어떤 주제에도 맞는 설명 */
-const DEFAULT_CAPTIONS = ["해당 부위의 전반적인 상태", "점검·작업 과정의 전반적인 모습", "마무리 후 주변 정리 상태"];
+const DEFAULT_CAPTIONS = ["해당 부위의 전반적인 상태", "줄자로 해당 부위 크기를 재는 모습", "점검할 부위와 부속 확인"];
 /** 사진 1~3이 놓일 본문 위치 (0~1) */
 const PHOTO_SPOTS = [0.12, 0.48, 0.85];
 
@@ -47,7 +47,7 @@ const toBlocks = (body: string) =>
     });
 
 const isTag = (block: string) => parseTag(block) !== null;
-const isHeading = (block: string) => !block.includes("\n") && block.length <= 30 && !/[.!?…]["”’)]*$/.test(block);
+const isHeading = (block: string) => !block.includes("\n") && block.length <= 30 && !/[.!…]["”’)]*$/.test(block);
 const isListItem = (block: string) => /^\d{1,2}[).]\s/.test(block);
 
 /** ratio(0~1)에 가까우면서 소제목 바로 뒤나 목록 중간이 아닌 자리에 태그를 넣는다. */

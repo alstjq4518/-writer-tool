@@ -60,8 +60,9 @@ import {
 import { findTip } from "../config/extraTips";
 import { areaOrder, hasVisitRegion, isNewInstall, isNotEntranceDoor, visitBase } from "./variation";
 import { INFO_PHOTO_COUNT, SLOT_TAG } from "./slotTags";
-import { brandKeyOf, closingPhone, omitsCta } from "./dynamicCombo";
+import { brandKeyOf, omitsCta } from "./dynamicCombo";
 import { BRAND_CONFIGS, COMMON_BANNED_PHRASES, checkBrandOutputRules } from "./dynamicPrompts";
+import { infoTermIssues, promoSentences, siteShots, unmarkedQuestions } from "./infoRules";
 import { UNIT_PATTERN, publicLocation, stripRegionSuffix } from "./location";
 
 export type Severity = "ERROR" | "WARNING" | "INFO";
@@ -114,7 +115,7 @@ const PHONE_PATTERNS = [
   /공\s*일\s*공[\s.-]*[공영일이삼사오육칠팔구\s.-]{8,}/g,
 ];
 
-const CTA_PATTERN =
+export const CTA_PATTERN =
   /안내\s?글|링크|문의\s?(?:주세요|주시면|하세요|해\s?주|남겨|바랍니다|부탁)|상담\s?(?:신청|문의|받으|주세요|주시면)|사진[^.!?\n]{0,20}(?:보내|전달해|남겨|올려)\s?주(?:세요|시면|시기)|(?:연락|전화)\s?(?:주세요|주시면|바랍니다|부탁)|예약\s?(?:문의|주세요|하세요)|카톡|카카오톡|톡톡|아래\s?글|하단\s?글|참고\s?글/g;
 
 // "허용인지", "사용인" 같은 단어에 걸리지 않도록 단어 첫머리에서만 찾는다.
@@ -172,17 +173,12 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
   };
   const fields = Object.keys(texts) as DraftField[];
   const plainBody = stripPhotoTags(draft.body);
-  const digits = (t: string) => t.replace(/\D/g, "");
-  // 마무리 ①~③인 정보성 글만 본문에 자기 업체 번호를 쓸 수 있다.
-  const ownPhone = closingPhone(ctx);
 
   // 1. 전 영역 공통 검사
   for (const field of fields) {
     const text = texts[field].normalize("NFKC");
 
-    const phones = PHONE_PATTERNS.flatMap((p) => findAll(text, p)).filter(
-      (p) => !(field === "body" && ownPhone && digits(p) === digits(ownPhone))
-    );
+    const phones = PHONE_PATTERNS.flatMap((p) => findAll(text, p));
     if (phones.length) {
       add("ERROR", field, `전화번호 노출: ${phones.join(", ")}`, "전화번호를 삭제하고 앞뒤 문장을 자연스럽게 잇기");
     }
@@ -254,7 +250,7 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
   // 동적 조합의 업체별 규칙. 위에서 같은 말을 같은 수준 이상으로 잡았으면 되풀이하지 않는다.
   if (ctx.mode === "info" && ctx.combo) {
     for (const field of ["body", "ctaLine", "hashtags"] as const) {
-      const found: { level: string; message: string }[] = checkBrandOutputRules(texts[field], brandKeyOf(ctx.brandId), ctx.combo);
+      const found: { level: string; message: string }[] = checkBrandOutputRules(texts[field], brandKeyOf(ctx.brandId));
       for (const { level, message } of found) {
         const severity = level === "error" ? "ERROR" : "WARNING";
         const term = message.match(/"(.+)"/)?.[1];
@@ -263,14 +259,24 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
           severity,
           field,
           message,
-          !term
-            ? ownPhone ? "전화번호를 본문 맨 끝에 한 번만 남기기" : "전화번호를 삭제하고 앞뒤 문장을 자연스럽게 잇기"
-            : level === "error" ? "그 표현을 빼거나 담백한 말로 바꾸기" : "할 수 있는 일처럼 읽히면 그 표현을 빼기"
+          level === "error" ? "그 표현을 빼거나 담백한 말로 바꾸기" : "할 수 있는 일처럼 읽히면 그 표현을 빼기"
         );
       }
     }
-    if (ownPhone && !digits(plainBody).includes(digits(ownPhone))) {
-      add("WARNING", "body", "이번 마무리에 넣기로 한 전화번호가 없음", `본문 맨 끝에 ${ownPhone}을(를) 한 번만 적기`);
+  }
+
+  if (ctx.mode === "info") {
+    if (brand && texts.hashtags.includes(brand.name)) {
+      add("WARNING", "hashtags", `정보성 글 해시태그에 업체명: ${brand.name}`, "품목·증상 태그로 바꾸기");
+    }
+    for (const { message, fix } of infoTermIssues(plainBody, ctx)) add("WARNING", "body", message, fix);
+    const questions = unmarkedQuestions(draft.body);
+    if (questions.length) {
+      add("WARNING", "body", `물음표가 빠진 소제목: "${questions.join('", "')}"`, "소제목 끝에 '?'를 붙이기");
+    }
+    const shots = siteShots(draft.body);
+    if (shots.length) {
+      add("WARNING", "body", `시공 현장이 있어야 하는 사진 설명: "${shots.join('", "')}"`, "태그 번호와 위치는 그대로 두고, 설명만 상태 확인·자가 점검·줄자나 자재 확인 장면으로 바꾸기");
     }
   }
 
@@ -278,8 +284,8 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
   for (const note of titleNotes(draft.title)) add("INFO", "title", note, "제목을 직접 고치기", true);
 
   // 2. CTA
-  // 마무리 ①~③은 본문 끝에 문의 안내를 쓰는 구성이라 그 앞부분만 본다.
-  const bodyCta = findAll(ownPhone ? plainBody.trim().slice(0, -CLOSING_CHARS) : plainBody, CTA_PATTERN);
+  const bodyCta =
+    ctx.mode === "info" ? promoSentences(draft.body, ctx).map((s) => s.trim().slice(0, 40)) : findAll(plainBody, CTA_PATTERN);
   if (ctx.warmup) {
     const farewellCta = findAll(draft.farewell, CTA_PATTERN);
     if (farewellCta.length) {
@@ -293,14 +299,14 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
     }
   } else {
     if (omitsCta(ctx)) {
-      if (draft.ctaLine.trim()) add("WARNING", "ctaLine", "순수 정보 마감형인데 유도 멘트가 있음", "ctaLine을 빈 문자열로 비우기");
+      if (draft.ctaLine.trim()) add("WARNING", "ctaLine", "정보성 글인데 유도 멘트가 있음", "ctaLine을 빈 문자열로 비우기");
     } else if (!draft.ctaLine.trim()) {
       add("WARNING", "ctaLine", "링크 유도 멘트(ctaLine)가 비어 있음", "업체 링크 유도 지침에 맞는 1줄 작성");
     } else if (draft.ctaLine.trim().includes("\n")) {
       add("WARNING", "ctaLine", "링크 유도 멘트가 1줄이 아님", "1줄로 줄이기");
     }
     if (bodyCta.length) {
-      add("WARNING", "body", `본문에 유도 멘트가 섞임: "${bodyCta.join('", "')}"`, "유도 문장은 본문에서 빼고 ctaLine에만 두기");
+      add("WARNING", "body", `본문에 ${ctx.mode === "info" ? "홍보·문의 유도 문장이" : "유도 멘트가"} 섞임: "${bodyCta.join('", "')}"`, ctx.mode === "info" ? "그 문장을 지우고, 마무리는 점검 기준이나 안전 주의 1~2줄로 맺기" : "유도 문장은 본문에서 빼고 ctaLine에만 두기");
     }
   }
 

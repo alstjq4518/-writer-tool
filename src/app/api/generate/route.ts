@@ -18,6 +18,7 @@ import { omitsCta, toCombo } from "@/lib/dynamicCombo";
 import { buildDraftPrompt, buildReviewPrompt, type Prompt } from "@/lib/promptBuilder";
 import { toStyle } from "@/lib/variation";
 import { INFO_CARD_SCHEMA, parseCards } from "@/lib/infoCards";
+import { cleanInfoBody, fixInfoTerms } from "@/lib/infoRules";
 import { keepSlots, normalizeSlots } from "@/lib/slotTags";
 import { resolveThumbnail, thumbnailSchema } from "@/lib/thumbnail";
 import { TYPOS, farewell, fixTileTerms, keepCompare, placeCompare, replaceRepairTags, stripTail } from "@/lib/bodyRules";
@@ -444,7 +445,7 @@ export async function POST(req: NextRequest) {
       // 걸린 항목만 보완할 때는 지적되지 않은 필드를 AI가 바꿨더라도 원본을 유지한다.
       const touched = new Set<keyof Draft>(scope === "full" ? ["body", "ctaLine", "hashtags"] : issues.map((i) => i.field));
       // 정보성 글의 이미지 위치 태그는 검수 과정에서 바뀌거나 사라져도 원래대로 되돌린다.
-      const fixed = input.mode === "info" ? { ...result.draft, body: keepSlots(draft.body, result.draft.body) } : { ...result.draft, body: keepCompare(draft.body, result.draft.body) };
+      const fixed = input.mode === "info" ? { ...result.draft, body: cleanInfoBody(keepSlots(draft.body, result.draft.body), input) } : { ...result.draft, body: keepCompare(draft.body, result.draft.body) };
       // 교정하면서 본문이 불어나거나 없던 사실이 붙으면 원래 본문을 지킨다.
       const regression = touched.has("body") ? findRegression(draft.body, fixed.body, input) : null;
       const merged: Draft = {
@@ -455,6 +456,7 @@ export async function POST(req: NextRequest) {
         hashtags: replaceRepairTags(touched.has("hashtags") && fixed.hashtags.length ? fixed.hashtags : draft.hashtags, input.brandId),
       };
       if (input.mode === "field") merged.body = placeCompare(merged.body, input);
+      else merged.hashtags = merged.hashtags.map((t) => fixInfoTerms(t, input));
       return NextResponse.json({
         draft: merged,
         isBodyRejected: regression !== null,
@@ -472,16 +474,20 @@ export async function POST(req: NextRequest) {
       draft.body = placeCompare(fixTileTerms(draft.body, input), input);
       draft.ctaLine = fixTileTerms(draft.ctaLine, input);
     }
-    const thumbnail = resolveThumbnail(result.raw.thumbnail, input, draft);
+    if (input.mode === "info") draft.hashtags = draft.hashtags.map((t) => fixInfoTerms(t, input));
+    // 썸네일과 카드에 찍히는 글자도 본문과 같은 용어로 맞춘다.
+    const visualText = (value: unknown): unknown =>
+      input.mode === "info" && value !== undefined ? JSON.parse(fixInfoTerms(JSON.stringify(value), input)) : value;
+    const thumbnail = resolveThumbnail(visualText(result.raw.thumbnail), input, draft);
     if (input.mode === "field") return NextResponse.json({ draft, thumbnail });
 
-    const visuals = normalizeSlots(draft.body, parseCards(result.raw.infoCards, input.cardCount));
+    const visuals = normalizeSlots(draft.body, parseCards(visualText(result.raw.infoCards), input.cardCount));
     return NextResponse.json({
-      draft: { ...draft, body: visuals.body },
+      draft: { ...draft, body: cleanInfoBody(visuals.body, input) },
       thumbnail,
       infoCards: visuals.cards,
       photoGuides: [],
-      notice: result.salvaged ? "AI 응답 형식이 깨져 본문만 가져왔습니다. 유도 멘트와 해시태그를 확인해 주세요." : undefined,
+      notice: result.salvaged ? "AI 응답 형식이 깨져 본문만 가져왔습니다. 해시태그를 확인해 주세요." : undefined,
     });
   } catch (e) {
     return fail(e instanceof Error ? e.message : "서버 오류", 500);
