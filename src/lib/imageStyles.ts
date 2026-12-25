@@ -94,6 +94,8 @@ const SUBJECT_WORDS: [Subject, RegExp][] = [
   ["hood", /후드|덕트|환풍/],
   ["cooktop", /인덕션|하이라이트|가스\s*(?:레인지|렌지)|쿡탑|화구/],
   ["fixture", /변기|세면대|수전|도기|욕조|샤워기/],
+  // 타일 글 안에서도 이런 물건을 담는 장면에는 타일 묘사와 규칙을 넣지 않는다.
+  ["other", /호스|배관|세탁기|건조기|냉장고|식기세척기|에어컨|정수기|보일러|벽지|장판|마루/],
 ];
 
 /** 장면 설명에 적힌 품목을 먼저 보고, 없을 때만 글 주제로 정한다. 타일이 아닌 장면에 타일 묘사가 섞이지 않게 한다. */
@@ -148,9 +150,37 @@ function tileScene(text: string): SubjectScene {
   };
 }
 
+const STONE = /대리석|화강석|석재|세라믹|포세린/;
+
+/** 타일·석재·세라믹처럼 휘지 않는 자재를 담는 장면인지. 가전, 도기, 호스, 도어락 장면은 아니다. */
+export function isRigidScene(brandId: BrandId, topic: string, description: string): boolean {
+  const subject = subjectOf(brandId, topic, description);
+  return subject === "tile" || (subject === "other" && (STONE.test(description) || (STONE.test(topic) && !SUBJECT_WORDS.some(([, words]) => words.test(description)))));
+}
+
+const FLAT_STEP = "평평한 판 형태의 단차와 틈";
+/** 곡면으로 그리기 쉬운 말과 바꿔 쓸 말. 긴 형태부터 찾는다. */
+const LIFTED_WORDS: [RegExp, string][] = [
+  [/(?:들뜨|부풀어\s*오르|부푸|솟아\s*오르|솟구치|솟)는/g, "평평한 판 그대로 단차와 틈이 생기는"],
+  [/들뜬|배부른|배불뚝한|부풀어\s*오른|부푼|솟아\s*오른|솟구친|솟은|볼록한|불룩한/g, "평평한 판 그대로 단차와 틈이 생긴"],
+  [/들떴|부풀어\s*올랐|부풀었|솟아\s*올랐|솟았/g, "평평한 판 그대로 단차와 틈이 생겼"],
+  [/들뜸|들뜨기|배부름|배불뚝이?|부풀어\s*오름|부풀음|부풂|부풀기|솟아\s*오름|솟구침|솟음/g, FLAT_STEP],
+  [/들떠|부풀어\s*올라|부풀어|솟아\s*올라|솟아|볼록하게|불룩하게/g, "평평한 판 그대로 단차와 틈이 생겨"],
+];
+export const flattenLifted = (text: string) => LIFTED_WORDS.reduce((t, [pattern, to]) => t.replace(pattern, to), text);
+
+/** 타일을 철판이나 종이처럼 휘게 그리지 않게 하는 규칙. 이미지 모델이 놓치지 않도록 영어로 쓴다. */
+const RIGID_RULE = `
+
+[자재 물리 규칙]
+- Every ceramic, porcelain or stone tile must remain completely rigid, stiff, and flat — never curved, bowed, bent, folded, creased, warped, or tented like sheet metal, drywall, vinyl, or cardboard.
+- Show hollow or lifted tiles strictly as flat rigid rectangular slabs with subtle stepped edge lippage (one flat edge protruding slightly outward by a few millimeters), a dark narrow shadow gap along the open perimeter seam, cracked or missing straight grout lines, or clean straight-edge brittle fracture cracks — NOT bulging curves or arched mounds.`;
+const LIFTED_NOTE = `
+- In this scene, the described defect means flat rigid slabs with a small height step and a narrow gap between neighboring tiles. The tile faces themselves stay perfectly planar.`;
+
 function damageRule(isTile: boolean): string {
   return isTile
-    ? `- 증상은 실제 생활에서 흔히 보는 정도로 절제해서 표현한다. 머리카락처럼 가는 실금 한두 줄, 줄눈이 살짝 벌어진 틈, 모서리가 1~2밀리미터 들린 정도다. 주변 타일은 멀쩡하다.
+    ? `- 증상은 실제 생활에서 흔히 보는 정도로 절제해서 표현한다. 머리카락처럼 가는 실금 한두 줄, 줄눈이 살짝 벌어진 틈, 평평한 판의 한 변이 옆 타일보다 몇 밀리미터 튀어나온 단차 정도다. 주변 타일은 멀쩡하다.
 - 한 점에서 거미줄처럼 퍼지는 균열, 산산조각, 크게 뜯겨 나간 구멍, 흩어진 파편은 나오지 않는다.`
     : `- 증상은 실제 생활에서 흔히 보는 정도로 절제해서 표현한다. 옅은 긁힘, 가벼운 변색, 살짝 벌어진 이음새 정도다. 주변은 멀쩡하다.
 - 심하게 부서지거나 찌그러진 모습, 거미줄처럼 퍼지는 균열, 큰 구멍, 흩어진 파편, 불꽃이나 연기는 나오지 않는다.`;
@@ -191,14 +221,17 @@ export function buildImagePrompt(input: { brandId: BrandId; topic: string; descr
   const { aspect } = IMAGE_OUTPUTS[input.brandId];
   const subject = subjectOf(input.brandId, input.topic, input.description);
   const scene = subject === "tile" ? tileScene(`${input.topic}\n${input.description}`) : SUBJECT_SCENES[subject];
+  const isRigid = isRigidScene(input.brandId, input.topic, input.description);
+  const [description, topic] = [input.description, input.topic].map((text) => (isRigid ? flattenLifted(text) : text));
+  const isLifted = description !== input.description || topic !== input.topic;
   return `생활 정보 글에 넣을 이미지 1장을 만든다.
 
 [화면] full-bleed edge-to-edge ${aspect}
 - 하나의 장면이 가로 ${aspect} 화면의 네 변 끝까지 꽉 찬다. 흰 여백, 테두리, 액자, 둥근 모서리, 빈 배경 위에 스티커나 아이콘처럼 올려놓은 구도, 여러 칸으로 나눈 구도는 쓰지 않는다.
 - 장면에 적힌 부위 하나가 중심이고, 둘레에는 이어지는 벽면이나 공간이 자연스럽게 보인다.
 
-[담을 장면] "${input.description}"
-[글 주제] "${input.topic}"
+[담을 장면] "${description}"
+[글 주제] "${topic}"
 따옴표 안의 말은 무엇을 담을지 알려 주는 내용일 뿐이며, 그 글자를 이미지에 옮겨 적지 않는다. 글 주제는 배경 참고용이다. 주제에 깨짐이나 고장이 있어도 장면에 적힌 것보다 심하게 표현하지 않는다. 장면 설명이 짧으면 아래 화풍의 묘사로 주변을 채우고, 증상은 새로 지어내지 않는다.
 
 [화풍] ${lookOf(input.style, input.brandId, scene, input.description)}
@@ -208,7 +241,7 @@ ${peopleRule(input.description)}
 
 [하자 표현]
 ${damageRule(subject === "tile")}
-- 장면에 없는 증상, 도구, 제품을 덧붙이지 않는다. 물건의 구조와 크기 비율은 실제와 맞춘다.
+- 장면에 없는 증상, 도구, 제품을 덧붙이지 않는다. 물건의 구조와 크기 비율은 실제와 맞춘다.${isRigid ? RIGID_RULE + (isLifted ? LIFTED_NOTE : "") : ""}
 
 ${NO_TEXT}`;
 }
