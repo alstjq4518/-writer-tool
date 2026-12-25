@@ -1,7 +1,7 @@
 import { BRANDS, LEGACY_COMPANY_NAMES, type BrandId } from "../config/brands";
 import { redactPhoneNumbers } from "./validator";
 
-/** 정보성 글의 사진 1~3 자리에 넣을 이미지의 화풍과 지시문 */
+/** 정보성 글의 사진 1~5 자리와 썸네일 배경에 넣을 이미지의 화풍과 지시문 */
 
 export const IMAGE_STYLES = {
   photo: "예시 사진풍",

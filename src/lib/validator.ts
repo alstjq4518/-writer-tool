@@ -405,6 +405,10 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
     if (photos.length !== INFO_PHOTO_COUNT) {
       add("INFO", "body", `사진 태그 ${photos.length}개 (기준 ${INFO_PHOTO_COUNT}개)`, `[사진N: 설명] 태그를 ${INFO_PHOTO_COUNT}개로 맞추기`);
     }
+    const captions = photos.map((p) => p[2]?.replace(/[^가-힣\w]/g, "") ?? "").filter(Boolean);
+    if (new Set(captions).size < captions.length) {
+      add("WARNING", "body", "사진 설명이 서로 같음", "겹치는 [사진N: 설명]을 증상, 원인 부위, 점검 방법, 판단 기준, 예방 관리 중 빠진 장면으로 바꾸기");
+    }
     const pointed = findAll(plainBody, PHOTO_REFERENCE);
     if (pointed.length) {
       add("WARNING", "body", `특정 사진을 가리키는 표현: "${pointed.join('", "')}"`, "사진 없이 읽어도 자연스럽게 그 표현을 빼고 내용을 바로 설명하기");

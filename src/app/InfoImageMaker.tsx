@@ -1,10 +1,8 @@
 "use client";
 import Image from "next/image";
-import { useEffect, useRef, useState } from "react";
 import type { Brand } from "@/config/brands";
 import { checkImageText } from "@/lib/imageText";
 import {
-  DEFAULT_IMAGE_STYLE,
   DESCRIPTION_MAX,
   IMAGE_NOTICE,
   IMAGE_OUTPUTS,
@@ -14,79 +12,44 @@ import {
 import type { PhotoSlot } from "@/lib/slotTags";
 import ImageIssues from "./ImageIssues";
 import { saveBlob } from "./saveBlob";
+import type { InfoImages } from "./useInfoImages";
 
 const buttonClass =
   "rounded-md border border-slate-300 px-3 py-1.5 text-xs hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed";
 
-type Shot = {
-  /** 직접 고친 설명. 고치지 않았으면 본문 태그의 설명을 따라간다. */
-  description?: string;
-  image?: { blob: Blob; url: string; model: string };
-  error?: string;
-  note?: string;
-};
-
 type Props = {
-  accessCode: string;
   /** 지금 선택한 업체가 아니라 이 글의 업체 */
   brand: Brand;
   topic: string;
   slots: PhotoSlot[];
   /** 자동 검수 중에는 사진 설명이 바뀔 수 있어 생성을 막는다. */
   busy: boolean;
+  images: InfoImages;
+  /** 만든 사진을 썸네일 배경으로 보낸다. */
+  onUse: (key: string) => void;
 };
 
-export default function InfoImageMaker({ accessCode, brand, topic, slots, busy }: Props) {
+export default function InfoImageMaker({ brand, topic, slots, busy, images, onUse }: Props) {
   const { w, h } = IMAGE_OUTPUTS[brand.id];
-  const [style, setStyle] = useState<ImageStyle>(DEFAULT_IMAGE_STYLE);
-  const [shots, setShots] = useState<Record<number, Shot>>({});
-  const [loading, setLoading] = useState(0);
-  const urls = useRef(new Set<string>());
+  const { style, setStyle, shots, loading, isQueued, isWorking, update, generate, stop } = images;
 
-  useEffect(() => {
-    const made = urls.current;
-    return () => made.forEach((url) => URL.revokeObjectURL(url));
-  }, []);
-
-  const update = (n: number, patch: Shot) => setShots((now) => ({ ...now, [n]: { ...now[n], ...patch } }));
-
-  const generate = async (n: number, description: string) => {
-    setLoading(n);
-    update(n, { error: undefined, note: undefined });
-    try {
-      const res = await fetch("/api/generate-images", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ accessCode, mode: "info", brandId: brand.id, topic, description, style }),
-      });
-      if (!res.ok || !res.headers.get("Content-Type")?.startsWith("image/")) {
-        const data = await res.json().catch(() => null);
-        const error = data?.error || `서버가 응답을 끝내지 못했습니다(${res.status}). 잠시 후 다시 시도해 주세요.`;
-        update(n, { error: [error, data?.detail].filter(Boolean).join("\n") });
-        return;
-      }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      urls.current.add(url);
-      const old = shots[n]?.image?.url;
-      if (old) {
-        URL.revokeObjectURL(old);
-        urls.current.delete(old);
-      }
-      update(n, { image: { blob, url, model: res.headers.get("X-Image-Model") ?? "" } });
-    } catch {
-      update(n, { error: "네트워크 오류로 이미지를 받지 못했습니다. 연결을 확인하고 다시 시도해 주세요." });
-    } finally {
-      setLoading(0);
-    }
+  const read = (n: number, caption: string) => {
+    const description = shots[n]?.description ?? caption;
+    const issues = checkImageText([description], { brandId: brand.id, topic, hidesBrand: false });
+    return { description, issues, blocked: issues.some((i) => i.severity === "ERROR") };
   };
+  /** 아직 만들지 않았고 설명에 문제가 없는 사진 */
+  const rest = slots.flatMap(({ n, caption }) => {
+    const { description, blocked } = read(n, caption);
+    return shots[n]?.image || blocked || !description.trim() ? [] : [{ key: String(n), description }];
+  });
 
   const copyNotice = async (n: number) => {
     try {
       await navigator.clipboard.writeText(IMAGE_NOTICE);
-      update(n, { note: "안내 문구를 복사했습니다." });
+      update(String(n), { note: "안내 문구를 복사했습니다." });
     } catch {
-      update(n, { note: "클립보드에 복사하지 못했습니다. 브라우저의 클립보드 권한을 확인하세요." });
+      update(String(n), { note: "클립보드에 복사하지 못했습니다. 브라우저의 클립보드 권한을 확인하세요." });
     }
   };
 
@@ -97,7 +60,7 @@ export default function InfoImageMaker({ accessCode, brand, topic, slots, busy }
 
   return (
     <section className="space-y-3 border-t border-slate-200 pt-4">
-      <h2 className="text-sm font-semibold">사진 1~3 이미지 만들기</h2>
+      <h2 className="text-sm font-semibold">사진 {slots.length > 1 ? `1~${slots.length} ` : ""}이미지 만들기</h2>
       <p className="text-xs text-slate-600">
         {busy ? "자동 검수가 끝나면 만들 수 있습니다. 검수 중에는 사진 설명이 바뀔 수 있습니다." : "버튼을 누를 때마다 1장씩 만들고, 누를 때마다 API 요금이 듭니다."}
       </p>
@@ -109,7 +72,7 @@ export default function InfoImageMaker({ accessCode, brand, topic, slots, busy }
             key={value}
             type="button"
             aria-pressed={style === value}
-            disabled={loading !== 0}
+            disabled={isWorking}
             onClick={() => setStyle(value)}
             className={`rounded-md border px-3 py-1 text-xs cursor-pointer disabled:cursor-not-allowed ${
               style === value ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 hover:bg-slate-50"
@@ -121,13 +84,26 @@ export default function InfoImageMaker({ accessCode, brand, topic, slots, busy }
         <span className="text-xs text-slate-500">{brand.name} / {w}×{h}</span>
       </div>
 
+      {slots.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={busy || isWorking || !rest.length}
+            onClick={() => generate(rest)}
+            className={buttonClass}
+          >
+            {isQueued ? "순서대로 만드는 중..." : `남은 사진 순서대로 생성 (${rest.length}장)`}
+          </button>
+          {isQueued && <button type="button" onClick={stop} className={buttonClass}>이번 장까지만 만들고 멈추기</button>}
+          <span className="text-xs text-slate-600">1장씩 차례로 요청하고, 실패하면 거기서 멈춥니다. 장수만큼 요금이 듭니다.</span>
+        </div>
+      )}
+
       {!slots.length && <p className="text-xs text-slate-500">본문에 [사진1: 설명] 태그가 없습니다.</p>}
       {slots.map(({ n, caption }) => {
         const shot = shots[n] ?? {};
-        const description = shot.description ?? caption;
-        const issues = checkImageText([description], { brandId: brand.id, topic, hidesBrand: false });
-        const blocked = issues.some((i) => i.severity === "ERROR");
-        const isLoading = loading === n;
+        const { description, issues, blocked } = read(n, caption);
+        const isLoading = loading === String(n);
         const [error, ...detail] = (shot.error ?? "").split("\n");
         return (
           <div key={n} className="space-y-2 rounded-lg border border-slate-200 p-3">
@@ -137,8 +113,8 @@ export default function InfoImageMaker({ accessCode, brand, topic, slots, busy }
                 rows={2}
                 maxLength={DESCRIPTION_MAX}
                 value={description}
-                disabled={busy || isLoading}
-                onChange={(e) => update(n, { description: e.target.value })}
+                disabled={busy || isLoading || isQueued}
+                onChange={(e) => update(String(n), { description: e.target.value })}
                 className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-normal"
               />
               <span className="mt-1 block font-normal text-slate-500">여기서 고친 설명은 이미지에만 쓰이고 본문은 바뀌지 않습니다.</span>
@@ -166,8 +142,8 @@ export default function InfoImageMaker({ accessCode, brand, topic, slots, busy }
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                disabled={busy || loading !== 0 || blocked || !description.trim()}
-                onClick={() => generate(n, description)}
+                disabled={busy || isWorking || blocked || !description.trim()}
+                onClick={() => generate([{ key: String(n), description }])}
                 className={buttonClass}
               >
                 {isLoading ? "만드는 중... (최대 1분)" : shot.image || shot.error ? "재생성" : "이미지 1장 생성"}
@@ -179,6 +155,9 @@ export default function InfoImageMaker({ accessCode, brand, topic, slots, busy }
                 className={buttonClass}
               >
                 JPG 저장
+              </button>
+              <button type="button" disabled={!shot.image} onClick={() => onUse(String(n))} className={buttonClass}>
+                썸네일에 넣기
               </button>
               <button type="button" onClick={() => copyNotice(n)} className={buttonClass}>
                 예시 이미지 안내 문구 복사

@@ -34,7 +34,7 @@ import { getVisualPreset } from "@/config/brandVisualPresets";
 import { checkCardSlots, checkImageText, type ImageIssue } from "@/lib/imageText";
 import { CARD_MAX, cardTexts, emptyCard, type InfoCard } from "@/lib/infoCards";
 import { addCardSlot, photoSlots, removeCardSlot, slotsIn, type PhotoGuide } from "@/lib/slotTags";
-import { hidesBrandName, thumbnailTexts, type Thumbnail, type ThumbnailDesign } from "@/lib/thumbnail";
+import { hideThumbnailNames, hidesBrandName, infoThumbnailTexts, thumbnailTexts, type Thumbnail, type ThumbnailDesign } from "@/lib/thumbnail";
 import { farewell, memoPhotos } from "@/lib/bodyRules";
 import { toPlainText } from "@/lib/plainText";
 import { comboCode, focusAngle, loadGenerated, openingsUsedToday, pickFarewell, pickStyle, pickTip, saveGenerated, updateFarewell, visitSummary, type GeneratedRecord } from "@/lib/variation";
@@ -43,7 +43,7 @@ import { commitDynamicCombo } from "@/lib/dynamicPrompts";
 import { autoReview, recheck, type Call } from "@/lib/pipeline";
 import { countBodyChars, hasError, validateDraft, type Severity } from "@/lib/validator";
 import InfoCardMaker from "./InfoCardMaker";
-import InfoImageMaker from "./InfoImageMaker";
+import InfoVisuals from "./InfoVisuals";
 import ThumbnailMaker from "./ThumbnailMaker";
 
 const WARMUP_KEY = "writer_warmup_brands";
@@ -217,7 +217,12 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     topic: result ? `${result.draft.title}\n${result.input.mode === "info" ? result.input.topic : result.input.memo}` : "",
     hidesBrand: result ? hidesBrandName(result.input) : false,
   };
-  const thumbnailIssues = result ? checkImageText(thumbnailTexts(result.thumbnail, brand.id, design), imageContext) : [];
+  // 정보성 글 썸네일은 글의 업체로 그리고, 숨길 이름을 뺀 뒤 실제로 찍히는 글자만 본다.
+  const thumbnailIssues = !result
+    ? []
+    : result.input.mode === "info"
+      ? checkImageText(infoThumbnailTexts(imageContext.hidesBrand ? hideThumbnailNames(result.thumbnail) : result.thumbnail), { ...imageContext, brandId: result.input.brandId })
+      : checkImageText(thumbnailTexts(result.thumbnail, brand.id, design), imageContext);
   const cardIssues = infoResult?.cards.map((c) => checkImageText(cardTexts(c), imageContext)) ?? [];
   const slotIssues = infoResult ? checkCardSlots(infoResult.draft.body, infoResult.cards.length, infoResult.input.cardCount) : [];
   const imageIssues: (ImageIssue & { where: string })[] = [
@@ -1127,34 +1132,39 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                   </div>
                 )}
 
-                {brand.id !== result.input.brandId && (
+                {brand.id !== result.input.brandId && (result.input.mode === "field" || result.cards.length > 0) && (
                   <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
-                    이 글은 {getBrand(result.input.brandId)?.name} 글인데 아래 이미지는 지금 선택한 {brand.name} 디자인입니다. 저장하기 전에 업체를 확인하세요.
+                    이 글은 {getBrand(result.input.brandId)?.name} 글인데 아래 {result.input.mode === "field" ? "이미지는" : "설명 카드는"} 지금 선택한 {brand.name} 디자인입니다. 저장하기 전에 업체를 확인하세요.
                   </p>
                 )}
-                <ThumbnailMaker
-                  key={result.id}
-                  brand={brand}
-                  text={result.thumbnail}
-                  onText={(thumbnail) => setResult({ ...result, thumbnail })}
-                  design={design}
-                  onDesign={setDesign}
-                  issues={thumbnailIssues}
-                  showBrand={!hidesBrandName(result.input)}
-                  allowSolid={infoResult !== null}
-                />
-                {/* 탭을 잠깐 바꿔도 만든 이미지가 사라지지 않게 숨기기만 한다. 현장 글 결과에는 아예 넣지 않는다. */}
-                {result.input.mode === "info" && (
-                  <div hidden={!infoResult}>
-                    <InfoImageMaker
-                      key={`photos-${result.id}`}
+                {/* 정보성 글은 전용 썸네일과 사진을 쓴다. 탭을 잠깐 바꿔도 만든 이미지가 사라지지 않게 숨기기만 한다. */}
+                {result.input.mode === "info" ? (
+                  <div hidden={!infoResult} className="space-y-4">
+                    <InfoVisuals
+                      key={result.id}
                       accessCode={accessCode}
                       brand={getBrand(result.input.brandId) ?? brand}
                       topic={result.input.topic}
                       slots={photoSlots(result.draft.body)}
                       busy={busy !== ""}
+                      text={result.thumbnail}
+                      onText={(thumbnail) => setResult((now) => now && { ...now, thumbnail })}
+                      issues={thumbnailIssues}
+                      hidesNames={hidesBrandName(result.input)}
                     />
                   </div>
+                ) : (
+                  <ThumbnailMaker
+                    key={result.id}
+                    brand={brand}
+                    text={result.thumbnail}
+                    onText={(thumbnail) => setResult({ ...result, thumbnail })}
+                    design={design}
+                    onDesign={setDesign}
+                    issues={thumbnailIssues}
+                    showBrand
+                    allowSolid={false}
+                  />
                 )}
                 {infoResult && (
                   <InfoCardMaker

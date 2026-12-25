@@ -65,7 +65,7 @@ const DRAFT_SCHEMA = {
 /** 초안에는 썸네일 문구를, 설명 카드를 고른 정보성 글에는 카드까지 함께 받는다. */
 const generateSchema = (input: GenerateInput) => {
   const hasCards = input.mode === "info" && input.cardCount > 0;
-  const visuals = { thumbnail: thumbnailSchema(input.brandId), ...(hasCards ? INFO_CARD_SCHEMA : {}) };
+  const visuals = { thumbnail: thumbnailSchema(input.brandId, input.mode === "info"), ...(hasCards ? INFO_CARD_SCHEMA : {}) };
   return {
     ...DRAFT_SCHEMA,
     properties: { ...DRAFT_SCHEMA.properties, ...visuals },

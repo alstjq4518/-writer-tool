@@ -1,4 +1,5 @@
 import {
+  BRANDS,
   EXCLUDED_ITEMS,
   FORBIDDEN_WORDS,
   LEGACY_COMPANY_NAMES,
@@ -9,7 +10,8 @@ import {
   type GenerateInput,
 } from "../config/brands";
 import { getVisualPreset } from "../config/brandVisualPresets";
-import { redactPhoneNumbers } from "./validator";
+import { isKnownDong } from "../config/dongDistricts";
+import { REGION_PATTERN, redactPhoneNumbers } from "./validator";
 
 /**
  * 브랜드 프리셋은 태그와 두 줄 제목을, 기존 기본형은 브랜드마다 아래 SPECS의 필드를 쓴다.
@@ -22,9 +24,29 @@ export type Thumbnail = {
   category: string;
   title: string;
   subtitle: string;
+  /** 정보성 글에만 있는 썸네일 설정 */
+  info?: InfoThumbnail;
 };
 
-type TextField = Exclude<keyof Thumbnail, "tags">;
+/** split: 사진 아래에 글 상자를 두는 하단 분리형, overlay: 사진 위에 글자를 얹는 강조형 */
+export type InfoLayout = "split" | "overlay";
+export const INFO_LAYOUTS: [InfoLayout, string][] = [["split", "하단 분리형(기존)"], ["overlay", "사진 위 강조형(신규)"]];
+/** 여기에 없는 업체는 하단 분리형으로 시작한다. */
+const INFO_LAYOUT_DEFAULTS: Partial<Record<BrandId, InfoLayout>> = { chaeum: "overlay", doorlockhero: "overlay" };
+export const defaultInfoLayout = (brandId: BrandId): InfoLayout => INFO_LAYOUT_DEFAULTS[brandId] ?? "split";
+
+export type InfoThumbnail = {
+  layout: InfoLayout;
+  badge: string;
+  /** 제목에서 색을 바꿀 단어나 구절 */
+  emphasis: string;
+  leftLabel: string;
+  rightLabel: string;
+  isCompare: boolean;
+  showLabels: boolean;
+};
+
+type TextField = Exclude<keyof Thumbnail, "tags" | "info">;
 
 type ThumbnailSpec = {
   tagCount: number;
@@ -88,8 +110,14 @@ export function thumbnailTexts(text: Thumbnail, brandId: BrandId, design: Thumbn
   return [...(hasTags ? text.tags : []), ...fields.map((f) => text[f.key])];
 }
 
-export function thumbnailSchema(brandId: BrandId) {
+const INFO_KEYS = ["badge", "emphasis", "leftLabel", "rightLabel"] as const;
+
+export function thumbnailSchema(brandId: BrandId, isInfo = false) {
   const properties: Record<string, object> = { tags: { type: "ARRAY", items: { type: "STRING" } } };
+  if (isInfo) {
+    for (const key of ["titleLine1", "titleLine2", ...INFO_KEYS]) properties[key] = { type: "STRING" };
+    return { type: "OBJECT", properties, required: Object.keys(properties) };
+  }
   for (const f of [...PRESET_FIELDS, ...THUMBNAIL_SPECS[brandId].fields]) properties[f.key] = { type: "STRING" };
   return { type: "OBJECT", properties, required: Object.keys(properties) };
 }
@@ -99,15 +127,59 @@ export function hidesBrandName(input: GenerateInput): boolean {
   return input.mode === "info" && input.warmup;
 }
 
+const infoGuide = (brandId: BrandId) => `- tags: 정확히 ${TAG_COUNT}개. 각 4~8자, 품목·증상 중심.
+- titleLine1, titleLine2: 두 줄로 이어지는 간결한 제목. 띄어쓰기를 포함해 한 줄 7~9자 안팎으로 쓰고 10자를 넘기지 않습니다. 작은 휴대폰 목록에서도 읽히도록 조사와 군말을 뺍니다.
+- badge: 제목 위 작은 배지 문구 4~10자. 제목과 같은 말을 되풀이하지 않습니다. 형식 예: ${brandId === "doorlockhero" ? "도어락 점검" : "가스 vs 인덕션"}
+- emphasis: 제목 두 줄 안에 글자 그대로 들어 있는 핵심 단어나 구절 하나, 2~6자.
+- leftLabel, rightLabel: 주제가 두 가지를 견줄 때만 각 대상의 이름을 2~6자로 씁니다. 견주는 글이 아니면 둘 다 빈 문자열("").`;
+
 export function thumbnailRules(input: GenerateInput): string {
   return `[썸네일 문구]
 - 같은 JSON에 thumbnail 객체를 함께 출력합니다. 대표 이미지에 얹을 짧은 문구입니다.
-${[PRESET_GUIDE, THUMBNAIL_SPECS[input.brandId].guide].filter(Boolean).join("\n")}
+${input.mode === "info" ? infoGuide(input.brandId) : [PRESET_GUIDE, THUMBNAIL_SPECS[input.brandId].guide].filter(Boolean).join("\n")}
 - 형식 예를 그대로 베끼지 말고, 이번에 입력된 작업·주제에 맞춰 새로 씁니다.
 - 전화번호, 카톡 ID, "최저가", "1위", "무료 견적" 같은 홍보·과장 문구를 쓰지 않습니다.
 - "철거" 대신 "교체", "분리", "정비"로 씁니다. 위의 사실 원칙과 금지 항목도 그대로 적용합니다.${
     hidesBrandName(input) ? "\n- 워밍업 모드이므로 썸네일 문구에도 지역명과 업체명을 쓰지 않습니다." : ""
   }`;
+}
+
+/** 용인·수원·성남 밖의 도시. 다른 뜻의 단어가 잘리지 않게 뒤가 끝나는 곳에서만 지운다. */
+const OTHER_CITY = /(?<![가-힣])(?:서울|경기|화성|안양|의왕|군포|과천|오산|하남|광명|광주)(?:특별시|시|도)?(?:에서|의|에)?(?![가-힣])/g;
+const TARGET_CITY = new RegExp(`${REGION_PATTERN.source}(?:시(?![가-힣]))?(?:에서|의(?![가-힣]))?`, "g");
+const OTHER_DISTRICT = /(?<![가-힣])(?:동탄|병점|효행|만세|동안|만안|서초|강남|송파|동작|관악|강동)구(?:에서|의)?(?![가-힣])/g;
+
+/** 업체명과 지역명을 뺀 문구. 세 글자가 안 되는 동 이름은 일반 단어와 겹쳐 그대로 둔다. */
+export function hideNames(text: string): string {
+  const names = [...BRANDS.map((b) => b.name), ...LEGACY_COMPANY_NAMES].sort((a, b) => b.length - a.length);
+  // "단일 홈솔루션"처럼 띄어 써도 찾는다.
+  return names
+    .reduce((t, name) => t.replace(new RegExp(Array.from(name.replace(/\s/g, "")).join("\\s*"), "g"), ""), text)
+    .replace(TARGET_CITY, "")
+    .replace(OTHER_CITY, "")
+    .replace(OTHER_DISTRICT, "")
+    .replace(/(?<![가-힣\d])[가-힣]{2,4}\d?동(?:에서|의)?(?![가-힣])/g, (word) => (isKnownDong(word.replace(/(?:에서|의)$/, "")) ? "" : word))
+    .replace(/\s+/g, " ")
+    .replace(/^[\s|·,]+|[\s|·,]+$/g, "");
+}
+
+/** 워밍업 정보성 글의 썸네일에 실제로 그릴 문구 */
+export function hideThumbnailNames(text: Thumbnail): Thumbnail {
+  const next = { ...text, tags: text.tags.map(hideNames).filter(Boolean) };
+  for (const key of ["titleLine1", "titleLine2", "category", "title", "subtitle"] as const) next[key] = hideNames(text[key]);
+  if (text.info) {
+    next.info = { ...text.info };
+    for (const key of INFO_KEYS) next.info[key] = hideNames(text.info[key]);
+  }
+  return next;
+}
+
+/** 정보성 글 썸네일에 지금 그려지는 글자 */
+export function infoThumbnailTexts(text: Thumbnail): string[] {
+  const { info } = text;
+  const lines = [text.titleLine1, text.titleLine2];
+  if (info?.layout !== "overlay") return [...text.tags, ...lines];
+  return [info.badge, ...lines, ...(info.isCompare && info.showLabels ? [info.leftLabel, info.rightLabel] : [])];
 }
 
 const PROMO_PATTERN = /최저가|1\s*위(?!치)|무료\s*(?:견적|출장|상담)|카톡|카카오|오픈\s*채팅|@[\w.-]+/;
@@ -166,6 +238,49 @@ function buildFallback(input: GenerateInput, draft: Draft): Thumbnail {
   };
 }
 
+const INFO_LINE_MAX = 12;
+
+/** 휴대폰 목록에서도 읽히는 짧은 두 줄. AI 제목이 길면 다시 나누고, 그래도 길면 주제에서 새로 뽑는다. */
+function infoTitle(lines: [string, string], topic: string): [string, string] {
+  const isShort = (l: string[]) => l.every((t) => t.length > 0 && t.length <= INFO_LINE_MAX);
+  if (isShort(lines)) return lines;
+  const again = splitInTwo(lines.join(" ").trim());
+  if (isShort(again)) return again;
+  const words = clean(topic, 60).replace(/[,.?!]/g, " ").split(/\s+/).filter(Boolean);
+  const take = () => {
+    let line = words.shift() ?? "";
+    while (words.length && `${line} ${words[0]}`.length <= 10) line += ` ${words.shift()}`;
+    return line;
+  };
+  const first = take() || "생활 설비 점검";
+  const second = take();
+  return [first, second && !words.length && second.length >= 4 ? second : "확인할 기준"];
+}
+
+/** 주제가 "A vs B"나 "A와 B 차이" 꼴이면 두 대상을 뽑는다. */
+function compareLabels(topic: string): [string, string] {
+  const m = topic.match(/([가-힣A-Za-z]{2,10})\s*(?:vs\.?|VS\.?)\s*([가-힣A-Za-z]{2,10})/) ?? topic.match(/([가-힣A-Za-z]{2,10}?)(?:와|과)\s+([가-힣A-Za-z]{2,10})\s*(?:의\s*)?(?:차이|비교)/);
+  return m ? [clean(m[1], 10), clean(m[2], 10)] : ["", ""];
+}
+
+function resolveInfo(source: Record<string, unknown>, input: Extract<GenerateInput, { mode: "info" }>, base: Thumbnail): InfoThumbnail {
+  const title = `${base.titleLine1} ${base.titleLine2}`;
+  const picked = clean(source.emphasis, 20);
+  // AI가 고른 말을 쓸 수 없으면 첫 줄에서 가장 긴 단어로 한다.
+  const words = (base.titleLine1 || base.titleLine2).split(" ").filter(Boolean);
+  const given: [string, string] = [clean(source.leftLabel, 10), clean(source.rightLabel, 10)];
+  const [leftLabel, rightLabel] = given.every(Boolean) ? given : compareLabels(input.topic);
+  return {
+    layout: defaultInfoLayout(input.brandId),
+    badge: clean(source.badge, 14) || base.tags[0] || base.category,
+    emphasis: picked && title.includes(picked) ? picked : words.reduce((best, w) => (w.length >= best.length ? w : best), ""),
+    leftLabel,
+    rightLabel,
+    isCompare: false,
+    showLabels: true,
+  };
+}
+
 /** AI가 준 썸네일 문구를 정리한다. 빠졌거나 쓸 수 없는 필드는 제목 기반 기본값으로 채운다. */
 export function resolveThumbnail(raw: unknown, input: GenerateInput, draft: Draft): Thumbnail {
   const spec = THUMBNAIL_SPECS[input.brandId];
@@ -188,12 +303,13 @@ export function resolveThumbnail(raw: unknown, input: GenerateInput, draft: Draf
     result[key] = spec.fields.some((f) => f.key === key) ? clean(source[key]) || fallback[key] : derived[key];
   }
 
+  if (input.mode === "info") {
+    [result.titleLine1, result.titleLine2] = infoTitle([result.titleLine1, result.titleLine2], input.topic);
+    // 숨길 이름을 먼저 빼야 강조할 말이 사라지지 않는다.
+    result.info = resolveInfo(source, input, hidesBrandName(input) ? hideThumbnailNames(result) : result);
+  }
   if (hidesBrandName(input)) {
-    const name = getBrand(input.brandId)?.name ?? "";
-    const strip = (t: string) =>
-      t.replaceAll(name, "").replace(/\s+/g, " ").replace(/^[\s|·]+|[\s|·]+$/g, "");
-    result.tags = result.tags.map(strip).filter(Boolean);
-    for (const key of ["titleLine1", "titleLine2", "category", "title", "subtitle"] as const) result[key] = strip(result[key]);
+    return hideThumbnailNames(result);
   } else {
     // 업체명은 그릴 때 붙인다.
     result.title = result.title.replace(/\s*\|?\s*케빈홈픽스\s*$/, "");

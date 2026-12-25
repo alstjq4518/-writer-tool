@@ -15,11 +15,17 @@ export const cardSlot = (n: number) => `[설명 카드 ${n}]`;
 /** 본문 태그와 따로 보여 주던 사진 안내. 지금은 설명이 태그 안에 있어 비워 둔다. */
 export type PhotoGuide = { slot: string; guide: string };
 
-export const INFO_PHOTO_COUNT = 3;
+export const INFO_PHOTO_COUNT = 5;
 /** AI가 사진 자리를 빠뜨렸을 때 쓰는, 어떤 주제에도 맞는 설명 */
-const DEFAULT_CAPTIONS = ["해당 부위의 전반적인 상태", "줄자로 해당 부위 크기를 재는 모습", "점검할 부위와 부속 확인"];
-/** 사진 1~3이 놓일 본문 위치 (0~1) */
-const PHOTO_SPOTS = [0.12, 0.48, 0.85];
+const DEFAULT_CAPTIONS = [
+  "해당 부위의 전반적인 상태",
+  "증상이 생긴 부위와 맞닿은 이음새",
+  "줄자로 해당 부위 크기를 재는 모습",
+  "교체 여부를 가늠할 가장자리 상태",
+  "마른 천과 점검 도구를 올려 둔 모습",
+];
+/** 사진 1~5가 놓일 본문 위치 (0~1) */
+const PHOTO_SPOTS = [0.1, 0.3, 0.5, 0.7, 0.88];
 
 type Tag = { kind: "thumbnail" | "photo" | "card"; n: number; caption: string };
 
@@ -77,7 +83,7 @@ function fillPhotos(blocks: string[]): string[] {
 }
 
 /**
- * AI가 준 본문의 위치 태그를 썸네일 1개, 사진 3개, 실제 카드 수와 정확히 맞춘다.
+ * AI가 준 본문의 위치 태그를 썸네일 1개, 사진 5개, 실제 카드 수와 정확히 맞춘다.
  * 남는 태그는 지우고, 빠진 태그는 알맞은 자리에 넣고, 번호는 나온 순서대로 다시 매긴다.
  */
 export function normalizeSlots(body: string, cards: { slot: number; card: InfoCard }[]): { body: string; cards: InfoCard[] } {
@@ -99,12 +105,17 @@ export function normalizeSlots(body: string, cards: { slot: number; card: InfoCa
   });
 
   const order: InfoCard[] = [];
+  const used = new Set(blocks.map((b) => parseTag(b)?.caption));
   let photo = 0;
   blocks = blocks.map((block) => {
     const tag = parseTag(block);
     if (tag?.kind === "photo") {
       photo += 1;
-      return render({ ...tag, n: photo, caption: tag.caption || DEFAULT_CAPTIONS[photo - 1] });
+      // 자리에 맞는 기본 설명이 이미 있으면 쓰지 않은 다른 설명으로 채운다.
+      const choices = [DEFAULT_CAPTIONS[photo - 1], ...DEFAULT_CAPTIONS];
+      const caption = tag.caption || choices.find((c) => !used.has(c)) || choices[0];
+      used.add(caption);
+      return render({ ...tag, n: photo, caption });
     }
     if (tag?.kind !== "card") return block;
     order.push(cards[tag.n - 1].card);

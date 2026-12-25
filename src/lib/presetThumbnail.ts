@@ -19,7 +19,7 @@ export function presetPhotoRect(preset: VisualPreset): Rect {
 }
 
 /** 사진 대신 까는 브랜드 배경. 단색 위에 옅은 도형만 얹는다. */
-function drawPattern(ctx: Ctx, preset: VisualPreset, rect: Rect) {
+export function drawPattern(ctx: Ctx, preset: VisualPreset, rect: Rect) {
   const { main, accent, background, soft } = preset.color;
   const { x, y, w, h } = rect;
   const { layout } = preset.thumbnail;
