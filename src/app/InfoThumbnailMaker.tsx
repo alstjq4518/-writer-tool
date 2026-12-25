@@ -6,7 +6,6 @@ import { checkImageText, type ImageIssue } from "@/lib/imageText";
 import { DESCRIPTION_MAX, IMAGE_NOTICE } from "@/lib/imageStyles";
 import { infoFileName } from "@/lib/infoFileName";
 import { backgroundRect, drawInfoThumbnail, emphasisMarks, loadInfoFont, type Backgrounds, type Target } from "@/lib/infoThumbnail";
-import type { PhotoSlot } from "@/lib/slotTags";
 import {
   INFO_LAYOUTS,
   PRESET_FIELDS,
@@ -27,7 +26,7 @@ import {
 } from "@/lib/thumbnailCanvas";
 import { FONT_FAMILY } from "./canvasFont";
 import ImageIssues from "./ImageIssues";
-import type { Pick } from "./InfoVisuals";
+import type { DetailedSlot, Pick } from "./InfoVisuals";
 import { saveBlob } from "./saveBlob";
 import type { InfoImages } from "./useInfoImages";
 
@@ -49,7 +48,8 @@ type Props = {
   issues: ImageIssue[];
   hidesRegion: boolean;
   busy: boolean;
-  slots: PhotoSlot[];
+  slots: DetailedSlot[];
+  thumbnailDesc: string;
   images: InfoImages;
   picks: Partial<Record<Target, Pick>>;
   onPick: (target: Target, pick: Pick) => void;
@@ -85,7 +85,7 @@ async function prepare({ brand, text, hidesRegion, backgrounds, adjusts, solid }
 }
 
 export default function InfoThumbnailMaker(props: Props) {
-  const { brand, topic, text, onText, issues, hidesRegion, busy, slots, images, picks, onPick, target, onSide, adjusts, onAdjust } = props;
+  const { brand, topic, text, onText, issues, hidesRegion, busy, slots, thumbnailDesc, images, picks, onPick, target, onSide, adjusts, onAdjust } = props;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const requested = useRef(new Set<string>());
   /** 이미지 주소별로 캔버스에 그릴 준비가 끝난 사진 */
@@ -162,7 +162,10 @@ export default function InfoThumbnailMaker(props: Props) {
   };
 
   const label = target === "left" ? info.leftLabel : target === "right" ? info.rightLabel : "";
-  const suggested = label ? `${label} 전체 모습` : slots[target === "right" ? 1 : 0]?.caption || topic;
+  const nearest = slots[target === "right" ? 1 : 0];
+  // 비교형의 한쪽은 그 대상만 보여야 하므로 대표 장면 묘사를 쓰지 않는다.
+  const detail = target === "main" ? thumbnailDesc : label ? "" : nearest?.detail ?? "";
+  const suggested = detail || (label ? `${label} 전체 모습` : nearest?.caption || topic);
   const prompt = prompts[target] ?? suggested;
   const promptIssues = checkImageText([prompt], { brandId: brand.id, topic, hidesBrand: false });
   const key = shotKey(target);
@@ -295,13 +298,14 @@ export default function InfoThumbnailMaker(props: Props) {
         <label className="block text-xs font-medium">
           <span className="mb-1 block">AI {TARGET_NAME[target]} 설명</span>
           <textarea
-            rows={2}
+            rows={4}
             maxLength={DESCRIPTION_MAX}
             value={prompt}
             disabled={images.loading === key}
             onChange={(e) => setPrompts({ ...prompts, [target]: e.target.value })}
             className={inputClass}
           />
+          {detail && prompt === detail && <span className="mt-1 block font-normal text-emerald-700">AI용 상세 묘사 자동 적용됨</span>}
         </label>
         <ImageIssues issues={promptIssues} />
         <button

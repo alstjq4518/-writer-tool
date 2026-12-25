@@ -9,9 +9,9 @@ import {
   IMAGE_STYLES,
   type ImageStyle,
 } from "@/lib/imageStyles";
-import type { PhotoSlot } from "@/lib/slotTags";
 import { infoFileName } from "@/lib/infoFileName";
 import ImageIssues from "./ImageIssues";
+import type { DetailedSlot } from "./InfoVisuals";
 import { saveBlob } from "./saveBlob";
 import type { InfoImages } from "./useInfoImages";
 
@@ -22,7 +22,7 @@ type Props = {
   /** 지금 선택한 업체가 아니라 이 글의 업체 */
   brand: Brand;
   topic: string;
-  slots: PhotoSlot[];
+  slots: DetailedSlot[];
   /** 자동 검수 중에는 사진 설명이 바뀔 수 있어 생성을 막는다. */
   busy: boolean;
   images: InfoImages;
@@ -34,14 +34,15 @@ export default function InfoImageMaker({ brand, topic, slots, busy, images, onUs
   const { w, h } = IMAGE_OUTPUTS[brand.id];
   const { style, setStyle, shots, loading, isQueued, isWorking, update, generate, stop } = images;
 
-  const read = (n: number, caption: string) => {
-    const description = shots[n]?.description ?? caption;
+  const read = ({ n, caption, detail }: DetailedSlot) => {
+    const description = shots[n]?.description ?? (detail || caption);
     const issues = checkImageText([description], { brandId: brand.id, topic, hidesBrand: false });
     return { description, issues, blocked: issues.some((i) => i.severity === "ERROR") };
   };
   /** 아직 만들지 않았고 설명에 문제가 없는 사진 */
-  const rest = slots.flatMap(({ n, caption }) => {
-    const { description, blocked } = read(n, caption);
+  const rest = slots.flatMap((slot) => {
+    const { n } = slot;
+    const { description, blocked } = read(slot);
     return shots[n]?.image || blocked || !description.trim() ? [] : [{ key: String(n), description }];
   });
 
@@ -96,9 +97,10 @@ export default function InfoImageMaker({ brand, topic, slots, busy, images, onUs
       )}
 
       {!slots.length && <p className="text-xs text-slate-500">본문에 [사진1: 설명] 태그가 없습니다.</p>}
-      {slots.map(({ n, caption }) => {
+      {slots.map((slot) => {
+        const { n, caption, detail: imageDetail } = slot;
         const shot = shots[n] ?? {};
-        const { description, issues, blocked } = read(n, caption);
+        const { description, issues, blocked } = read(slot);
         const isLoading = loading === String(n);
         const [error, ...detail] = (shot.error ?? "").split("\n");
         return (
@@ -106,21 +108,23 @@ export default function InfoImageMaker({ brand, topic, slots, busy, images, onUs
             <label className="block text-xs font-medium">
               <span className="mb-1 block text-sm font-semibold">사진 {n}</span>
               <textarea
-                rows={2}
+                rows={4}
                 maxLength={DESCRIPTION_MAX}
                 value={description}
                 disabled={busy || isLoading || isQueued}
                 onChange={(e) => update(String(n), { description: e.target.value })}
                 className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-normal"
               />
-              <span className="mt-1 block font-normal text-slate-500">여기서 고친 설명은 이미지에만 쓰이고 본문은 바뀌지 않습니다.</span>
+              <span className="mt-1 block font-normal text-slate-500">여기서 고친 설명은 이미지에만 쓰이고 본문은 바뀌지 않습니다.
+                {imageDetail && description === imageDetail && <span className="ml-1 text-emerald-700">AI용 상세 묘사 자동 적용됨</span>}
+              </span>
             </label>
             <ImageIssues issues={issues} />
 
             {shot.image && (
               <Image
                 src={shot.image.url}
-                alt={`사진 ${n} 미리보기: ${description}`}
+                alt={`사진 ${n} 미리보기: ${caption}`}
                 width={w}
                 height={h}
                 unoptimized

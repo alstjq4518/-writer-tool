@@ -15,12 +15,16 @@ export type Pick = { kind: "shot"; key: string } | { kind: "file"; url: string }
 
 const TARGET_LABEL: Record<Target, string> = { main: "썸네일 배경", left: "썸네일 왼쪽 배경", right: "썸네일 오른쪽 배경" };
 
+/** detail은 AI 이미지 전용 상세 묘사. 없으면 빈 문자열 */
+export type DetailedSlot = PhotoSlot & { detail: string };
+
 type Props = {
   accessCode: string;
   /** 지금 선택한 업체가 아니라 이 글의 업체 */
   brand: Brand;
   topic: string;
-  slots: PhotoSlot[];
+  slots: DetailedSlot[];
+  thumbnailDesc: string;
   busy: boolean;
   text: Thumbnail;
   onText: (text: Thumbnail) => void;
@@ -30,7 +34,7 @@ type Props = {
 };
 
 /** 정보성 글의 썸네일과 본문 사진. 만든 사진을 썸네일 배경으로 바로 넘긴다. */
-export default function InfoVisuals({ accessCode, brand, topic, slots, busy, text, onText, issues, hidesRegion }: Props) {
+export default function InfoVisuals({ accessCode, brand, topic, slots, thumbnailDesc, busy, text, onText, issues, hidesRegion }: Props) {
   const images = useInfoImages({ accessCode, brandId: brand.id, topic });
   const [picks, setPicks] = useState<Partial<Record<Target, Pick>>>({});
   const [adjusts, setAdjusts] = useState<Partial<Record<Target, PhotoAdjust>>>({});
@@ -70,6 +74,7 @@ export default function InfoVisuals({ accessCode, brand, topic, slots, busy, tex
         hidesRegion={hidesRegion}
         busy={busy}
         slots={slots}
+        thumbnailDesc={thumbnailDesc}
         images={images}
         picks={picks}
         onPick={choose}

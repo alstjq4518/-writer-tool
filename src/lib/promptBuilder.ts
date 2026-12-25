@@ -20,6 +20,7 @@ import { splitSentences, unwrapMobile } from "./mobileFormat";
 import { publicLocation } from "./location";
 import { infoCardRules } from "./infoCards";
 import { infoRules } from "./infoRules";
+import { imageDescRules } from "./imageDescs";
 import { INFO_PHOTO_COUNT } from "./slotTags";
 import { thumbnailRules } from "./thumbnail";
 import { COMPARE_POSITION, copiedPhrase, farewell, formalRuns, hasCompare, hasGrinding, isTileContext, monotonousEndings, orderedPhotos, photoPhases, titleSpaces } from "./bodyRules";
@@ -374,7 +375,7 @@ ${infoRules(input)}
 
 ${commonRules(input)}
 
-${infoCardRules(input)}${thumbnailRules(input)}`;
+${infoCardRules(input)}${imageDescRules(input)}${thumbnailRules(input)}`;
 
   return { system, user: redactPhoneNumbers(inputSummary(input)), headings: [], keepsPartial: true };
 }

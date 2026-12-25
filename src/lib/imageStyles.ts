@@ -19,7 +19,7 @@ export const IMAGE_OUTPUTS: Record<BrandId, ImageOutput> = {
   kevin: { w: 1120, h: 896, aspect: "5:4", quality: 88 },
   doorlockhero: { w: 1280, h: 860, aspect: "3:2", quality: 82 },
 };
-export const DESCRIPTION_MAX = 120;
+export const DESCRIPTION_MAX = 260;
 /** 글에 이미지를 넣을 때 바로 아래에 붙이는 안내 */
 export const IMAGE_NOTICE = "※ 이해를 돕기 위한 예시 이미지입니다.";
 
@@ -74,12 +74,24 @@ const NO_TEXT = `[가장 중요한 금지 사항]
 const COMPANY_NAMES = [...BRANDS.map((b) => b.name), ...LEGACY_COMPANY_NAMES].sort((a, b) => b.length - a.length);
 
 /** 손이나 도구를 쓰는 모습이라고 설명에 적힌 장면 */
-const HANDS_ON = /손(?:으로|가락|바닥|끝|이|을)|사람|인물|작업자|타진봉으로|두드리|두드려|재는|재기(?!동)|재\s*보|측정하|누르|눌러|들고|잡고|대\s*보|돌리|끼우|붙이/;
+const HANDS_ON = /손(?:으로|가락|바닥|끝|이|을)|사람|인물|작업자|타진봉으로|두드리|두드려|(?<![가-힣])재는|재기(?!동)|재\s*보|측정하|누르|눌러|들고|잡고|대\s*보|돌리|끼우|붙이/;
 /** 뜯어내는 동작은 설명에 적혀 있어도 손을 그리지 않고 상태만 보여 준다. */
 const TEARING = /떼어|떼는|떼내|뜯|뽑|잡아당|걷어|벗겨|벗기|깨뜨|부수/;
 
+/** "손과 사람은 보이지 않는다", "잡아 뜯지 않는다" 같은 부정문을 뺀다. 그 안의 단어를 실제 동작으로 읽지 않게 한다. */
+const withoutNegation = (text: string) =>
+  text
+    .replace(/(?:(?:맨손|장갑|손)(?:이나|으로|과|와|\s|장갑|맨손|낀|손)*\s*)?(?:\S+[을를이가]\s+)?(?:잡아\s*|억지로\s*)*(?:뜯|떼|뽑)[^.,!?]{0,25}?(?:않|없|말|금지)[가-힣]*/g, " ")
+    .replace(/(?:맨손|장갑|손|손가락|팔|사람|인물|작업자)(?:이나|과|와|은|는|이|가|도|을|를|의|모습|\s|·|,|맨손|장갑|손가락|손|팔|사람|인물|작업자|도구)*(?:전혀\s*|따로\s*)?(?:(?:나오|보이|등장하|들어가|넣|그리|담|쓰|닿)지\s*)?(?:않|없)[가-힣]*/g, " ")
+    .replace(/사람이\s*(?:실제로\s*)?(?:사는|생활하는)/g, " ");
+/** 부품이나 조각을 뜯어내는 동작이 실제로 적혀 있는지 */
+export const showsTearing = (text: string) => TEARING.test(withoutNegation(text));
+
+/** 긴 묘사에서는 첫 문장이 주 피사체이고, 뒤 문장은 주변 공간인 경우가 많다. */
+const leadOf = (description: string) => description.split(/(?<=[가-힣][.!?])\s+/)[0];
+
 function peopleRule(description: string): string {
-  if (HANDS_ON.test(description) && !TEARING.test(description)) {
+  if (HANDS_ON.test(withoutNegation(description)) && !showsTearing(description)) {
     return `- 장면에 적힌 점검 동작만 한 손으로 가볍게 하는 모습으로 담는다. 화면에는 손과 손목까지만 나오고, 도구는 자연스럽게 쥔다. 손가락 수와 관절은 실제와 같다.
 - 맨손이든 장갑 낀 손이든 깨진 조각이나 부품을 잡아 뜯거나 떼어내지 않는다. 손은 표면에 대거나 도구를 쥐기만 한다.`;
   }
@@ -102,7 +114,7 @@ const SUBJECT_WORDS: [Subject, RegExp][] = [
 export function subjectOf(brandId: BrandId, topic: string, description: string): Subject {
   if (brandId === "doorlockhero") return "doorlock";
   const find = (text: string) => SUBJECT_WORDS.find(([, words]) => words.test(text))?.[0];
-  return find(description) ?? find(topic) ?? "other";
+  return find(leadOf(description)) ?? find(description) ?? find(topic) ?? "other";
 }
 
 type SubjectScene = { place: string; detail: string; section: string };
@@ -136,8 +148,10 @@ const SUBJECT_SCENES: Record<Exclude<Subject, "tile">, SubjectScene> = {
   },
 };
 
-function tileScene(text: string): SubjectScene {
-  const isFloor = /바닥/.test(text) && !/벽/.test(text);
+function tileScene(topic: string, description: string): SubjectScene {
+  const text = `${topic}\n${description}`;
+  const lead = `${topic}\n${leadOf(description)}`;
+  const isFloor = /바닥/.test(lead) && !/벽/.test(lead);
   const place = /주방|싱크/.test(text) ? "주방" : /거실/.test(text) ? "거실" : /현관/.test(text) ? "현관" : /베란다|발코니/.test(text) ? "베란다" : "욕실";
   return {
     place,
@@ -189,7 +203,7 @@ function damageRule(isTile: boolean): string {
 }
 
 /** 두 화풍에 똑같이 넣는 브랜드별 구도 */
-const framingOf = ({ camera, light, context }: BrandImagePreset, description: string) => `- 카메라 거리와 각도: ${typeof camera === "string" ? camera : camera(description)}
+const framingOf = ({ camera, light, context }: BrandImagePreset, description: string) => `- 카메라 거리와 각도: ${typeof camera === "string" ? camera : camera(leadOf(description))}
 - 빛의 방향: ${light}
 - 배경 맥락: ${context}`;
 
@@ -222,7 +236,7 @@ export function cleanImageText(value: unknown, max: number): string {
 export function buildImagePrompt(input: { brandId: BrandId; topic: string; description: string; style: ImageStyle }): string {
   const { aspect } = IMAGE_OUTPUTS[input.brandId];
   const subject = subjectOf(input.brandId, input.topic, input.description);
-  const scene = subject === "tile" ? tileScene(`${input.topic}\n${input.description}`) : SUBJECT_SCENES[subject];
+  const scene = subject === "tile" ? tileScene(input.topic, input.description) : SUBJECT_SCENES[subject];
   const isRigid = isRigidScene(input.brandId, input.topic, input.description);
   const [description, topic] = [input.description, input.topic].map((text) => (isRigid ? flattenLifted(text) : text));
   const isLifted = description !== input.description || topic !== input.topic;

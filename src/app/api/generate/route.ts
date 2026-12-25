@@ -20,7 +20,8 @@ import { buildDraftPrompt, buildReviewPrompt, type Prompt } from "@/lib/promptBu
 import { toStyle } from "@/lib/variation";
 import { INFO_CARD_SCHEMA, parseCards } from "@/lib/infoCards";
 import { cleanInfoBody, fixInfoTerms, isPromoTag } from "@/lib/infoRules";
-import { keepSlots, normalizeSlots } from "@/lib/slotTags";
+import { keepSlots, normalizeSlots, photoSlots } from "@/lib/slotTags";
+import { IMAGE_DESC_SCHEMA, resolveImageDescs } from "@/lib/imageDescs";
 import { resolveThumbnail, thumbnailSchema } from "@/lib/thumbnail";
 import { TYPOS, farewell, fixTileTerms, keepCompare, placeCompare, replaceRepairTags, stripTail } from "@/lib/bodyRules";
 import { findRegression, fixableIssues, redactPhoneNumbers, validateDraft } from "@/lib/validator";
@@ -65,7 +66,7 @@ const DRAFT_SCHEMA = {
 /** 초안에는 썸네일 문구를, 설명 카드를 고른 정보성 글에는 카드까지 함께 받는다. */
 const generateSchema = (input: GenerateInput) => {
   const hasCards = input.mode === "info" && input.cardCount > 0;
-  const visuals = { thumbnail: thumbnailSchema(input.brandId, input.mode === "info"), ...(hasCards ? INFO_CARD_SCHEMA : {}) };
+  const visuals = { thumbnail: thumbnailSchema(input.brandId, input.mode === "info"), ...(hasCards ? INFO_CARD_SCHEMA : {}), ...(input.mode === "info" ? IMAGE_DESC_SCHEMA : {}) };
   return {
     ...DRAFT_SCHEMA,
     properties: { ...DRAFT_SCHEMA.properties, ...visuals },
@@ -465,8 +466,11 @@ export async function POST(req: NextRequest) {
     if (input.mode === "field") return NextResponse.json({ draft, thumbnail });
 
     const visuals = normalizeSlots(draft.body, parseCards(visualText(result.raw.infoCards), input.cardCount));
+    const body = cleanInfoBody(visuals.body, input);
+    const descs = visualText({ thumbnailDesc: result.raw.thumbnailDesc, photoDescs: result.raw.photoDescs }) as Record<string, unknown>;
     return NextResponse.json({
-      draft: { ...draft, body: cleanInfoBody(visuals.body, input) },
+      draft: { ...draft, body },
+      imageDescs: resolveImageDescs(descs, input, photoSlots(body), visuals.photoOrder),
       thumbnail,
       infoCards: visuals.cards,
       photoGuides: [],

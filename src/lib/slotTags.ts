@@ -84,9 +84,10 @@ function fillPhotos(blocks: string[]): string[] {
 
 /**
  * AI가 준 본문의 위치 태그를 썸네일 1개, 사진 5개, 실제 카드 수와 정확히 맞춘다.
+ * photoOrder는 새 사진 번호 순서대로 적은 원래 번호다. 새로 채운 자리는 0이다.
  * 남는 태그는 지우고, 빠진 태그는 알맞은 자리에 넣고, 번호는 나온 순서대로 다시 매긴다.
  */
-export function normalizeSlots(body: string, cards: { slot: number; card: InfoCard }[]): { body: string; cards: InfoCard[] } {
+export function normalizeSlots(body: string, cards: { slot: number; card: InfoCard }[]): { body: string; cards: InfoCard[]; photoOrder: number[] } {
   const seen = new Set<number>();
   let photoCount = 0;
   let blocks = toBlocks(body).flatMap((block) => {
@@ -105,12 +106,14 @@ export function normalizeSlots(body: string, cards: { slot: number; card: InfoCa
   });
 
   const order: InfoCard[] = [];
+  const photoOrder: number[] = [];
   const used = new Set(blocks.map((b) => parseTag(b)?.caption));
   let photo = 0;
   blocks = blocks.map((block) => {
     const tag = parseTag(block);
     if (tag?.kind === "photo") {
       photo += 1;
+      photoOrder.push(tag.n);
       // 자리에 맞는 기본 설명이 이미 있으면 쓰지 않은 다른 설명으로 채운다.
       const choices = [DEFAULT_CAPTIONS[photo - 1], ...DEFAULT_CAPTIONS];
       const caption = tag.caption || choices.find((c) => !used.has(c)) || choices[0];
@@ -121,7 +124,7 @@ export function normalizeSlots(body: string, cards: { slot: number; card: InfoCa
     order.push(cards[tag.n - 1].card);
     return cardSlot(order.length);
   });
-  return { body: [THUMBNAIL_SLOT, ...blocks].join("\n\n"), cards: order };
+  return { body: [THUMBNAIL_SLOT, ...blocks].join("\n\n"), cards: order, photoOrder };
 }
 
 /** 검수를 거친 본문의 위치 태그를 검수 전과 같은 목록으로 되돌린다. 다듬은 사진 설명은 받아들인다. */

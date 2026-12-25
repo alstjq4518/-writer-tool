@@ -1,12 +1,13 @@
 import type { Draft, GenerateInput } from "../config/brands";
 import { fixTileTerms, lockBody, placeCompare } from "./bodyRules";
+import type { ImageDescs } from "./imageDescs";
 import type { InfoCard } from "./infoCards";
 import type { PhotoGuide } from "./slotTags";
 import type { Thumbnail } from "./thumbnail";
 import { fixableIssues, hasError, validateDraft, type Issue } from "./validator";
 
 export type ApiReply =
-  | { ok: true; draft: Draft; thumbnail?: Thumbnail; infoCards?: InfoCard[]; photoGuides?: PhotoGuide[]; notice?: string; isBodyRejected?: boolean }
+  | { ok: true; draft: Draft; thumbnail?: Thumbnail; infoCards?: InfoCard[]; photoGuides?: PhotoGuide[]; imageDescs?: ImageDescs; notice?: string; isBodyRejected?: boolean }
   | { ok: false; error: string; detail?: string };
 
 /** full: 전체 기준으로 검수, issues: 검증에 걸린 항목만 보완 */
