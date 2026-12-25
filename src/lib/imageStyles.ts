@@ -90,12 +90,12 @@ function peopleRule(description: string): string {
 type Subject = "tile" | "hood" | "cooktop" | "fixture" | "doorlock" | "other";
 
 const SUBJECT_WORDS: [Subject, RegExp][] = [
-  ["tile", /타일|줄눈|타진|모르타르|몰탈/],
+  ["tile", /타일|줄눈|메지|타진|모르타르|몰탈|포세린|도기질|자기질/],
   ["hood", /후드|덕트|환풍/],
   ["cooktop", /인덕션|하이라이트|가스\s*(?:레인지|렌지)|쿡탑|화구/],
   ["fixture", /변기|세면대|수전|도기|욕조|샤워기/],
   // 타일 글 안에서도 이런 물건을 담는 장면에는 타일 묘사와 규칙을 넣지 않는다.
-  ["other", /호스|배관|세탁기|건조기|냉장고|식기세척기|에어컨|정수기|보일러|벽지|장판|마루/],
+  ["other", /호스|배관|세탁기|건조기|냉장고|식기세척기|에어컨|정수기|보일러|벽지|장판|마루|건조대|액자|레일/],
 ];
 
 /** 장면 설명에 적힌 품목을 먼저 보고, 없을 때만 글 주제로 정한다. 타일이 아닌 장면에 타일 묘사가 섞이지 않게 한다. */
@@ -150,22 +150,24 @@ function tileScene(text: string): SubjectScene {
   };
 }
 
-const STONE = /대리석|화강석|석재|세라믹|포세린/;
+const STONE = /대리석|화강석|석재|세라믹/;
+
+const hasItem = (text: string) => SUBJECT_WORDS.some(([, words]) => words.test(text));
 
 /** 타일·석재·세라믹처럼 휘지 않는 자재를 담는 장면인지. 가전, 도기, 호스, 도어락 장면은 아니다. */
 export function isRigidScene(brandId: BrandId, topic: string, description: string): boolean {
   const subject = subjectOf(brandId, topic, description);
-  return subject === "tile" || (subject === "other" && (STONE.test(description) || (STONE.test(topic) && !SUBJECT_WORDS.some(([, words]) => words.test(description)))));
+  return subject === "tile" || (subject === "other" && !hasItem(description) && (STONE.test(description) || (STONE.test(topic) && !hasItem(topic))));
 }
 
-const FLAT_STEP = "평평한 판 형태의 단차와 틈";
+const FLAT_STEP = "평평한 직사각 판의 미세한 모서리 단차와 어두운 틈";
 /** 곡면으로 그리기 쉬운 말과 바꿔 쓸 말. 긴 형태부터 찾는다. */
 const LIFTED_WORDS: [RegExp, string][] = [
-  [/(?:들뜨|부풀어\s*오르|부푸|솟아\s*오르|솟구치|솟)는/g, "평평한 판 그대로 단차와 틈이 생기는"],
-  [/들뜬|배부른|배불뚝한|부풀어\s*오른|부푼|솟아\s*오른|솟구친|솟은|볼록한|불룩한/g, "평평한 판 그대로 단차와 틈이 생긴"],
-  [/들떴|부풀어\s*올랐|부풀었|솟아\s*올랐|솟았/g, "평평한 판 그대로 단차와 틈이 생겼"],
+  [/(?:들뜨|부풀어\s*오르|부푸|솟아\s*오르|솟구치|솟)는/g, "평평한 직사각 판 그대로 미세한 모서리 단차와 어두운 틈이 생기는"],
+  [/들뜬|배부른|배불뚝한|부풀어\s*오른|부푼|솟아\s*오른|솟구친|솟은|볼록한|불룩한|휘어진|구부러진|꺾인/g, "평평한 직사각 판 그대로 미세한 모서리 단차와 어두운 틈이 생긴"],
+  [/들떴|부풀어\s*올랐|부풀었|솟아\s*올랐|솟았/g, "평평한 직사각 판 그대로 미세한 모서리 단차와 어두운 틈이 생겼"],
   [/들뜸|들뜨기|배부름|배불뚝이?|부풀어\s*오름|부풀음|부풂|부풀기|솟아\s*오름|솟구침|솟음/g, FLAT_STEP],
-  [/들떠|부풀어\s*올라|부풀어|솟아\s*올라|솟아|볼록하게|불룩하게/g, "평평한 판 그대로 단차와 틈이 생겨"],
+  [/들떠|부풀어\s*올라|부풀어|솟아\s*올라|솟아|볼록하게|불룩하게/g, "평평한 직사각 판 그대로 미세한 모서리 단차와 어두운 틈이 생겨"],
 ];
 export const flattenLifted = (text: string) => LIFTED_WORDS.reduce((t, [pattern, to]) => t.replace(pattern, to), text);
 
@@ -174,13 +176,13 @@ const RIGID_RULE = `
 
 [자재 물리 규칙]
 - Every ceramic, porcelain or stone tile must remain completely rigid, stiff, and flat — never curved, bowed, bent, folded, creased, warped, or tented like sheet metal, drywall, vinyl, or cardboard.
-- Show hollow or lifted tiles strictly as flat rigid rectangular slabs with subtle stepped edge lippage (one flat edge protruding slightly outward by a few millimeters), a dark narrow shadow gap along the open perimeter seam, cracked or missing straight grout lines, or clean straight-edge brittle fracture cracks — NOT bulging curves or arched mounds.`;
+- Show hollow or lifted tiles strictly as flat rigid rectangular slabs with subtle stepped edge lippage (one flat edge protruding slightly outward by about 3–5mm), a narrow dark shadow gap along the open perimeter seam, cracked or missing straight grout lines, or clean straight-edge brittle fracture cracks — NOT bulging curves, sharp V-folds, or arched mounds.`;
 const LIFTED_NOTE = `
 - In this scene, the described defect means flat rigid slabs with a small height step and a narrow gap between neighboring tiles. The tile faces themselves stay perfectly planar.`;
 
 function damageRule(isTile: boolean): string {
   return isTile
-    ? `- 증상은 실제 생활에서 흔히 보는 정도로 절제해서 표현한다. 머리카락처럼 가는 실금 한두 줄, 줄눈이 살짝 벌어진 틈, 평평한 판의 한 변이 옆 타일보다 몇 밀리미터 튀어나온 단차 정도다. 주변 타일은 멀쩡하다.
+    ? `- 증상은 실제 생활에서 흔히 보는 정도로 절제해서 표현한다. 머리카락처럼 가는 실금 한두 줄, 줄눈이 살짝 벌어진 틈, 평평한 판의 한 변이 옆 타일보다 3~5밀리미터쯤 튀어나온 단차 정도다. 주변 타일은 멀쩡하다.
 - 한 점에서 거미줄처럼 퍼지는 균열, 산산조각, 크게 뜯겨 나간 구멍, 흩어진 파편은 나오지 않는다.`
     : `- 증상은 실제 생활에서 흔히 보는 정도로 절제해서 표현한다. 옅은 긁힘, 가벼운 변색, 살짝 벌어진 이음새 정도다. 주변은 멀쩡하다.
 - 심하게 부서지거나 찌그러진 모습, 거미줄처럼 퍼지는 균열, 큰 구멍, 흩어진 파편, 불꽃이나 연기는 나오지 않는다.`;

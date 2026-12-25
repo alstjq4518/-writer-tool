@@ -24,14 +24,14 @@ export const SPLIT_RECT: Rect = { x: 0, y: 0, w: S, h: SPLIT_TOP };
 export const backgroundRect = (info: InfoThumbnail, target: Target): Rect =>
   info.layout === "split" ? SPLIT_RECT : TARGET_RECTS[target];
 
-type SplitStyle = { box: string; badge: string; bar: string; ink: string; name: string; radius: number };
+type SplitStyle = { box: string; badge: string; bar: string; ink: string; radius: number };
 
 /** 같은 하단 분리형이라도 업체끼리 겹쳐 보이지 않게 상자, 배지, 세로줄을 나눈다. */
 const SPLIT_STYLES: Record<BrandId, SplitStyle> = {
-  danil: { box: "#FAF7F2", badge: "#2F5D50", bar: "#D98254", ink: "#1F2D27", name: "#2F5D50", radius: 29 },
-  chaeum: { box: "#FFFFFF", badge: "#0F6F73", bar: "#F08A24", ink: "#2B2F33", name: "#0F6F73", radius: 16 },
-  kevin: { box: "#E6ECE3", badge: "#6B4A32", bar: "#2F6B4F", ink: "#2A211B", name: "#6B4A32", radius: 8 },
-  doorlockhero: { box: "#0F2244", badge: "#2B63E6", bar: "#5CC8FF", ink: "#FFFFFF", name: "#A9D8FF", radius: 3 },
+  danil: { box: "#FAF7F2", badge: "#2F5D50", bar: "#D98254", ink: "#1F2D27", radius: 29 },
+  chaeum: { box: "#FFFFFF", badge: "#0F6F73", bar: "#F08A24", ink: "#2B2F33", radius: 16 },
+  kevin: { box: "#E6ECE3", badge: "#6B4A32", bar: "#2F6B4F", ink: "#2A211B", radius: 8 },
+  doorlockhero: { box: "#0F2244", badge: "#2B63E6", bar: "#5CC8FF", ink: "#FFFFFF", radius: 3 },
 };
 
 type OverlayStyle = {
@@ -110,8 +110,8 @@ function fitOne(ctx: Ctx, text: string, font: FontOf, size: number, maxWidth: nu
   }
 }
 
-function drawSplit(ctx: Ctx, brandId: BrandId, text: Thumbnail, brandName: string, weight: (n: number) => FontOf) {
-  const { box, badge, bar, ink, name, radius } = SPLIT_STYLES[brandId];
+function drawSplit(ctx: Ctx, brandId: BrandId, text: Thumbnail, weight: (n: number) => FontOf) {
+  const { box, badge, bar, ink, radius } = SPLIT_STYLES[brandId];
   const [x, right] = [88, S - 48];
   ctx.fillStyle = box;
   ctx.fillRect(0, SPLIT_TOP, S, S - SPLIT_TOP);
@@ -119,8 +119,7 @@ function drawSplit(ctx: Ctx, brandId: BrandId, text: Thumbnail, brandName: strin
   ctx.fillRect(0, SPLIT_TOP, S, 2);
 
   const [rowTop, rowHeight] = [SPLIT_TOP + 32, 58];
-  const nameFit = brandName ? fitOne(ctx, brandName, weight(700), 27, 220) : null;
-  const available = right - x - (nameFit ? nameFit.width + 24 : 0);
+  const available = right - x;
   const tags = text.tags.map((t) => t.trim()).filter(Boolean);
   let size = 32;
   const tagWidth = (tag: string, s: number) => {
@@ -140,17 +139,10 @@ function drawSplit(ctx: Ctx, brandId: BrandId, text: Thumbnail, brandName: strin
     ctx.fillText(tag, left + size * 0.7, rowTop + rowHeight / 2 + 1);
     left += width + 12;
   }
-  if (nameFit) {
-    ctx.textAlign = "right";
-    ctx.font = weight(700)(nameFit.size);
-    ctx.fillStyle = name;
-    ctx.fillText(brandName, right, rowTop + rowHeight / 2 + 1);
-    ctx.textAlign = "left";
-  }
 
   const lines = [text.titleLine1, text.titleLine2].map((l) => l.trim()).filter(Boolean);
   if (!lines.length) return;
-  const [areaTop, areaBottom] = [tags.length || nameFit ? rowTop + rowHeight + 14 : SPLIT_TOP + 28, S - 26];
+  const [areaTop, areaBottom] = [tags.length ? rowTop + rowHeight + 14 : SPLIT_TOP + 28, S - 26];
   const title = fitTitle(ctx, lines, weight(800), { w: right - x, h: areaBottom - areaTop, size: 98, soft: 58, leading: 1.2 });
   const height = title.lines.length * title.lineHeight;
   const top = areaTop + (areaBottom - areaTop - height) / 2;
@@ -300,7 +292,6 @@ function drawOverlay(ctx: Ctx, brandId: BrandId, text: Thumbnail, info: InfoThum
 
 type Options = {
   family: string;
-  showBrand: boolean;
   adjusts: Partial<Record<Target, PhotoAdjust>>;
   /** 사진 대신 브랜드 배경을 깐다. */
   solid: boolean;
@@ -312,7 +303,7 @@ export function drawInfoThumbnail(
   text: Thumbnail,
   info: InfoThumbnail,
   backgrounds: Backgrounds,
-  { family, showBrand, adjusts, solid }: Options
+  { family, adjusts, solid }: Options
 ) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -330,7 +321,7 @@ export function drawInfoThumbnail(
     if (solid) drawPattern(ctx, { ...preset, thumbnail: { ...preset.thumbnail, layout: "creamBand" } }, rect);
     else drawPhoto(ctx, backgrounds[target] ?? null, rect, adjusts[target] ?? DEFAULT_ADJUST);
   }
-  if (info.layout === "split") drawSplit(ctx, brandId, text, showBrand ? preset.name : "", weight);
+  if (info.layout === "split") drawSplit(ctx, brandId, text, weight);
   else drawOverlay(ctx, brandId, text, info, weight);
   ctx.restore();
 }

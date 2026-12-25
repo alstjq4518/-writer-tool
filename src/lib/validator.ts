@@ -60,9 +60,9 @@ import {
 import { findTip } from "../config/extraTips";
 import { areaOrder, hasVisitRegion, isNewInstall, isNotEntranceDoor, visitBase } from "./variation";
 import { INFO_PHOTO_COUNT, SLOT_TAG } from "./slotTags";
-import { brandKeyOf, omitsCta } from "./dynamicCombo";
+import { brandKeyOf } from "./dynamicCombo";
 import { BRAND_CONFIGS, COMMON_BANNED_PHRASES, checkBrandOutputRules } from "./dynamicPrompts";
-import { infoTermIssues, promoSentences, siteShots, unmarkedQuestions } from "./infoRules";
+import { infoTermIssues, hasCompanyName, isPromoTag, promoSentences, siteShots, unmarkedQuestions } from "./infoRules";
 import { UNIT_PATTERN, publicLocation, stripRegionSuffix } from "./location";
 
 export type Severity = "ERROR" | "WARNING" | "INFO";
@@ -240,9 +240,8 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
   if (ctx.mode === "info" && ctx.warmup && brand) {
     for (const field of fields) {
       const found = findAll(texts[field], REGION_PATTERN);
-      if (texts[field].includes(brand.name)) found.push(brand.name);
       if (found.length) {
-        add("WARNING", field, `워밍업 정보성 글에 지역명·업체명: ${found.join(", ")}`, "지역명과 업체명을 빼고 문장을 자연스럽게 잇기");
+        add("WARNING", field, `워밍업 정보성 글에 지역명: ${found.join(", ")}`, "지역명을 빼고 문장을 자연스럽게 잇기");
       }
     }
   }
@@ -266,9 +265,11 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
   }
 
   if (ctx.mode === "info") {
-    if (brand && texts.hashtags.includes(brand.name)) {
-      add("WARNING", "hashtags", `정보성 글 해시태그에 업체명: ${brand.name}`, "품목·증상 태그로 바꾸기");
+    const promoTags = draft.hashtags.filter(isPromoTag);
+    if (promoTags.length) {
+      add("ERROR", "hashtags", `정보성 글 해시태그에 업체명·홍보 문구: ${promoTags.join(", ")}`, "품목·증상 태그로 바꾸기");
     }
+    if (hasCompanyName(draft.title)) add("WARNING", "title", "정보성 글 제목에 업체명이 있음", "제목을 직접 고치기", true);
     for (const { message, fix } of infoTermIssues(plainBody, ctx)) add("WARNING", "body", message, fix);
     const questions = unmarkedQuestions(draft.body);
     if (questions.length) {
@@ -285,8 +286,14 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
 
   // 2. CTA
   const bodyCta =
-    ctx.mode === "info" ? promoSentences(draft.body, ctx).map((s) => s.trim().slice(0, 40)) : findAll(plainBody, CTA_PATTERN);
-  if (ctx.warmup) {
+    ctx.mode === "info" ? promoSentences(draft.body).map((s) => s.trim().slice(0, 40)) : findAll(plainBody, CTA_PATTERN);
+  if (ctx.mode === "info") {
+    // 정보성 글은 워밍업과 상관없이 유도 멘트와 홍보 문장을 두지 않는다.
+    if (draft.ctaLine.trim()) add("ERROR", "ctaLine", "정보성 글인데 유도 멘트가 있음", "ctaLine을 빈 문자열로 비우기");
+    if (bodyCta.length) {
+      add("ERROR", "body", `본문에 업체명이나 홍보·문의 유도 문장이 섞임: "${bodyCta.join('", "')}"`, "그 문장을 지우거나 업체와 무관한 정보로 바꾸고, 마무리는 점검 기준이나 안전 주의 1~2줄로 맺기");
+    }
+  } else if (ctx.warmup) {
     const farewellCta = findAll(draft.farewell, CTA_PATTERN);
     if (farewellCta.length) {
       add("ERROR", "farewell", `워밍업 모드 끝인사에 CTA 누출: "${farewellCta.join('", "')}"`, "끝인사를 직접 고치거나 다른 문구로 바꾸기");
@@ -298,15 +305,13 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
       add("ERROR", "body", `워밍업 모드 본문에 CTA 누출: "${bodyCta.join('", "')}"`, "문의·링크·사진 전달 유도 문장을 삭제");
     }
   } else {
-    if (omitsCta(ctx)) {
-      if (draft.ctaLine.trim()) add("WARNING", "ctaLine", "정보성 글인데 유도 멘트가 있음", "ctaLine을 빈 문자열로 비우기");
-    } else if (!draft.ctaLine.trim()) {
+    if (!draft.ctaLine.trim()) {
       add("WARNING", "ctaLine", "링크 유도 멘트(ctaLine)가 비어 있음", "업체 링크 유도 지침에 맞는 1줄 작성");
     } else if (draft.ctaLine.trim().includes("\n")) {
       add("WARNING", "ctaLine", "링크 유도 멘트가 1줄이 아님", "1줄로 줄이기");
     }
     if (bodyCta.length) {
-      add("WARNING", "body", `본문에 ${ctx.mode === "info" ? "홍보·문의 유도 문장이" : "유도 멘트가"} 섞임: "${bodyCta.join('", "')}"`, ctx.mode === "info" ? "그 문장을 지우고, 마무리는 점검 기준이나 안전 주의 1~2줄로 맺기" : "유도 문장은 본문에서 빼고 ctaLine에만 두기");
+      add("WARNING", "body", `본문에 유도 멘트가 섞임: "${bodyCta.join('", "')}"`, "유도 문장은 본문에서 빼고 ctaLine에만 두기");
     }
   }
 

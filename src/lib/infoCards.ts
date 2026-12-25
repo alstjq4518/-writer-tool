@@ -1,5 +1,6 @@
 import type { VisualPreset } from "../config/brandVisualPresets";
 import type { InfoInput } from "../config/brands";
+import { cleanInfoText } from "./infoRules";
 import { redactPhoneNumbers } from "./validator";
 
 export const CARD_TEMPLATES = {
@@ -85,7 +86,7 @@ export function cardTexts(card: InfoCard): string[] {
 }
 
 const text = (value: unknown, max: number) =>
-  typeof value === "string" ? Array.from(redactPhoneNumbers(value).replace(/\s+/g, " ").trim()).slice(0, max).join("") : "";
+  typeof value === "string" ? Array.from(cleanInfoText(redactPhoneNumbers(value)).replace(/\s+/g, " ").trim()).slice(0, max).join("") : "";
 
 const objects = (value: unknown) =>
   (Array.isArray(value) ? value : []).filter((v): v is Record<string, unknown> => typeof v === "object" && v !== null);
@@ -110,7 +111,8 @@ export function parseCards(raw: unknown, max: number): { slot: number; card: Inf
       const card: InfoCard = {
         ...emptyCard(`ai-${index + 1}`),
         template,
-        title: text(v.title, 36),
+        // 업체명만 적힌 제목이라도 카드가 통째로 빠지지 않게 한다.
+        title: text(v.title, 36) || (typeof v.title === "string" && v.title.trim() ? "핵심 정리" : ""),
         subtitle: text(v.subtitle, 50),
         items: pad(items, ITEM_COUNT, ITEM_COUNT, emptyItem),
         leftHeader: text(v.leftHeader, 20),
@@ -162,7 +164,7 @@ export function infoCardRules(input: InfoInput): string {
   · compareTable: 두 가지 비교. leftHeader, rightHeader와 rows 3~5개(topic, left, right).
   · checkSteps: 확인 순서나 단계. items를 정확히 3개.
 - title 18자 이내, subtitle 26자 이내(없어도 됨), label 12자 이내, desc 28자 이내, topic 8자 이내, left·right 20자 이내, note 한 줄 요약 30자 이내(없어도 됨).
-- 카드 글은 문장보다 짧은 구로 씁니다. 번호는 프로그램이 그리므로 넣지 않습니다. 전화번호, 업체명, 가격을 쓰지 않습니다.
+- 카드 글은 문장보다 짧은 구로 씁니다. 번호는 프로그램이 그리므로 넣지 않습니다. 전화번호, 업체명, 가격, 상담·문의를 권하는 말을 쓰지 않습니다.
 
 `;
 }

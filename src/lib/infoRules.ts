@@ -1,4 +1,4 @@
-import { getBrand, type InfoInput } from "../config/brands";
+import { BRANDS, LEGACY_COMPANY_NAMES, type InfoInput } from "../config/brands";
 import { isTileContext } from "./bodyRules";
 import { ITEM_START, formatForMobile, splitSentences, unwrapMobile } from "./mobileFormat";
 import { SLOT_TAG } from "./slotTags";
@@ -21,21 +21,45 @@ const PROMO = new RegExp(
 /** 관리사무소나 제조사에 알아보라는 말은 업체 홍보가 아니라 필요한 안내다. */
 const OTHER_CONTACT = /관리\s*(?:사무소|실|주체)|제조사|서비스\s*센터|고객\s*센터|도시가스|가스\s*(?:공사|회사)|소방|임대인|집주인|판매처|구매처|시공\s*업체/;
 
-const isPromo = (sentence: string, brandName: string) =>
-  sentence.includes(brandName) ||
+/** 등록된 모든 업체명과 옛 상호. "단일 홈솔루션"처럼 띄어 써도 찾는다. */
+const COMPANY = [...BRANDS.map((b) => b.name), ...LEGACY_COMPANY_NAMES]
+  .sort((a, b) => b.length - a.length)
+  .map((name) => Array.from(name.replace(/\s/g, "")).join("\\s*"))
+  .join("|");
+const COMPANY_NAME = new RegExp(COMPANY);
+export const hasCompanyName = (text: string) => COMPANY_NAME.test(text);
+
+const isPromo = (sentence: string) =>
+  hasCompanyName(sentence) ||
   (!OTHER_CONTACT.test(sentence) && (PROMO.test(sentence) || sentence.search(CTA_PATTERN) >= 0));
 
 const isTag = (block: string) => block.replace(SLOT_TAG, "").trim() === "";
 const isHeading = (block: string) => !isTag(block) && !ITEM_START.test(block) && block.length <= 40 && !/[.!?…:,]["”’)]*$/.test(block);
 const blocksOf = (body: string) => unwrapMobile(body).split(/\n\s*\n/).filter(Boolean);
-const brandNameOf = (input: InfoInput) => getBrand(input.brandId)?.name ?? "\n";
 
 /** 정보성 본문에 섞인 홍보·문의 유도 문장 */
-export const promoSentences = (body: string, input: InfoInput): string[] =>
+export const promoSentences = (body: string): string[] =>
   blocksOf(body)
     .filter((b) => !isTag(b))
     .flatMap(splitSentences)
-    .filter((s) => isPromo(s, brandNameOf(input)));
+    .filter(isPromo);
+
+/** 문장이 아니라 짧은 구로 적는 해시태그, 카드, 썸네일의 홍보 문구 */
+const SHORT_PROMO = /무료\s*(?:상담|견적|출장|점검|방문)|(?:상담|문의|견적|예약)\s*(?:환영|가능|신청|전화|문의)|(?:전화|카톡|빠른|친절|방문|견적)\s*(?:상담|문의)|출장\s*(?:가능|교체|시공|설치|수리)|당일\s*(?:출장|방문)/;
+const TAG_PROMO = /상담|문의|예약|출장|견적|업체|잘하는\s*곳|최저가|할인/;
+export const isPromoText = (text: string) => splitSentences(text).some(isPromo) || SHORT_PROMO.test(text);
+export const isPromoTag = (tag: string) => hasCompanyName(tag) || TAG_PROMO.test(tag);
+
+const NAME_WITH_JOSA = new RegExp(`(?:${COMPANY})(?:에서는|에서|에게|의|은|는|이|가|와|과)?(?=\\s|[|·,.!?]|$)|(?:${COMPANY})`, "g");
+/** 설명 카드 문구에서 업체명을 빼고, 홍보·문의 유도 문장은 통째로 지운다. */
+export function cleanInfoText(text: string): string {
+  if (!isPromoText(text)) return text;
+  return splitSentences(text.replace(NAME_WITH_JOSA, ""))
+    .filter((s) => !isPromoText(s))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .replace(/^[\s|·,]+|[\s|·,]+$/g, "");
+}
 
 /** "왜 들뜰까"처럼 묻는 말로 끝나는데 물음표가 없는 소제목 */
 const QUESTION = /(?:나요|까요?|[인은는한된던른운]가요?|(?:야|왜|어떻게)\s*하나|(?:무엇|뭘|왜|언제|어디)일?까?요?)$/;
@@ -94,28 +118,32 @@ export function infoTermIssues(text: string, input: InfoInput): { message: strin
   return issues;
 }
 
-/** 마무리로 보는 끝 문단 수 */
-const CLOSING_BLOCKS = 3;
-
 /**
- * 정보성 본문의 후처리. 전화번호가 든 문장은 어디서든, 홍보·문의 유도 문장은 마무리에서 지운다.
- * 본문 중간의 유도 문장은 지우면 앞뒤가 끊길 수 있어 검수 경고로 넘긴다.
+ * 정보성 본문의 후처리. 전화번호, 업체명, 홍보·문의 유도가 든 문장은 어디에 있든 지운다.
+ * 번호 목록의 항목은 지우면 번호가 끊기므로 남겨 두고 검수 오류로 넘긴다.
  */
 export function cleanInfoBody(body: string, input: InfoInput): string {
   const blocks = blocksOf(fixInfoTerms(body, input));
-  const texts = blocks.flatMap((b, i) => (isTag(b) ? [] : [i]));
-  const closingFrom = texts.at(-CLOSING_BLOCKS) ?? 0;
-  const name = brandNameOf(input);
-  const kept = blocks.flatMap((block, i) => {
-    if (isTag(block)) return [block];
+  const lastText = blocks.findLastIndex((b) => !isTag(b));
+  /** 내용이 통째로 지워진 문단 바로 앞의 소제목 */
+  const emptied = new Set<number>();
+  const cleaned = blocks.map((block, i) => {
+    if (isTag(block)) return block;
+    const isItem = ITEM_START.test(block) && i !== lastText;
     const text = splitSentences(block)
-      .filter((s) => !hasPhone(s) && !(i >= closingFrom && isPromo(s, name)))
+      .filter((s) => !hasPhone(s) && (isItem || !isPromo(s)))
       .join(" ");
-    return text ? [isHeading(text) && QUESTION.test(text) ? `${text}?` : text] : [];
+    return isHeading(text) && QUESTION.test(text) ? `${text}?` : text;
   });
-  // 유도 문장만 있던 마지막 소제목은 내용이 없으므로 함께 뺀다.
-  const last = kept.findLastIndex((b) => !isTag(b));
-  if (last >= 0 && last === kept.length - 1 && kept.length < blocks.length && (isHeading(kept[last]) || /^[^.!]{1,40}\?$/.test(kept[last]))) kept.pop();
+  const isTitle = (b: string) => isHeading(b) || /^[^.!\n]{1,40}\?$/.test(b);
+  blocks.forEach((block, i) => {
+    if (isTag(block) || !isTitle(block)) return;
+    // 소제목 아래 문단이 모두 지워졌으면 소제목도 내용이 없다.
+    const next = blocks.findIndex((b, n) => n > i && !isTag(b) && isTitle(b));
+    const below = blocks.map((_, n) => n).filter((n) => n > i && (next < 0 || n < next) && !isTag(blocks[n]));
+    if (below.length && below.every((n) => !cleaned[n])) emptied.add(i);
+  });
+  const kept = cleaned.filter((b, i) => b && !emptied.has(i));
   return kept.some((b) => !isTag(b)) ? formatForMobile(kept.join("\n\n")) : body;
 }
 
@@ -129,7 +157,7 @@ export function infoRules(input: InfoInput): string {
       ? '균열·들뜸 상태, 타진봉으로 두드려 보기, 줄자로 규격 재기, 테이프로 임시 고정, 타일과 줄눈재 같은 자재 확인. 예: [사진1: 솟아오른 바닥 타일 상태], [사진2: 타진봉으로 들뜸을 확인하는 모습], [사진3: 줄자로 타일 규격을 재는 모습]'
       : '해당 부위의 현재 상태, 스스로 눈으로 점검하기, 줄자로 치수 재기, 제품 규격 표시나 부속 확인. 예: [사진1: 상판과 화구 전반 상태], [사진2: 줄자로 타공 폭을 재는 모습], [사진3: 제품 규격 표시 확인]';
   return `[정보성 글 전용 규칙]
-- 홍보 없는 순수 정보 글입니다. 본문, 소제목, 해시태그, 썸네일에 업체명, 업체 소개, 전화번호, 상담·문의·방문 안내, 링크나 사진 전달을 권하는 말을 쓰지 않습니다. 업체 정보는 말투와 전문 분야를 맞추는 데만 씁니다.
+- 홍보 없는 순수 정보 글입니다. 본문, 소제목, ctaLine, 해시태그, 썸네일, 설명 카드에 업체명, 업체 소개, 전화번호, 상담·문의·방문 안내, 링크나 사진 전달을 권하는 말을 쓰지 않습니다. 업체 정보는 말투와 전문 분야를 맞추는 데만 씁니다.
 - "편한 시기에 물어보세요", "친절히 짚어드릴게요", "연락 주세요", "상담 가능합니다"처럼 업체가 도와주겠다고 말하는 문장은 부드럽게 돌려서도 쓰지 않습니다. 관리사무소나 제조사에 확인하라는 안내는 필요할 때만 씁니다.
 - 본문은 독자가 바로 쓸 수 있는 핵심 요약 1~2줄(안전 주의나 점검 기준)로 담백하게 마치고, 그 뒤에는 아무 문장도 붙이지 않습니다.
 - 묻는 말로 된 소제목은 끝에 물음표를 붙입니다.${

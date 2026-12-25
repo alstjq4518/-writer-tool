@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { VisualPreset } from "@/config/brandVisualPresets";
-import { cardFileName, cardSize, drawInfoCard } from "@/lib/infoCardCanvas";
+import { infoFileName } from "@/lib/infoFileName";
+import { cardSize, drawInfoCard } from "@/lib/infoCardCanvas";
 import {
   CARD_ICONS,
   CARD_MAX,
@@ -30,7 +31,6 @@ const buttonClass =
   "rounded-md border border-slate-300 px-3 py-1.5 text-xs hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed";
 
 type Props = {
-  brandName: string;
   preset: VisualPreset;
   cards: InfoCard[];
   /** 카드별 문구 경고. cards와 순서가 같다. */
@@ -42,7 +42,7 @@ type Props = {
   onRemove: (index: number) => void;
 };
 
-export default function InfoCardMaker({ brandName, preset, cards, issues, busy, onChange, onAdd, onRemove }: Props) {
+export default function InfoCardMaker({ preset, cards, issues, busy, onChange, onAdd, onRemove }: Props) {
   if (!cards.length) {
     return (
       <section className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4">
@@ -57,7 +57,6 @@ export default function InfoCardMaker({ brandName, preset, cards, issues, busy, 
       {cards.map((card, i) => (
         <CardEditor
           key={card.id}
-          brandName={brandName}
           preset={preset}
           card={card}
           number={i + 1}
@@ -74,8 +73,7 @@ export default function InfoCardMaker({ brandName, preset, cards, issues, busy, 
   );
 }
 
-function CardEditor({ brandName, preset, card, number, issues, busy, onChange, onRemove }: {
-  brandName: string;
+function CardEditor({ preset, card, number, issues, busy, onChange, onRemove }: {
   preset: VisualPreset;
   card: InfoCard;
   number: number;
@@ -115,7 +113,7 @@ function CardEditor({ brandName, preset, card, number, issues, busy, onChange, o
   const handleSave = async () => {
     setMessage("");
     try {
-      saveBlob(await toPng(), cardFileName(brandName, card, number));
+      saveBlob(await toPng(), infoFileName("card", "png", number));
     } catch {
       setMessage("이미지를 저장하지 못했습니다. 다시 시도해 주세요.");
     }

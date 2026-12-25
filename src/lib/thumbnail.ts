@@ -149,27 +149,29 @@ const OTHER_CITY = /(?<![가-힣])(?:서울|경기|화성|안양|의왕|군포|�
 const TARGET_CITY = new RegExp(`${REGION_PATTERN.source}(?:시(?![가-힣]))?(?:에서|의(?![가-힣]))?`, "g");
 const OTHER_DISTRICT = /(?<![가-힣])(?:동탄|병점|효행|만세|동안|만안|서초|강남|송파|동작|관악|강동)구(?:에서|의)?(?![가-힣])/g;
 
-/** 업체명과 지역명을 뺀 문구. 세 글자가 안 되는 동 이름은 일반 단어와 겹쳐 그대로 둔다. */
-export function hideNames(text: string): string {
+/** 등록된 모든 업체명을 뺀 문구. hidesRegion이면 지역명도 뺀다. 세 글자가 안 되는 동 이름은 일반 단어와 겹쳐 그대로 둔다. */
+export function hideNames(text: string, hidesRegion: boolean): string {
   const names = [...BRANDS.map((b) => b.name), ...LEGACY_COMPANY_NAMES].sort((a, b) => b.length - a.length);
   // "단일 홈솔루션"처럼 띄어 써도 찾는다.
-  return names
-    .reduce((t, name) => t.replace(new RegExp(Array.from(name.replace(/\s/g, "")).join("\\s*"), "g"), ""), text)
+  const unnamed = names
+    .reduce((t, name) => t.replace(new RegExp(Array.from(name.replace(/\s/g, "")).join("\\s*"), "g"), ""), text);
+  const tidy = (t: string) => t.replace(/\s+/g, " ").replace(/^[\s|·,]+|[\s|·,]+$/g, "");
+  if (!hidesRegion) return unnamed === text ? text : tidy(unnamed);
+  return tidy(unnamed
     .replace(TARGET_CITY, "")
     .replace(OTHER_CITY, "")
     .replace(OTHER_DISTRICT, "")
-    .replace(/(?<![가-힣\d])[가-힣]{2,4}\d?동(?:에서|의)?(?![가-힣])/g, (word) => (isKnownDong(word.replace(/(?:에서|의)$/, "")) ? "" : word))
-    .replace(/\s+/g, " ")
-    .replace(/^[\s|·,]+|[\s|·,]+$/g, "");
+    .replace(/(?<![가-힣\d])[가-힣]{2,4}\d?동(?:에서|의)?(?![가-힣])/g, (word) => (isKnownDong(word.replace(/(?:에서|의)$/, "")) ? "" : word)));
 }
 
-/** 워밍업 정보성 글의 썸네일에 실제로 그릴 문구 */
-export function hideThumbnailNames(text: Thumbnail): Thumbnail {
-  const next = { ...text, tags: text.tags.map(hideNames).filter(Boolean) };
-  for (const key of ["titleLine1", "titleLine2", "category", "title", "subtitle"] as const) next[key] = hideNames(text[key]);
+/** 정보성 글 썸네일에 실제로 그릴 문구. 업체명은 항상, 지역명은 워밍업일 때만 뺀다. */
+export function hideThumbnailNames(text: Thumbnail, hidesRegion: boolean): Thumbnail {
+  const hide = (value: string) => hideNames(value, hidesRegion);
+  const next = { ...text, tags: text.tags.map(hide).filter(Boolean) };
+  for (const key of ["titleLine1", "titleLine2", "category", "title", "subtitle"] as const) next[key] = hide(text[key]);
   if (text.info) {
     next.info = { ...text.info };
-    for (const key of INFO_KEYS) next.info[key] = hideNames(text.info[key]);
+    for (const key of INFO_KEYS) next.info[key] = hide(text.info[key]);
   }
   return next;
 }
@@ -306,10 +308,8 @@ export function resolveThumbnail(raw: unknown, input: GenerateInput, draft: Draf
   if (input.mode === "info") {
     [result.titleLine1, result.titleLine2] = infoTitle([result.titleLine1, result.titleLine2], input.topic);
     // 숨길 이름을 먼저 빼야 강조할 말이 사라지지 않는다.
-    result.info = resolveInfo(source, input, hidesBrandName(input) ? hideThumbnailNames(result) : result);
-  }
-  if (hidesBrandName(input)) {
-    return hideThumbnailNames(result);
+    result.info = resolveInfo(source, input, hideThumbnailNames(result, input.warmup));
+    return hideThumbnailNames(result, input.warmup);
   } else {
     // 업체명은 그릴 때 붙인다.
     result.title = result.title.replace(/\s*\|?\s*케빈홈픽스\s*$/, "");

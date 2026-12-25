@@ -1,5 +1,6 @@
 import { BRANDS, type BrandId } from "../config/brands";
 import { EXAGGERATION } from "./bodyRules";
+import { hasCompanyName, isPromoText } from "./infoRules";
 import { cardSlot, slotsIn } from "./slotTags";
 import { findThumbnailProblem } from "./thumbnail";
 import { REGION_PATTERN, type Severity } from "./validator";
@@ -12,6 +13,8 @@ type Context = {
   topic: string;
   /** 워밍업 정보성 글처럼 지역명과 업체명을 숨기는 글 */
   hidesBrand: boolean;
+  /** 정보성 글의 썸네일과 카드. 업체명과 홍보 문구가 있으면 저장하지 못하게 한다. */
+  isInfo?: boolean;
 };
 
 /** 철거 자체를 다루는 주제에서는 "철거"를 그대로 쓴다. */
@@ -39,9 +42,13 @@ export function checkImageText(texts: string[], ctx: Context): ImageIssue[] {
     for (const pattern of [EXAGGERATION, HARD_SELL]) {
       for (const [word] of text.matchAll(pattern)) add("WARNING", `과장·단정 표현: ${word}`);
     }
+    if (ctx.isInfo) {
+      if (hasCompanyName(text)) add("ERROR", "정보성 글에 업체명을 넣을 수 없습니다");
+      else if (isPromoText(text)) add("ERROR", `정보성 글에 상담·홍보 문구: ${text.trim().slice(0, 30)}`);
+    }
     if (ctx.hidesBrand) {
       for (const [word] of text.matchAll(REGION_PATTERN)) add("WARNING", `워밍업 정보성 글에 지역명: ${word}`);
-      if (brand && text.includes(brand.name)) add("WARNING", `워밍업 정보성 글에 업체명: ${brand.name}`);
+      if (!ctx.isInfo && brand && text.includes(brand.name)) add("WARNING", `워밍업 정보성 글에 업체명: ${brand.name}`);
     }
   }
   return issues;

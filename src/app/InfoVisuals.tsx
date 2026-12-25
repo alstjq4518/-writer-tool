@@ -25,12 +25,12 @@ type Props = {
   text: Thumbnail;
   onText: (text: Thumbnail) => void;
   issues: ImageIssue[];
-  /** 워밍업 정보성 글이라 업체명과 지역명을 숨기는지 */
-  hidesNames: boolean;
+  /** 워밍업 정보성 글이라 지역명까지 숨기는지. 업체명은 항상 숨긴다. */
+  hidesRegion: boolean;
 };
 
 /** 정보성 글의 썸네일과 본문 사진. 만든 사진을 썸네일 배경으로 바로 넘긴다. */
-export default function InfoVisuals({ accessCode, brand, topic, slots, busy, text, onText, issues, hidesNames }: Props) {
+export default function InfoVisuals({ accessCode, brand, topic, slots, busy, text, onText, issues, hidesRegion }: Props) {
   const images = useInfoImages({ accessCode, brandId: brand.id, topic });
   const [picks, setPicks] = useState<Partial<Record<Target, Pick>>>({});
   const [adjusts, setAdjusts] = useState<Partial<Record<Target, PhotoAdjust>>>({});
@@ -67,7 +67,7 @@ export default function InfoVisuals({ accessCode, brand, topic, slots, busy, tex
         text={text}
         onText={onText}
         issues={issues}
-        hidesNames={hidesNames}
+        hidesRegion={hidesRegion}
         busy={busy}
         slots={slots}
         images={images}

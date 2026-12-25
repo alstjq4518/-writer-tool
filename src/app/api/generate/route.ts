@@ -19,7 +19,7 @@ import { omitsCta, toCombo } from "@/lib/dynamicCombo";
 import { buildDraftPrompt, buildReviewPrompt, type Prompt } from "@/lib/promptBuilder";
 import { toStyle } from "@/lib/variation";
 import { INFO_CARD_SCHEMA, parseCards } from "@/lib/infoCards";
-import { cleanInfoBody, fixInfoTerms } from "@/lib/infoRules";
+import { cleanInfoBody, fixInfoTerms, isPromoTag } from "@/lib/infoRules";
 import { keepSlots, normalizeSlots } from "@/lib/slotTags";
 import { resolveThumbnail, thumbnailSchema } from "@/lib/thumbnail";
 import { TYPOS, farewell, fixTileTerms, keepCompare, placeCompare, replaceRepairTags, stripTail } from "@/lib/bodyRules";
@@ -439,7 +439,7 @@ export async function POST(req: NextRequest) {
         hashtags: replaceRepairTags(touched.has("hashtags") && fixed.hashtags.length ? fixed.hashtags : draft.hashtags, input.brandId),
       };
       if (input.mode === "field") merged.body = placeCompare(merged.body, input);
-      else merged.hashtags = merged.hashtags.map((t) => fixInfoTerms(t, input));
+      else merged.hashtags = merged.hashtags.filter((t) => !isPromoTag(t)).map((t) => fixInfoTerms(t, input));
       return NextResponse.json({
         draft: merged,
         isBodyRejected: regression !== null,
@@ -457,7 +457,7 @@ export async function POST(req: NextRequest) {
       draft.body = placeCompare(fixTileTerms(draft.body, input), input);
       draft.ctaLine = fixTileTerms(draft.ctaLine, input);
     }
-    if (input.mode === "info") draft.hashtags = draft.hashtags.map((t) => fixInfoTerms(t, input));
+    if (input.mode === "info") draft.hashtags = draft.hashtags.filter((t) => !isPromoTag(t)).map((t) => fixInfoTerms(t, input));
     // 썸네일과 카드에 찍히는 글자도 본문과 같은 용어로 맞춘다.
     const visualText = (value: unknown): unknown =>
       input.mode === "info" && value !== undefined ? JSON.parse(fixInfoTerms(JSON.stringify(value), input)) : value;

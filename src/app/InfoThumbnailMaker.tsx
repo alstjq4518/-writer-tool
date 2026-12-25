@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type DragEvent } from "react";
 import type { Brand } from "@/config/brands";
 import { checkImageText, type ImageIssue } from "@/lib/imageText";
 import { DESCRIPTION_MAX, IMAGE_NOTICE } from "@/lib/imageStyles";
+import { infoFileName } from "@/lib/infoFileName";
 import { backgroundRect, drawInfoThumbnail, emphasisMarks, loadInfoFont, type Backgrounds, type Target } from "@/lib/infoThumbnail";
 import type { PhotoSlot } from "@/lib/slotTags";
 import {
@@ -20,7 +21,6 @@ import {
   THUMBNAIL_SIZE,
   photoSlack,
   randomTone,
-  thumbnailFileName,
   trimPhoto,
   type PhotoAdjust,
   type PhotoSource,
@@ -47,7 +47,7 @@ type Props = {
   text: Thumbnail;
   onText: (text: Thumbnail) => void;
   issues: ImageIssue[];
-  hidesNames: boolean;
+  hidesRegion: boolean;
   busy: boolean;
   slots: PhotoSlot[];
   images: InfoImages;
@@ -67,25 +67,25 @@ const emptyInfo = (brand: Brand): InfoThumbnail => ({
 type Scene = {
   brand: Brand;
   text: Thumbnail;
-  hidesNames: boolean;
+  hidesRegion: boolean;
   backgrounds: Backgrounds;
   adjusts: Partial<Record<Target, PhotoAdjust>>;
   solid: boolean;
 };
 
-/** 글꼴을 먼저 받고, 숨길 이름을 뺀 문구로 그릴 준비를 한다. */
-async function prepare({ brand, text, hidesNames, backgrounds, adjusts, solid }: Scene) {
-  const shown = hidesNames ? hideThumbnailNames(text) : text;
-  const isLoaded = await loadInfoFont(FONT_FAMILY, [brand.name, ...infoThumbnailTexts(shown)].join(" "));
+/** 글꼴을 먼저 받고, 업체명과 숨길 지역명을 뺀 문구로 그릴 준비를 한다. */
+async function prepare({ brand, text, hidesRegion, backgrounds, adjusts, solid }: Scene) {
+  const shown = hideThumbnailNames(text, hidesRegion);
+  const isLoaded = await loadInfoFont(FONT_FAMILY, infoThumbnailTexts(shown).join(" "));
   const paint = (canvas: HTMLCanvasElement) =>
     drawInfoThumbnail(canvas, brand.id, shown, shown.info ?? emptyInfo(brand), backgrounds, {
-      family: FONT_FAMILY, showBrand: !hidesNames, adjusts, solid,
+      family: FONT_FAMILY, adjusts, solid,
     });
   return { isLoaded, paint };
 }
 
 export default function InfoThumbnailMaker(props: Props) {
-  const { brand, topic, text, onText, issues, hidesNames, busy, slots, images, picks, onPick, target, onSide, adjusts, onAdjust } = props;
+  const { brand, topic, text, onText, issues, hidesRegion, busy, slots, images, picks, onPick, target, onSide, adjusts, onAdjust } = props;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const requested = useRef(new Set<string>());
   /** 이미지 주소별로 캔버스에 그릴 준비가 끝난 사진 */
@@ -139,7 +139,7 @@ export default function InfoThumbnailMaker(props: Props) {
 
   useEffect(() => {
     let cancelled = false;
-    void prepare({ brand, text, hidesNames, backgrounds: { main, left, right }, adjusts, solid }).then(({ paint, isLoaded }) => {
+    void prepare({ brand, text, hidesRegion, backgrounds: { main, left, right }, adjusts, solid }).then(({ paint, isLoaded }) => {
       if (cancelled) return;
       if (canvasRef.current) paint(canvasRef.current);
       setFontFailed(!isLoaded);
@@ -147,7 +147,7 @@ export default function InfoThumbnailMaker(props: Props) {
     return () => {
       cancelled = true;
     };
-  }, [brand, text, hidesNames, main, left, right, adjusts, solid]);
+  }, [brand, text, hidesRegion, main, left, right, adjusts, solid]);
 
   const loadFile = (file: File | undefined) => {
     if (!file) return;
@@ -178,10 +178,10 @@ export default function InfoThumbnailMaker(props: Props) {
     if (!canvas || !canSave) return;
     setError("");
     // 방금 고친 문구까지 확실히 담기도록 저장 직전에 다시 그린다.
-    (await prepare({ brand, text, hidesNames, backgrounds: { main, left, right }, adjusts, solid })).paint(canvas);
+    (await prepare({ brand, text, hidesRegion, backgrounds: { main, left, right }, adjusts, solid })).paint(canvas);
     canvas.toBlob(
       (blob) => {
-        if (blob) saveBlob(blob, thumbnailFileName(brand.name, `${text.titleLine1}${text.titleLine2}`, extension));
+        if (blob) saveBlob(blob, infoFileName("thumb", extension));
         else setError("이미지를 저장하지 못했습니다. 다시 시도해 주세요.");
       },
       extension === "png" ? "image/png" : "image/jpeg",
@@ -208,7 +208,7 @@ export default function InfoThumbnailMaker(props: Props) {
     { key: "photoTemp", label: "색온도 (쿨톤 ↔ 웜톤)", min: -20, max: 20, step: 1, value: `${adjust.photoTemp > 0 ? "+" : ""}${adjust.photoTemp}`, enabled: true },
   ] as const;
 
-  const hidden = hidesNames && infoThumbnailTexts(text).join() !== infoThumbnailTexts(hideThumbnailNames(text)).join();
+  const hidden = infoThumbnailTexts(text).join() !== infoThumbnailTexts(hideThumbnailNames(text, hidesRegion)).join();
   const isEmphasized = emphasisMarks([text.titleLine1, text.titleLine2], info.emphasis).flat().some(Boolean);
   const made = slots.filter(({ n }) => images.shots[n]?.image);
   const field = (name: "badge" | "emphasis" | "leftLabel" | "rightLabel", title: string, max: number) => (
@@ -252,7 +252,7 @@ export default function InfoThumbnailMaker(props: Props) {
         aria-label={`${brand.name} 썸네일 미리보기`}
         className="mx-auto block aspect-square w-full max-w-md border border-slate-200"
       />
-      {hidden && <p className="text-xs text-slate-600">워밍업 모드라 업체명과 지역명은 그림에서 자동으로 뺐습니다.</p>}
+      {hidden && <p className="text-xs text-slate-600">{hidesRegion ? "업체명과 지역명은" : "업체명은"} 그림에서 자동으로 뺐습니다.</p>}
       {fontFailed && <p role="alert" className="text-xs text-amber-800">한글 글꼴을 받지 못해 다른 글꼴로 보일 수 있습니다. 저장하기 전에 새로고침해 주세요.</p>}
 
       <fieldset className="space-y-2 rounded-lg border border-slate-200 p-3">

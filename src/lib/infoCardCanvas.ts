@@ -214,9 +214,3 @@ export function drawInfoCard(canvas: HTMLCanvasElement, card: InfoCard, preset: 
   ctx.restore();
   return overflow;
 }
-
-/** `{브랜드}_{제목}_card{번호}.png` */
-export function cardFileName(brandName: string, card: InfoCard, number: number): string {
-  const slug = card.title.trim().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 30);
-  return `${brandName}_${slug || "설명카드"}_card${number}.png`;
-}

@@ -10,6 +10,7 @@ import {
   type ImageStyle,
 } from "@/lib/imageStyles";
 import type { PhotoSlot } from "@/lib/slotTags";
+import { infoFileName } from "@/lib/infoFileName";
 import ImageIssues from "./ImageIssues";
 import { saveBlob } from "./saveBlob";
 import type { InfoImages } from "./useInfoImages";
@@ -51,11 +52,6 @@ export default function InfoImageMaker({ brand, topic, slots, busy, images, onUs
     } catch {
       update(String(n), { note: "클립보드에 복사하지 못했습니다. 브라우저의 클립보드 권한을 확인하세요." });
     }
-  };
-
-  const save = (n: number, blob: Blob) => {
-    const slug = Array.from(topic.replace(/[^\p{L}\p{N}]/gu, "")).slice(0, 10).join("");
-    saveBlob(blob, `${brand.name}_${slug || "정보글"}_사진${n}.jpg`);
   };
 
   return (
@@ -151,7 +147,7 @@ export default function InfoImageMaker({ brand, topic, slots, busy, images, onUs
               <button
                 type="button"
                 disabled={!shot.image || isLoading || blocked || !!shot.error}
-                onClick={() => shot.image && save(n, shot.image.blob)}
+                onClick={() => shot.image && saveBlob(shot.image.blob, infoFileName("photo", "jpg", n))}
                 className={buttonClass}
               >
                 JPG 저장

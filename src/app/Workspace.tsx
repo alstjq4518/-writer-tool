@@ -216,12 +216,13 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     brandId: brand.id,
     topic: result ? `${result.draft.title}\n${result.input.mode === "info" ? result.input.topic : result.input.memo}` : "",
     hidesBrand: result ? hidesBrandName(result.input) : false,
+    isInfo: result?.input.mode === "info",
   };
-  // 정보성 글 썸네일은 글의 업체로 그리고, 숨길 이름을 뺀 뒤 실제로 찍히는 글자만 본다.
+  // 정보성 글 썸네일은 글의 업체로 그리고, 업체명과 숨길 지역명을 뺀 뒤 실제로 찍히는 글자만 본다.
   const thumbnailIssues = !result
     ? []
     : result.input.mode === "info"
-      ? checkImageText(infoThumbnailTexts(imageContext.hidesBrand ? hideThumbnailNames(result.thumbnail) : result.thumbnail), { ...imageContext, brandId: result.input.brandId })
+      ? checkImageText(infoThumbnailTexts(hideThumbnailNames(result.thumbnail, imageContext.hidesBrand)), { ...imageContext, brandId: result.input.brandId })
       : checkImageText(thumbnailTexts(result.thumbnail, brand.id, design), imageContext);
   const cardIssues = infoResult?.cards.map((c) => checkImageText(cardTexts(c), imageContext)) ?? [];
   const slotIssues = infoResult ? checkCardSlots(infoResult.draft.body, infoResult.cards.length, infoResult.input.cardCount) : [];
@@ -1072,15 +1073,17 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                     </div>
                   )}
 
-                  <label className="block text-sm font-semibold">
-                    <span className="mb-2 block">링크 카드용 유도 멘트</span>
-                    <input
-                      value={result.draft.ctaLine}
-                      onChange={(e) => editDraft({ ctaLine: e.target.value })}
-                      placeholder={result.input.mode === "info" ? "정보성 글이라 비워 둡니다" : result.input.warmup ? "워밍업 모드라 비워 둡니다" : ""}
-                      className={`${inputClass} font-normal`}
-                    />
-                  </label>
+                  {result.input.mode === "field" && (
+                    <label className="block text-sm font-semibold">
+                      <span className="mb-2 block">링크 카드용 유도 멘트</span>
+                      <input
+                        value={result.draft.ctaLine}
+                        onChange={(e) => editDraft({ ctaLine: e.target.value })}
+                        placeholder={result.input.warmup ? "워밍업 모드라 비워 둡니다" : ""}
+                        className={`${inputClass} font-normal`}
+                      />
+                    </label>
+                  )}
                   {result.input.mode === "field" && (
                     <div>
                       <div className="mb-2 flex items-center gap-2">
@@ -1150,7 +1153,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                       text={result.thumbnail}
                       onText={(thumbnail) => setResult((now) => now && { ...now, thumbnail })}
                       issues={thumbnailIssues}
-                      hidesNames={hidesBrandName(result.input)}
+                      hidesRegion={hidesBrandName(result.input)}
                     />
                   </div>
                 ) : (
@@ -1169,7 +1172,6 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                 {infoResult && (
                   <InfoCardMaker
                     key={`cards-${result.id}`}
-                    brandName={brand.name}
                     preset={getVisualPreset(brand.name)}
                     cards={infoResult.cards}
                     issues={cardIssues}
