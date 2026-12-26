@@ -63,6 +63,7 @@ import { INFO_PHOTO_COUNT, SLOT_TAG } from "./slotTags";
 import { brandKeyOf } from "./dynamicCombo";
 import { BRAND_CONFIGS, COMMON_BANNED_PHRASES, checkBrandOutputRules } from "./dynamicPrompts";
 import { infoTermIssues, hasCompanyName, isPromoTag, promoSentences, siteShots, unmarkedQuestions } from "./infoRules";
+import { openingIssues } from "./infoOpening";
 import { UNIT_PATTERN, publicLocation, stripRegionSuffix } from "./location";
 
 export type Severity = "ERROR" | "WARNING" | "INFO";
@@ -271,6 +272,7 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
     }
     if (hasCompanyName(draft.title)) add("WARNING", "title", "정보성 글 제목에 업체명이 있음", "제목을 직접 고치기", true);
     for (const { message, fix } of infoTermIssues(plainBody, ctx)) add("WARNING", "body", message, fix);
+    for (const { message, fix } of openingIssues(draft.body, ctx)) add("WARNING", "body", message, fix);
     const questions = unmarkedQuestions(draft.body);
     if (questions.length) {
       add("WARNING", "body", `물음표가 빠진 소제목: "${questions.join('", "')}"`, "소제목 끝에 '?'를 붙이기");

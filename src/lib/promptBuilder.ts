@@ -20,9 +20,10 @@ import { splitSentences, unwrapMobile } from "./mobileFormat";
 import { publicLocation } from "./location";
 import { infoCardRules } from "./infoCards";
 import { infoRules } from "./infoRules";
+import { openingRules } from "./infoOpening";
 import { imageDescRules } from "./imageDescs";
 import { INFO_PHOTO_COUNT } from "./slotTags";
-import { thumbnailRules } from "./thumbnail";
+import { hideNames, thumbnailRules } from "./thumbnail";
 import { COMPARE_POSITION, copiedPhrase, farewell, formalRuns, hasCompare, hasGrinding, isTileContext, monotonousEndings, orderedPhotos, photoPhases, titleSpaces } from "./bodyRules";
 import { findTip } from "../config/extraTips";
 import { brandKeyOf, omitsCta } from "./dynamicCombo";
@@ -167,6 +168,9 @@ function siteRules(input: FieldInput): string {
   }`;
 }
 
+/** 정보성 글 프롬프트에 넣을 메모. 업체명은 항상, 지역명은 워밍업일 때 뺀다. 앞쪽에 쓰이는 만큼 넣기 전에 지운다. */
+const memoFor = (text: string, input: InfoInput) => hideNames(text, input.warmup);
+
 /** 정보성 글의 동적 프롬프트. 사진 태그, 출력 형식, 사실 원칙은 기존 규칙이 우선한다. 조합이 없으면 빈 문자열 */
 function dynamicSection(input: GenerateInput): string {
   if (input.mode !== "info" || !input.combo) return "";
@@ -174,7 +178,7 @@ function dynamicSection(input: GenerateInput): string {
     brandKey: brandKeyOf(input.brandId),
     keyword: input.keyword || input.topic,
     region: input.region,
-    siteFact: input.siteFact,
+    siteFact: memoFor(input.siteFact, input),
     combo: input.combo,
   });
   return `${prompt}
@@ -185,7 +189,7 @@ function dynamicSection(input: GenerateInput): string {
 - ${
     input.siteFact
       ? "이번 현장 고유 사실은 적힌 내용만 실제 있었던 일로 씁니다. 거기에 없는 원인, 수치, 고객의 말, 결과는 덧붙이지 않습니다."
-      : "현장 메모가 없으므로 상황은 \"예를 들어 ~라면\"처럼 가정임이 드러나게 씁니다. 고객 사연이나 질문으로 시작하는 구성도 실제 고객이 한 말처럼 쓰지 않습니다."
+      : "현장 메모가 없으므로 상황은 \"예를 들어 ~라면\"처럼 가정임이 드러나게 씁니다. 고객 사연이나 질문을 다루는 구성도 실제 고객이 한 말처럼 쓰지 않습니다."
   }
 - 비교표는 표 기호 없이 "1) 항목: 내용" 같은 줄 목록으로 씁니다.`;
 }
@@ -309,8 +313,8 @@ function inputSummary(input: GenerateInput): string {
 품목: ${item?.label ?? "(미입력)"}
 핵심 키워드: ${input.keyword || "(미입력)"}
 지역: ${input.region || "(미입력)"}
-현장 팁·주의사항: ${input.tip || "(미입력)"}
-이번 현장 고유 사실: ${input.siteFact || "(미입력)"}`;
+현장 팁·주의사항: ${memoFor(input.tip, input) || "(미입력)"}
+이번 현장 고유 사실: ${memoFor(input.siteFact, input) || "(미입력)"}`;
   }
   // 메모가 있으면 직접 채운 세부 항목만 덧붙인다.
   const facts = FACT_FIELDS.filter((f) => !input.memo || input.facts[f.key].trim())
@@ -338,13 +342,13 @@ ${brandSection(brand, dynamic !== "")}
 - 위 문체와 어미를 지키되, 작업 후기 말투는 정보를 설명하는 말투로 바꿔 씁니다.
 
 [글 구성]
-- 인사말과 자기소개 없이 ${dynamic ? "이번 글 자동 조합의 도입 방식으로" : "주제의 증상이나 상황으로"} 바로 시작합니다.
+- 인사말과 자기소개 없이 아래 [첫 문단과 메모 배치]대로 답부터 시작합니다.
 - ${dynamic ? "소제목 수는 이번 글 자동 조합의 구조를 따릅니다." : "주제에 맞는 소제목 2~4개로 나눕니다."} 소제목은 기호 없이 단독 줄에 씁니다.
 - ${dynamic ? '유형이나 구조에 목록·체크리스트가 필요하면 "1) " 형식으로 씁니다.' : '독자가 직접 확인할 수 있는 체크리스트 3~5개를 "1) " 형식으로 넣습니다.'}
 - ${
     input.tip
-      ? "입력된 현장 팁·주의사항을 본문에 자연스럽게 녹입니다."
-      : "이 주제에 맞는 실전 작업자 기준 체크 팁 1~2가지를 스스로 판단해 본문에 자연스럽게 녹입니다. 널리 통용되는 확인 방법만 씁니다."
+      ? "입력된 현장 팁·주의사항을 글 앞쪽에 먼저 씁니다."
+      : "이 주제에 맞는 실전 작업자 기준 체크 팁 1~2가지를 스스로 판단해 글 앞쪽에 씁니다. 널리 통용되는 확인 방법만 씁니다."
   }
 
 [본문]
@@ -352,9 +356,9 @@ ${brandSection(brand, dynamic !== "")}
 - ${
     input.keyword ? `핵심 키워드의 단어(${input.keyword.split(/\s+/).join(", ")})를` : "제목/주제의 주요 단어를"
   } 여러 문단에 자연스럽게 나눠 씁니다. 같은 문구를 통째로 반복하지 않습니다.
-- 1~2문장마다 문단을 끊고, 문단 사이는 빈 줄로 띄웁니다. 한 문장은 60자 안팎으로 짧게 씁니다.
+- 2~3문장인 첫 문단 말고는 1~2문장마다 문단을 끊고, 문단 사이는 빈 줄로 띄웁니다. 한 문장은 60자 안팎으로 짧게 씁니다.
 - 줄 길이는 프로그램이 맞추므로 문장 중간에서 줄을 바꾸지 않습니다. 소제목은 위아래를 빈 줄로 띄운 단독 줄에 쓰고 마침표를 붙이지 않습니다.
-- 같은 핵심 표현이나 뜻이 비슷한 문장을 연달아 쓰지 않습니다. 예: "줄눈재가 빈틈없이 채워져야"를 말만 바꿔 되풀이하지 않습니다. 이미 말한 내용은 다시 설명하지 말고 다음 단계나 다른 관리 포인트로 넘어갑니다.
+- 같은 핵심 표현이나 뜻이 비슷한 문장을 연달아 쓰지 않습니다. 예: "틈이 없어야 오래갑니다"를 말만 바꿔 되풀이하지 않습니다. 이미 말한 내용은 다시 설명하지 말고 다음 단계나 다른 관리 포인트로 넘어갑니다.
 - 이미지 자리는 대괄호 위치 태그로만 표시하고, 위아래를 빈 줄로 띄운 단독 줄에 씁니다.
 - [썸네일]은 본문 맨 첫 줄에 한 번. 사진은 [사진1: 설명]부터 [사진${INFO_PHOTO_COUNT}: 설명]까지 정확히 ${INFO_PHOTO_COUNT}개를, 도입 문단 뒤부터 마무리 앞까지 서로 다른 문단 뒤에 고르게 나눠 둡니다.
 - ${
@@ -370,6 +374,8 @@ ${brandSection(brand, dynamic !== "")}
 
 [해시태그]
 - 제목/주제의 품목·증상·상황 관련 ${LIMITS.hashtagMin}~${LIMITS.hashtagMax}개${input.region ? "(지역 포함)" : ""}. #으로 시작하고 띄어쓰기 없이 씁니다.
+
+${openingRules(input)}
 
 ${infoRules(input)}
 
@@ -494,7 +500,7 @@ export function buildReviewPrompt(input: GenerateInput, draft: Draft, issues: Is
 4. 구어, 방어적 표현, 과장. 예: "대충 덮지 않고", "마음 놓이고 편안한", "~실 때, 편하실 때"처럼 겹친 말, "확실하게 방지", "전혀 생기지 않도록".
 5. 입력에 없는 도구, 장비, 공법, 수치, 고객 대화, 후기. 있으면 지웁니다.
 6. 양생 시간, 보행 주의, 가벼운 당부가 여러 번 나오면 가장 알맞은 한 곳만 남기고 지웁니다.${input.mode === "field" ? " 사진 설명이 모두 같은 길이면 1~3문장으로 섞습니다." : ""} 같은 뜻을 되풀이한 문장과 어느 글에나 쓸 수 있는 추상적인 문장. 되풀이한 말은 처음 한 번만 남기고, 추상적인 말은 입력의 규격·조건으로 바꿉니다.
-7. ${input.mode === "field" ? "소제목, 도입 시작 방식, 지역 안내, [전후 비교 사진] 위치가 확정된 조합과 같은지. 사진 장면이 실제 시공 순서와 뒤바뀌지 않았는지, 마무리 순서와 해시태그가 아래 규칙과 맞는지." : dynamic ? "소제목 수, 도입, 마무리가 이번 글 자동 조합과 같은지." : "소제목 순서가 자연스러운지."}
+7. ${input.mode === "field" ? "소제목, 도입 시작 방식, 지역 안내, [전후 비교 사진] 위치가 확정된 조합과 같은지. 사진 장면이 실제 시공 순서와 뒤바뀌지 않았는지, 마무리 순서와 해시태그가 아래 규칙과 맞는지." : dynamic ? "소제목 수와 마무리가 이번 글 자동 조합과 같은지. 첫 문단이 아래 [첫 문단과 메모 배치]대로 답부터 시작하는지." : "소제목 순서가 자연스러운지. 첫 문단이 아래 [첫 문단과 메모 배치]대로 답부터 시작하는지."}
 8. 아래 "걸린 항목"을 모두 해결했는지.`
       : `[보완 범위] 이미 검수를 마친 원고입니다. 아래 "걸린 항목"만 고치고 나머지 문장은 그대로 둡니다.`;
 
@@ -514,7 +520,7 @@ ${input.mode === "field" ? `${fixedCombo(input)}\n\n` : ""}${dynamic ? `[원고�
 
 ${brandSection(brand, dynamic !== "")}${omitsCta(input) ? "" : `\n- 링크 유도 지침: ${ctaGuideOf(input, brand)}`}
 
-${input.mode === "field" ? `${siteRules(input)}\n\n${appealRules(input, brand, hasCompare(draft.body))}\n\n` : `${infoRules(input)}\n\n`}${commonRules(input)}`;
+${input.mode === "field" ? `${siteRules(input)}\n\n${appealRules(input, brand, hasCompare(draft.body))}\n\n` : `${openingRules(input)}\n\n${infoRules(input)}\n\n`}${commonRules(input)}`;
 
   const list = issues.map((i, n) => `${n + 1}. [${i.field}] ${i.message} → ${i.fix}`).join("\n") || "없음";
   const targets = rewriteTargets(input, draft);
