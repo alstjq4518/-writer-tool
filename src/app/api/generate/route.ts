@@ -23,7 +23,8 @@ import { cleanInfoBody, fixInfoTerms, isPromoTag } from "@/lib/infoRules";
 import { keepSlots, normalizeSlots, photoSlots } from "@/lib/slotTags";
 import { IMAGE_DESC_SCHEMA, resolveImageDescs } from "@/lib/imageDescs";
 import { resolveThumbnail, thumbnailSchema } from "@/lib/thumbnail";
-import { TYPOS, farewell, fixTileTerms, keepCompare, placeCompare, replaceRepairTags, stripTail } from "@/lib/bodyRules";
+import { TYPOS, farewell, fixTileTerms, replaceRepairTags, stripTail } from "@/lib/bodyRules";
+import { fieldTagsIn, newFieldTags, placeFieldTags } from "@/lib/fieldTags";
 import { findRegression, fixableIssues, redactPhoneNumbers, validateDraft } from "@/lib/validator";
 
 export const maxDuration = 60;
@@ -429,7 +430,7 @@ export async function POST(req: NextRequest) {
       // 걸린 항목만 보완할 때는 지적되지 않은 필드를 AI가 바꿨더라도 원본을 유지한다.
       const touched = new Set<keyof Draft>(scope === "full" ? ["body", "ctaLine", "hashtags"] : issues.map((i) => i.field));
       // 정보성 글의 이미지 위치 태그는 검수 과정에서 바뀌거나 사라져도 원래대로 되돌린다.
-      const fixed = input.mode === "info" ? { ...result.draft, body: cleanInfoBody(keepSlots(draft.body, result.draft.body), input) } : { ...result.draft, body: keepCompare(draft.body, result.draft.body) };
+      const fixed = input.mode === "info" ? { ...result.draft, body: cleanInfoBody(keepSlots(draft.body, result.draft.body), input) } : { ...result.draft, body: placeFieldTags(result.draft.body, input, fieldTagsIn(draft.body)) };
       // 교정하면서 본문이 불어나거나 없던 사실이 붙으면 원래 본문을 지킨다.
       const regression = touched.has("body") ? findRegression(draft.body, fixed.body, input) : null;
       const merged: Draft = {
@@ -439,7 +440,7 @@ export async function POST(req: NextRequest) {
         farewell: draft.farewell,
         hashtags: replaceRepairTags(touched.has("hashtags") && fixed.hashtags.length ? fixed.hashtags : draft.hashtags, input.brandId),
       };
-      if (input.mode === "field") merged.body = placeCompare(merged.body, input);
+      if (input.mode === "field") merged.body = placeFieldTags(merged.body, input);
       else merged.hashtags = merged.hashtags.filter((t) => !isPromoTag(t)).map((t) => fixInfoTerms(t, input));
       return NextResponse.json({
         draft: merged,
@@ -453,9 +454,9 @@ export async function POST(req: NextRequest) {
     const draft: Draft = { ...result.draft, title: input.mode === "info" ? input.topic : input.title, farewell: farewell(input) };
     draft.hashtags = replaceRepairTags(draft.hashtags, input.brandId);
     if (omitsCta(input)) draft.ctaLine = "";
-    // AI가 [전후 비교 사진]을 어디에 두었든 첫 화면에 보이는 자리로 옮긴다.
+    // AI가 태그를 빠뜨리거나 다른 곳에 두어도 [썸네일], [전후 비교 사진] 2개, [문의 링크]를 정해진 자리에 둔다.
     if (input.mode === "field") {
-      draft.body = placeCompare(fixTileTerms(draft.body, input), input);
+      draft.body = placeFieldTags(fixTileTerms(draft.body, input), input, newFieldTags(input));
       draft.ctaLine = fixTileTerms(draft.ctaLine, input);
     }
     if (input.mode === "info") draft.hashtags = draft.hashtags.filter((t) => !isPromoTag(t)).map((t) => fixInfoTerms(t, input));

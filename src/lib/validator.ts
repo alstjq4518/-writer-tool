@@ -23,9 +23,7 @@ import {
   EXAGGERATION,
   PRESENT_WORK,
   TYPOS,
-  COMPARE_POSITION,
   fullAddressCount,
-  isCompareMisplaced,
   findRepeats,
   isLongSection,
   isUniformLayout,
@@ -63,6 +61,7 @@ import { INFO_PHOTO_COUNT, SLOT_TAG } from "./slotTags";
 import { brandKeyOf } from "./dynamicCombo";
 import { BRAND_CONFIGS, COMMON_BANNED_PHRASES, checkBrandOutputRules } from "./dynamicPrompts";
 import { infoTermIssues, hasCompanyName, isPromoTag, promoSentences, siteShots, unmarkedQuestions } from "./infoRules";
+import { BACK_POSITION, FRONT_POSITION, LINK_TAG, hasLinkTag, isTagMisplaced, withoutProgramTags } from "./fieldTags";
 import { openingIssues } from "./infoOpening";
 import { UNIT_PATTERN, publicLocation, stripRegionSuffix } from "./location";
 
@@ -135,7 +134,7 @@ export function stripPhotoTags(text: string): string {
 
 /** [사진N], [썸네일], [설명 카드 N] 같은 위치 태그를 뺀 글자 수. 현장 글은 공백을 포함하고(줄바꿈은 공백 1자), 정보성 글은 뺀다. */
 export function countBodyChars(body: string, mode: GenerateInput["mode"]): number {
-  return stripPhotoTags(body).replace(/\s+/g, mode === "field" ? " " : "").trim().length;
+  return stripPhotoTags(mode === "field" ? withoutProgramTags(body) : body).replace(/\s+/g, mode === "field" ? " " : "").trim().length;
 }
 
 export function redactPhoneNumbers(text: string): string {
@@ -159,7 +158,8 @@ function sentenceCount(paragraph: string): number {
 
 export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
   // 모바일 줄바꿈 때문에 문구가 끊겨 놓치거나 잘못 걸리지 않도록 문단을 이어 붙여 검사한다.
-  const draft: Draft = { ...source, body: unwrapMobile(source.body) };
+  // 현장 글의 [썸네일]과 [문의 링크]는 글이 아니므로 문구 검사에서 뺀다.
+  const draft: Draft = { ...source, body: unwrapMobile(ctx.mode === "field" ? withoutProgramTags(source.body) : source.body) };
   const issues: Issue[] = [];
   const add = (severity: Severity, field: DraftField, message: string, fix: string, manual = false) =>
     issues.push({ severity, field, message, fix, manual });
@@ -299,6 +299,9 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
     const farewellCta = findAll(draft.farewell, CTA_PATTERN);
     if (farewellCta.length) {
       add("ERROR", "farewell", `워밍업 모드 끝인사에 CTA 누출: "${farewellCta.join('", "')}"`, "끝인사를 직접 고치거나 다른 문구로 바꾸기");
+    }
+    if (hasLinkTag(source.body)) {
+      add("ERROR", "body", `워밍업 모드인데 ${LINK_TAG} 태그가 있음`, "본문에서 그 줄을 직접 지우기", true);
     }
     if (draft.ctaLine.trim()) {
       add("ERROR", "ctaLine", "워밍업 모드인데 링크 유도 멘트가 있음", "ctaLine을 빈 문자열로 비우기");
@@ -611,8 +614,8 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
         add("WARNING", "body", `사진 단계와 맞지 않는 소제목: ${misplaced.map((h) => `${h.heading}(사진${h.from}부터)`).join(", ")}`, `문장은 그대로 두고 소제목 위치만 ${layout}에 맞추기`);
       }
     }
-    if (isCompareMisplaced(draft.body, ctx)) {
-      add("WARNING", "body", "[전후 비교 사진]이 도입 두 번째 문단 바로 뒤가 아니거나 여러 번 나옴", `[전후 비교 사진]을 하나만 남기고 그 줄만 옮기기. 자리: ${COMPARE_POSITION}`);
+    if (isTagMisplaced(source.body, ctx)) {
+      add("WARNING", "body", "[썸네일], [전후 비교 사진], [문의 링크]가 정해진 자리에 없거나 더 많이 들어감", `문장은 그대로 두고 [전후 비교 사진] 줄만 옮기기. 앞: ${FRONT_POSITION}. 뒤: ${BACK_POSITION}`);
     }
 
     if (spaces.unknown.length) {

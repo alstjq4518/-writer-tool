@@ -1,5 +1,5 @@
 import { BRANDS, FACT_FIELDS, LIMITS, STIFF_PHRASES, getBrand, type FieldInput, type GenerateInput } from "../config/brands";
-import { ITEM_START, formatForMobile, splitSentences, unwrapMobile } from "./mobileFormat";
+import { ITEM_START, splitSentences, unwrapMobile } from "./mobileFormat";
 import { headingSet } from "./variation";
 
 /** 사진 1장 아래에 쓸 수 있는 최대 문장 수 */
@@ -102,52 +102,6 @@ export function unlistedWords(text: string, input: FieldInput): string[] {
 /** 규격·치수·수량·단차를 다루는 문단 수 */
 export const measureParagraphs = (plainBody: string) =>
   plainBody.split(/\n\s*\n/).filter((p) => /규격|치수|수량|단차|실측|두께|간격|\d\s*(?:각|mm|cm|장|인치)/.test(p)).length;
-
-/** 모든 업체의 현장 글에서 같다. */
-export const COMPARE_POSITION = "도입 두 번째 문단 바로 뒤, 세 번째 문단과 첫 소제목과 [사진1]보다 앞(도입이 한 문단뿐이면 그 문단 바로 뒤)";
-const INTRO_BEFORE_COMPARE = 2;
-
-const isCompare = (block: string) => block.startsWith("[전후 비교 사진");
-export const hasCompare = (body: string) => /\[\s*전후\s*비교\s*사진/.test(body);
-
-/** 빈 줄로 나눈 문단에서 [전후 비교 사진]이 들어갈 순서. blocks에는 그 태그가 없어야 한다. */
-function compareIndex(blocks: string[], input: FieldInput): number {
-  const headings = photoPhases(input).map((p) => p.heading);
-  // 정해진 소제목과 다른 소제목을 썼어도 도입이 끝난 것으로 본다.
-  const isHeading = (b: string) => headings.includes(b) || (!b.includes("\n") && b.length <= 30 && !ITEM_START.test(b) && !/[.!?…~]["'”’)]*$/.test(b));
-  const introEnd = blocks.findIndex((b) => /^\[사진\s*\d/.test(b) || isHeading(b));
-  return Math.min(introEnd < 0 ? blocks.length : introEnd, INTRO_BEFORE_COMPARE);
-}
-
-/** [전후 비교 사진]이 정해진 자리와 다른 곳에 있거나 여러 번 나오는지. 넣지 않은 글은 문제 삼지 않는다. */
-export function isCompareMisplaced(body: string, input: FieldInput): boolean {
-  if (!hasCompare(body)) return false;
-  const blocks = unwrapMobile(body).split("\n\n");
-  const rest = blocks.filter((b) => !isCompare(b));
-  return blocks.length - rest.length !== 1 || blocks.findIndex(isCompare) !== compareIndex(rest, input);
-}
-
-/**
- * 현장 글을 모바일 줄바꿈으로 정리하고, [전후 비교 사진]을 도입 두 번째 문단 바로 뒤로 옮긴다. 여러 개면 하나만 남긴다.
- * 태그가 없는 글에는 넣지 않는다. 문단 수가 화면에 보이는 것과 같도록 줄바꿈을 정리한 뒤에 센다.
- */
-export function placeCompare(source: string, input: GenerateInput): string {
-  if (input.mode !== "field") return formatForMobile(source);
-  const tidy = source.replace(/\[\s*전후\s*비교\s*사진/g, "[전후 비교 사진");
-  const all = formatForMobile(tidy, photoPhases(input).map((p) => p.heading)).split("\n\n");
-  const tag = all.find(isCompare);
-  if (!tag) return all.join("\n\n");
-  const blocks = all.filter((b) => !isCompare(b));
-  blocks.splice(compareIndex(blocks, input), 0, tag);
-  return blocks.join("\n\n");
-}
-
-/** 검수에서 [전후 비교 사진]이 새로 생기거나 사라지지 않게 원래 원고에 맞춘다. 자리는 placeCompare가 정한다. */
-export function keepCompare(before: string, after: string): string {
-  const had = hasCompare(before);
-  if (had === hasCompare(after)) return after;
-  return had ? `[전후 비교 사진]\n\n${after}` : after.replace(/\[\s*전후\s*비교\s*사진[^\]\n]*\]\s*/g, "");
-}
 
 /** 이번 글에 뽑힌 끝인사. AI가 쓰지 않고 초안을 받을 때 넣는다. */
 export function farewell(input: GenerateInput): string {

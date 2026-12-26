@@ -24,7 +24,8 @@ import { openingRules } from "./infoOpening";
 import { imageDescRules } from "./imageDescs";
 import { INFO_PHOTO_COUNT } from "./slotTags";
 import { hideNames, thumbnailRules } from "./thumbnail";
-import { COMPARE_POSITION, copiedPhrase, farewell, formalRuns, hasCompare, hasGrinding, isTileContext, monotonousEndings, orderedPhotos, photoPhases, titleSpaces } from "./bodyRules";
+import { copiedPhrase, farewell, formalRuns, hasGrinding, isTileContext, monotonousEndings, orderedPhotos, photoPhases, titleSpaces } from "./bodyRules";
+import { BACK_POSITION, FRONT_POSITION, fieldTagsIn, withoutProgramTags } from "./fieldTags";
 import { findTip } from "../config/extraTips";
 import { brandKeyOf, omitsCta } from "./dynamicCombo";
 import { COMMON_BANNED_PHRASES, buildDynamicPrompt } from "./dynamicPrompts";
@@ -262,7 +263,7 @@ function hashtagScope(input: FieldInput): string {
 }
 
 /** 현장 글에만 쓰는 업체 소개, 취급 품목, 방문 지역 안내 규칙 */
-function appealRules(input: FieldInput, brand: Brand, usesCompare = true): string {
+function appealRules(input: FieldInput, brand: Brand, compareCount = 2): string {
   const { area } = input;
   const tone =
     area?.tier === 1
@@ -288,9 +289,11 @@ function appealRules(input: FieldInput, brand: Brand, usesCompare = true): strin
 - 현장 정보에 부분 교체, 비파괴 해결, 당일 작업 같은 장점이 적혀 있으면 도입이나 중간 문단에서 고객 부담이 줄어드는 점으로 짚습니다. 적혀 있지 않으면 언급하지 않습니다.
 - 다루는 작업은 ${brand.scope}입니다. 다음은 할 수 있는 것처럼 쓰지도, 언급하지도 않습니다: ${brand.bannedWork.list}.
 ${
-    usesCompare
-      ? `- 도입은 빈 줄로 나눈 문단 2개 이상으로 씁니다. [전후 비교 사진]은 단독 줄로 1번만 넣습니다. 자리: ${COMPARE_POSITION}. 번호를 붙이지 않고, [사진N] 개수에 넣지 않습니다.`
-      : "- 이 원고에는 [전후 비교 사진]이 없습니다. 새로 넣지 않습니다."
+    compareCount === 2
+      ? `- 도입은 빈 줄로 나눈 문단 2개 이상으로 씁니다. [전후 비교 사진]은 단독 줄로 정확히 2번 넣습니다. 첫 번째 자리: ${FRONT_POSITION}. 두 번째 자리: ${BACK_POSITION}. 번호를 붙이지 않고, [사진N] 개수에 넣지 않습니다.`
+      : compareCount
+        ? "- 도입은 빈 줄로 나눈 문단 2개 이상으로 씁니다. 이 원고의 [전후 비교 사진] 1개는 그 자리에 두고 더 넣지 않습니다."
+        : "- 이 원고에는 [전후 비교 사진]이 없습니다. 새로 넣지 않습니다."
   }
 ${areaRules}
 - 방문 안내는 "방문 지역은 A, 그리고 B입니다" 같은 나열이 아니라 서술형 한 문장으로 간결하게 씁니다. "방문하고 있습니다"에 "찾아뵙고 있어요"를 덧붙이는 식으로 두 문장으로 쪼개지 않고, 업체명은 이 문장에 한 번만 씁니다. "찾아뵙고 있어요"와 "~은 물론 ~까지"는 쓰지 않습니다.
@@ -491,6 +494,9 @@ export function buildReviewPrompt(input: GenerateInput, draft: Draft, issues: Is
         ? `${range.max}자를 넘습니다. 되풀이한 설명부터 지워 ${range.min}~${range.max}자로 줄입니다.`
         : `기준 안에 있습니다. ${range.min}자 밑으로 줄이거나 지금보다 늘리지 않습니다.`;
 
+  const tags = fieldTagsIn(draft.body);
+  const compareCount = Number(tags.front) + Number(tags.back);
+
   const task =
     scope === "full"
       ? `[검수 순서] 원고 처음부터 끝까지 한 문장씩 아래를 모두 확인하고, 어긋난 곳을 고칩니다.
@@ -520,7 +526,7 @@ ${input.mode === "field" ? `${fixedCombo(input)}\n\n` : ""}${dynamic ? `[원고�
 
 ${brandSection(brand, dynamic !== "")}${omitsCta(input) ? "" : `\n- 링크 유도 지침: ${ctaGuideOf(input, brand)}`}
 
-${input.mode === "field" ? `${siteRules(input)}\n\n${appealRules(input, brand, hasCompare(draft.body))}\n\n` : `${openingRules(input)}\n\n${infoRules(input)}\n\n`}${commonRules(input)}`;
+${input.mode === "field" ? `${siteRules(input)}\n\n${appealRules(input, brand, compareCount)}\n\n` : `${openingRules(input)}\n\n${infoRules(input)}\n\n`}${commonRules(input)}`;
 
   const list = issues.map((i, n) => `${n + 1}. [${i.field}] ${i.message} → ${i.fix}`).join("\n") || "없음";
   const targets = rewriteTargets(input, draft);
@@ -531,7 +537,7 @@ ${targets && `\n${redactPhoneNumbers(targets)}\n`}
 ${redactPhoneNumbers(inputSummary(input))}
 
 원고 JSON:
-${JSON.stringify({ body: unwrapMobile(draft.body), ctaLine: draft.ctaLine, hashtags: draft.hashtags })}`;
+${JSON.stringify({ body: unwrapMobile(input.mode === "field" ? withoutProgramTags(draft.body) : draft.body), ctaLine: draft.ctaLine, hashtags: draft.hashtags })}`;
 
   return { system, user, headings: headingsOf(input) };
 }

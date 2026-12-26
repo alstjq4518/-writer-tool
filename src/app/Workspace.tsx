@@ -161,7 +161,8 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
   const [slots, setSlots] = useState<SlotCombo>(() => nextSlots(logs, generated, brands[0].id));
   const [slotsPicked, setSlotsPicked] = useState(false);
   const [facts, setFacts] = useState<Facts>(EMPTY_FACTS);
-  const [photoCount, setPhotoCount] = useState(LIMITS.photoDefault);
+  /** 직접 고른 사진 수. 고르지 않았으면 null */
+  const [photoPick, setPhotoPick] = useState<number | null>(null);
 
   const [topic, setTopic] = useState("");
   const [infoItemId, setInfoItemId] = useState("");
@@ -193,6 +194,8 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
   const resolved = resolveMemo(parsedMemo, brand, { itemId, region, keyword });
   // 메모에 사진 순서가 적혀 있으면 그 수를 사진 수로 쓴다.
   const listedPhotos = memoPhotos(resolved.memo).length;
+  const photoCount = listedPhotos || (photoPick ?? LIMITS.photoDefault);
+  const isPickIgnored = listedPhotos > 0 && photoPick !== null && photoPick !== listedPhotos;
   const chipOptions = chipsFor(brand.id, resolved.item?.id ?? "");
   // 품목이나 업체를 바꾸면 그 품목에 있는 칩만 반영한다.
   const activeChips = chipOptions.filter((c) => chips.includes(c));
@@ -321,7 +324,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
         mode, brandId: brand.id, memo: withChips(resolved.memo, activeChips), itemId: resolved.item?.id ?? "",
         title: resolved.title, keyword: resolved.keyword, region: resolved.region, location: resolved.location, area: resolved.area,
         facts: Object.fromEntries(FACT_FIELDS.map((f) => [f.key, sanitizeText(facts[f.key])])) as Facts,
-        photoCount: listedPhotos || photoCount, slots: isStale ? nextSlots(logs, records, brand.id) : slots, style: pickStyle(records, brand.id),
+        photoCount, slots: isStale ? nextSlots(logs, records, brand.id) : slots, style: pickStyle(records, brand.id),
         // 직접 고른 현장 상황이 있으면 그 사실을 쓰고, 없으면 일반 실무 포인트를 넣는다.
         tipId: activeChips.length ? "" : pickTip(records, { brandId: brand.id, itemId: resolved.item?.id ?? "", text: `${resolved.title}\n${resolved.memo}` }),
         warmup,
@@ -748,6 +751,17 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                   </fieldset>
                 )}
 
+                <label className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                  본문 사진 수 (썸네일·전후 비교 별도)
+                  <select
+                    value={photoPick ?? photoCount}
+                    onChange={(e) => setPhotoPick(Number(e.target.value))}
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-normal"
+                  >
+                    {PHOTO_OPTIONS.map((n) => <option key={n} value={n}>{n}장</option>)}
+                  </select>
+                </label>
+
                 {parsedMemo.cleaned && (
                   <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
                     <p>지역: {resolved.region || "찾지 못함 (지역명 없이 작성)"}</p>
@@ -757,7 +771,10 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                       {visitSummary(resolved.area)}
                     </p>
                     <p>품목: {resolved.item?.label ?? `${brand.name} 취급 품목을 찾지 못함`}</p>
-                    <p>사진: {listedPhotos ? `메모에 적힌 사진1~${listedPhotos} 순서 그대로` : `${photoCount}장 (메모에 "사진1: ..."처럼 적으면 그 순서를 따릅니다)`}</p>
+                    <p>사진: {listedPhotos ? `${listedPhotos}장 (메모에 적힌 사진1~${listedPhotos} 순서 그대로)` : `${photoCount}장 (메모에 "사진1: ..."처럼 적으면 그 순서를 따릅니다)`}</p>
+                    {isPickIgnored && (
+                      <p className="text-amber-800">위에서 고른 {photoPick}장 대신 메모에 적힌 {listedPhotos}장을 따릅니다. {photoPick}장으로 쓰려면 메모의 사진 번호를 고치세요.</p>
+                    )}
                     <p>핵심 키워드: {resolved.keyword || "찾지 못함 (AI가 메모에서 정합니다)"}</p>
                     {outsideTarget && (
                       <p className="mt-1 text-amber-800">타겟 지역(용인·수원·성남) 밖이거나 시·구 이름이 빠져 있습니다.</p>
@@ -868,12 +885,6 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                             />
                           </label>
                         ))}
-                        <label className="text-sm font-medium">
-                          <span className="mb-1 block">사진 수</span>
-                          <select value={listedPhotos || photoCount} disabled={listedPhotos > 0} onChange={(e) => setPhotoCount(Number(e.target.value))} className={inputClass}>
-                            {PHOTO_OPTIONS.map((n) => <option key={n} value={n}>{n}장</option>)}
-                          </select>
-                        </label>
                       </div>
                     </fieldset>
                   </div>

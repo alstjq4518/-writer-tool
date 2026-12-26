@@ -1,5 +1,6 @@
 import type { Draft, GenerateInput } from "../config/brands";
-import { fixTileTerms, lockBody, placeCompare } from "./bodyRules";
+import { fixTileTerms, lockBody } from "./bodyRules";
+import { placeFieldTags } from "./fieldTags";
 import type { ImageDescs } from "./imageDescs";
 import type { InfoCard } from "./infoCards";
 import type { PhotoGuide } from "./slotTags";
@@ -37,7 +38,7 @@ const score = (issues: Issue[]) =>
 
 const finish = (draft: Draft, input: GenerateInput): Draft => ({
   ...draft,
-  body: placeCompare(fixTileTerms(draft.body, input), input),
+  body: placeFieldTags(fixTileTerms(draft.body, input), input),
   ctaLine: fixTileTerms(draft.ctaLine, input),
 });
 
