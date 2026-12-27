@@ -13,13 +13,17 @@ type ApiReply = {
   candidates?: { finishReason?: string; content?: { parts?: Part[] } }[];
 } | null;
 
-/** 구글 오류 문구를 짧게 줄이고 API 키로 보이는 값은 가린다. */
+/** 구글 오류 원문을 한 줄로 줄이고 API 키로 보이는 값은 가린다. */
 const reasonOf = (error: ApiError | undefined) =>
-  [error?.status, error?.message].filter(Boolean).join(": ").replace(/AIza[\w-]+/g, "(키 숨김)").replace(/\s+/g, " ").slice(0, 160) || undefined;
+  [error?.status, error?.message].filter(Boolean).join(": ").replace(/(?:AIza|AQ\.)[\w.-]+/g, "(키 숨김)").replace(/\s+/g, " ").slice(0, 500) || undefined;
 
 export function classifyImageError(status: number, error: ApiError | undefined, model: string): ImageFailure {
   const message = error?.message ?? "";
   const detail = reasonOf(error);
+  // 원문에 API key라는 말이 있어도 키 오류로 읽지 않게 먼저 본다.
+  if (status === 402) {
+    return { error: "Gemini 선불 크레딧이 소진됐습니다(402). Google AI Studio의 Billing에서 잔액을 확인하고 충전해 주세요.", status, detail: `HTTP 402 ${detail ?? "내용 없음"}` };
+  }
   if (status === 401 || /api key|API_KEY/i.test(message)) {
     return { error: "Gemini API 키가 올바르지 않습니다. 서버의 GEMINI_API_KEY 설정을 확인하세요.", status: 502, detail };
   }

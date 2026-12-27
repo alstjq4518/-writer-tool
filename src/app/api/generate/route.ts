@@ -246,21 +246,32 @@ type Failure = {
   label: string;
   /** fallback: 다음 예비 모델로 전환, stop: 모델을 바꿔도 소용없는 오류 */
   next: "fallback" | "stop";
+  /** 구글이 돌려준 오류 원문. 키는 가린다. */
+  origin?: string;
   /** 형식이 깨진 정보성 초안에서 건진 본문. 예비 모델까지 모두 실패했을 때만 쓴다. */
   salvaged?: Parsed | null;
 };
 
-/** 구글 오류 메시지를 짧게 줄이고 API 키로 보이는 값은 가린다. */
-function shortReason(body: GeminiErrorBody | undefined): string {
-  const text = [body?.status, body?.message].filter(Boolean).join(": ") || "사유 없음";
-  return text.replace(/AIza[\w-]+/g, "(키 숨김)").replace(/\s+/g, " ").slice(0, 160);
-}
+/** 한 줄로 줄이고 API 키로 보이는 값은 가린다. */
+const maskKeys = (text: string, max: number) => text.replace(/(?:AIza|AQ\.)[\w.-]+/g, "(키 숨김)").replace(/\s+/g, " ").trim().slice(0, max);
+
+const shortReason = (body: GeminiErrorBody | undefined) =>
+  maskKeys([body?.status, body?.message].filter(Boolean).join(": ") || "사유 없음", 160);
 
 function classifyFailure(status: number, body: GeminiErrorBody | undefined): Failure {
   const message = body?.message ?? "";
   const reason = shortReason(body);
   const label = String(status);
 
+  // 402도 RESOURCE_EXHAUSTED로 올 수 있어 429보다 먼저 본다. 같은 키로는 모델을 바꿔도 풀리지 않는다.
+  if (status === 402) {
+    return {
+      error: "Gemini 선불 크레딧이 소진됐습니다(402). Google AI Studio의 Billing에서 잔액을 확인하고 충전해 주세요.",
+      status,
+      label,
+      next: "stop",
+    };
+  }
   if (status === 429 || body?.status === "RESOURCE_EXHAUSTED") {
     const daily = body?.details?.some((d) => d.violations?.some((v) => /PerDay/i.test(v.quotaId ?? "")));
     return {
@@ -319,7 +330,12 @@ async function requestDraft(
     } catch {
       data = null;
     }
-    if (!res.ok) return classifyFailure(res.status, data?.error);
+    if (!res.ok) {
+      console.error("Gemini 오류 원문", model, res.status, maskKeys(raw, 2000));
+      const { status, message } = (data?.error ?? {}) as GeminiErrorBody;
+      const origin = maskKeys([status, message].filter(Boolean).join(": ") || raw, 500) || "내용 없음";
+      return { ...classifyFailure(res.status, data?.error), origin: `HTTP ${res.status} ${origin}` };
+    }
 
     const candidate = data?.candidates?.[0];
     const text =
@@ -379,7 +395,7 @@ async function callGemini(
 
   if (salvaged) return salvaged;
   if (!failure) return { error: "호출할 AI 모델이 없습니다.", status: 500 };
-  const detail = `[시도 모델: ${tried.map((t) => t.model).join(" → ")} / 상태: ${tried.map((t) => t.label).join(" → ")}]`;
+  const detail = `[시도 모델: ${tried.map((t) => t.model).join(" → ")} / 상태: ${tried.map((t) => t.label).join(" → ")}]${failure.origin ? ` [구글 응답 원문: ${failure.origin}]` : ""}`;
   console.error("Gemini 호출 실패", detail, failure.error);
   return { error: failure.error, status: failure.status, detail };
 }
