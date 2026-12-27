@@ -8,7 +8,7 @@ import type { PhotoSlot } from "@/lib/slotTags";
 import type { Thumbnail } from "@/lib/thumbnail";
 import { DEFAULT_ADJUST, type PhotoAdjust } from "@/lib/thumbnailCanvas";
 import InfoImageMaker from "./InfoImageMaker";
-import InfoThumbnailMaker from "./InfoThumbnailMaker";
+import InfoThumbnailMaker, { type ThumbnailExporter } from "./InfoThumbnailMaker";
 import { useInfoImages } from "./useInfoImages";
 
 /** 썸네일 배경으로 고른 이미지. shot은 AI 이미지의 키라서 다시 만들면 썸네일도 함께 바뀐다. */
@@ -42,6 +42,8 @@ export default function InfoVisuals({ accessCode, brand, topic, naming, slots, t
   const [picks, setPicks] = useState<Partial<Record<Target, Pick>>>({});
   const [adjusts, setAdjusts] = useState<Partial<Record<Target, PhotoAdjust>>>({});
   const [side, setSide] = useState<"left" | "right">("left");
+  const thumbnail = useRef<ThumbnailExporter>(null);
+  const [hasThumbnail, setHasThumbnail] = useState(false);
   const files = useRef(new Set<string>());
 
   useEffect(() => {
@@ -69,6 +71,8 @@ export default function InfoVisuals({ accessCode, brand, topic, naming, slots, t
   return (
     <>
       <InfoThumbnailMaker
+        exporter={thumbnail}
+        onReady={setHasThumbnail}
         brand={brand}
         topic={topic}
         naming={naming}
@@ -87,7 +91,17 @@ export default function InfoVisuals({ accessCode, brand, topic, naming, slots, t
         adjusts={adjusts}
         onAdjust={(to, adjust) => setAdjusts((now) => ({ ...now, [to]: adjust }))}
       />
-      <InfoImageMaker brand={brand} topic={topic} naming={naming} slots={slots} busy={busy} images={images} onUse={sendToThumbnail} />
+      <InfoImageMaker
+        brand={brand}
+        topic={topic}
+        naming={naming}
+        slots={slots}
+        busy={busy}
+        images={images}
+        onUse={sendToThumbnail}
+        hasThumbnail={hasThumbnail}
+        getThumbnail={async () => (await thumbnail.current?.toJpeg()) ?? null}
+      />
     </>
   );
 }

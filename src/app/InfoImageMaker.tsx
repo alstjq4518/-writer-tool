@@ -1,5 +1,6 @@
 "use client";
 import Image from "next/image";
+import { useRef, useState } from "react";
 import type { Brand } from "@/config/brands";
 import { checkImageText } from "@/lib/imageText";
 import {
@@ -9,7 +10,7 @@ import {
   IMAGE_STYLES,
   type ImageStyle,
 } from "@/lib/imageStyles";
-import { infoFileName, type InfoNaming } from "@/lib/infoFileName";
+import { bulkFileName, infoFileName, type InfoNaming } from "@/lib/infoFileName";
 import ImageIssues from "./ImageIssues";
 import type { DetailedSlot } from "./InfoVisuals";
 import { saveBlob } from "./saveBlob";
@@ -29,11 +30,24 @@ type Props = {
   images: InfoImages;
   /** 만든 사진을 썸네일 배경으로 보낸다. */
   onUse: (key: string) => void;
+  /** 저장할 수 있는 썸네일이 있는지 */
+  hasThumbnail: boolean;
+  getThumbnail: () => Promise<Blob | null>;
 };
 
-export default function InfoImageMaker({ brand, topic, naming, slots, busy, images, onUse }: Props) {
+/** 한꺼번에 저장할 때 파일 사이에 두는 시간. 너무 짧으면 브라우저가 일부를 건너뛴다. */
+const SAVE_GAP = 400;
+/** 브라우저가 여러 파일 허용을 묻는 동안에도 파일을 가져갈 수 있게 두는 시간 */
+const SAVE_KEEP = 60000;
+
+export default function InfoImageMaker({ brand, topic, naming, slots, busy, images, onUse, hasThumbnail, getThumbnail }: Props) {
   const { w, h } = IMAGE_OUTPUTS[brand.id];
   const { style, setStyle, shots, loading, isQueued, isWorking, update, generate, stop } = images;
+  /** 한꺼번에 저장하는 중이면 "2/5" 같은 진행 상태 */
+  const [saving, setSaving] = useState("");
+  /** 화면이 바뀌기 전에 연달아 눌러도 한 번만 저장되게 막는다. */
+  const isSaving = useRef(false);
+  const [saveNote, setSaveNote] = useState("");
 
   const read = ({ n, caption, detail }: DetailedSlot) => {
     const description = shots[n]?.description ?? (detail || caption);
@@ -46,6 +60,41 @@ export default function InfoImageMaker({ brand, topic, naming, slots, busy, imag
     const { description, blocked } = read(slot);
     return shots[n]?.image || blocked || !description.trim() ? [] : [{ key: String(n), description }];
   });
+
+  /** 개별 JPG 저장과 같은 조건을 만족하는 사진만 한꺼번에 저장한다. */
+  const made = slots.filter(({ n }) => shots[n]?.image);
+  const savable = made.filter((slot) => !shots[slot.n].error && loading !== String(slot.n) && !read(slot).blocked);
+  const saveCount = savable.length + (hasThumbnail ? 1 : 0);
+
+  const saveAll = async () => {
+    if (isSaving.current || !saveCount) return;
+    isSaving.current = true;
+    setSaveNote("");
+    setSaving(`1/${saveCount}`);
+    try {
+      const files = savable.flatMap(({ n }) => {
+        const blob = shots[n].image?.blob;
+        return blob ? [{ n, blob }] : [];
+      });
+      const thumbnail = hasThumbnail ? await getThumbnail() : null;
+      if (thumbnail) files.push({ n: 0, blob: thumbnail });
+      for (const [i, { n, blob }] of files.entries()) {
+        setSaving(`${i + 1}/${files.length}`);
+        saveBlob(blob, bulkFileName(brand.id, n), SAVE_KEEP);
+        await new Promise((resolve) => setTimeout(resolve, SAVE_GAP));
+      }
+      setSaveNote(
+        hasThumbnail && !thumbnail
+          ? `본문 사진 ${files.length}장만 내려받았습니다. 썸네일은 만들지 못했으니 위에서 따로 저장해 주세요.`
+          : `${files.length}장을 내려받았습니다. 빠진 파일이 있으면 브라우저의 여러 파일 다운로드 허용을 확인하세요.`
+      );
+    } catch {
+      setSaveNote("저장하는 중에 문제가 생겼습니다. 다시 시도해 주세요.");
+    } finally {
+      isSaving.current = false;
+      setSaving("");
+    }
+  };
 
   const copyNotice = async (n: number) => {
     try {
@@ -82,18 +131,30 @@ export default function InfoImageMaker({ brand, topic, naming, slots, busy, imag
         <span className="text-xs text-slate-500">{brand.name} / {w}×{h}</span>
       </div>
 
-      {slots.length > 1 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={busy || isWorking || !rest.length}
-            onClick={() => generate(rest)}
-            className={buttonClass}
-          >
-            {isQueued ? "순서대로 만드는 중..." : `남은 사진 순서대로 생성 (${rest.length}장)`}
-          </button>
-          {isQueued && <button type="button" onClick={stop} className={buttonClass}>이번 장까지만 만들고 멈추기</button>}
-          <span className="text-xs text-slate-600">1장씩 차례로 요청하고, 실패하면 거기서 멈춥니다. 장수만큼 요금이 듭니다.</span>
+      {slots.length > 0 && (
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            {slots.length > 1 && (
+              <button
+                type="button"
+                disabled={busy || isWorking || !rest.length}
+                onClick={() => generate(rest)}
+                className={buttonClass}
+              >
+                {isQueued ? "순서대로 만드는 중..." : `남은 사진 순서대로 생성 (${rest.length}장)`}
+              </button>
+            )}
+            <button type="button" disabled={!!saving || !saveCount} onClick={saveAll} className={buttonClass}>
+              {saving ? `저장 중... ${saving}` : `전체 이미지 한 번에 저장 (${saveCount}장)`}
+            </button>
+            {isQueued && <button type="button" onClick={stop} className={buttonClass}>이번 장까지만 만들고 멈추기</button>}
+          </div>
+          <p className="text-xs text-slate-500">처음 클릭 시 크롬의 &apos;여러 파일 다운로드 허용&apos;을 누르면 다음부터 바로 저장됩니다.</p>
+          {savable.length < made.length && (
+            <p className="text-xs text-amber-800">다시 만드는 중이거나 오류, 설명 문제가 있는 사진 {made.length - savable.length}장은 저장에서 빠집니다.</p>
+          )}
+          {saveNote && <p role="status" className="text-xs text-slate-600">{saveNote}</p>}
+          {slots.length > 1 && <p className="text-xs text-slate-600">순서대로 생성은 1장씩 차례로 요청하고, 실패하면 거기서 멈춥니다. 장수만큼 요금이 듭니다.</p>}
         </div>
       )}
 

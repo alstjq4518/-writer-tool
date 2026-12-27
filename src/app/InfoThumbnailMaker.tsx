@@ -1,6 +1,6 @@
 "use client";
 import Image from "next/image";
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type DragEvent, type Ref } from "react";
 import type { Brand } from "@/config/brands";
 import { checkImageText, type ImageIssue } from "@/lib/imageText";
 import { DESCRIPTION_MAX, IMAGE_NOTICE } from "@/lib/imageStyles";
@@ -40,7 +40,13 @@ const TARGET_NAME: Record<Target, string> = { main: "배경", left: "왼쪽 배�
 /** 본문 사진 번호와 겹치지 않는 썸네일 전용 이미지의 키 */
 const shotKey = (target: Target) => `thumbnail-${target}`;
 
+/** 완성된 썸네일을 JPG로 돌려준다. 저장할 수 없는 상태면 null */
+export type ThumbnailExporter = { toJpeg: () => Promise<Blob | null> };
+
 type Props = {
+  exporter: Ref<ThumbnailExporter>;
+  /** 지금 저장할 수 있는 썸네일이 있는지 알린다. */
+  onReady: (isReady: boolean) => void;
   brand: Brand;
   topic: string;
   naming: InfoNaming;
@@ -86,7 +92,7 @@ async function prepare({ brand, text, hidesRegion, backgrounds, adjusts, solid }
 }
 
 export default function InfoThumbnailMaker(props: Props) {
-  const { brand, topic, naming, text, onText, issues, hidesRegion, busy, slots, thumbnailDesc, images, picks, onPick, target, onSide, adjusts, onAdjust } = props;
+  const { exporter, onReady, brand, topic, naming, text, onText, issues, hidesRegion, busy, slots, thumbnailDesc, images, picks, onPick, target, onSide, adjusts, onAdjust } = props;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const requested = useRef(new Set<string>());
   /** 이미지 주소별로 캔버스에 그릴 준비가 끝난 사진 */
@@ -177,21 +183,24 @@ export default function InfoThumbnailMaker(props: Props) {
     if (await images.generate([{ key, description: prompt }])) pickShot(key);
   };
 
-  const save = async (extension: "png" | "jpg") => {
+  const render = async (extension: "png" | "jpg"): Promise<Blob | null> => {
     const canvas = canvasRef.current;
-    if (!canvas || !canSave) return;
-    setError("");
+    if (!canvas || !canSave) return null;
     // 방금 고친 문구까지 확실히 담기도록 저장 직전에 다시 그린다.
     (await prepare({ brand, text, hidesRegion, backgrounds: { main, left, right }, adjusts, solid })).paint(canvas);
-    canvas.toBlob(
-      (blob) => {
-        if (blob) saveBlob(blob, infoFileName(naming, { kind: "image", n: 0 }, extension));
-        else setError("이미지를 저장하지 못했습니다. 다시 시도해 주세요.");
-      },
-      extension === "png" ? "image/png" : "image/jpeg",
-      0.92
-    );
+    return new Promise((resolve) => canvas.toBlob(resolve, extension === "png" ? "image/png" : "image/jpeg", 0.92));
   };
+
+  const save = async (extension: "png" | "jpg") => {
+    if (!canSave) return;
+    setError("");
+    const blob = await render(extension);
+    if (blob) saveBlob(blob, infoFileName(naming, { kind: "image", n: 0 }, extension));
+    else setError("이미지를 저장하지 못했습니다. 다시 시도해 주세요.");
+  };
+
+  useImperativeHandle(exporter, () => ({ toJpeg: () => render("jpg") }));
+  useEffect(() => onReady(canSave), [canSave, onReady]);
 
   const copyNotice = async () => {
     try {

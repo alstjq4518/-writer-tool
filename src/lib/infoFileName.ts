@@ -1,4 +1,4 @@
-import { BRANDS } from "../config/brands";
+import { BRANDS, type BrandId } from "../config/brands";
 import { hideNames } from "./thumbnail";
 
 /** 정보성 글 한 편의 저장 이름 형식. 글을 만들 때 한 번 정해 그 글의 이미지가 모두 같은 형식을 쓴다. */
@@ -90,3 +90,10 @@ export function infoFileName({ slug, pattern, lead }: InfoNaming, slot: InfoFile
   used.add(name);
   return `${name.toLowerCase().replace(/[^a-z0-9_-]/g, "")}.${extension}`;
 }
+
+/** 한꺼번에 저장할 때 쓰는 업체별 접두어 */
+const BULK_PREFIX: Record<BrandId, string> = { danil: "danil", chaeum: "chf", kevin: "kv", doorlockhero: "dlh" };
+
+/** 한꺼번에 저장하는 이미지의 이름. n은 본문의 사진 번호이고 썸네일은 0이다. 예: danil_01.jpg, danil_thumbnail.jpg */
+export const bulkFileName = (brandId: BrandId, n: number) =>
+  `${BULK_PREFIX[brandId]}_${n === 0 ? "thumbnail" : String(n).padStart(2, "0")}.jpg`;
