@@ -1,6 +1,6 @@
 import type { InfoInput } from "../config/brands";
 import { isTileContext } from "./bodyRules";
-import { DESCRIPTION_MAX, cleanImageText, flattenLifted, isRigidScene, showsTearing } from "./imageStyles";
+import { DESCRIPTION_MAX, cleanImageText, flattenLifted, handSlotOf, isRigidScene, showsTearing } from "./imageStyles";
 import { cleanInfoText } from "./infoRules";
 import { splitSentences } from "./mobileFormat";
 import { INFO_PHOTO_COUNT, type PhotoSlot } from "./slotTags";
@@ -28,17 +28,22 @@ const isRigidTopic = (input: InfoInput) =>
 
 export function imageDescRules(input: InfoInput): string {
   const isRigid = isRigidTopic(input);
+  const handSlot = handSlotOf(input.brandId);
+  const flow = ["증상 부위", "줄눈 틈과 원인", "줄자로 면적 확인", "무지 테이프를 X자로 붙인 임시 고정"];
+  flow.splice((handSlot || 3) - 1, 0, "타진봉 점검");
   return `[AI 이미지 전용 상세 묘사]
 - 같은 JSON에 thumbnailDesc(문자열 1개)와 photoDescs(문자열 정확히 ${INFO_PHOTO_COUNT}개)를 따로 출력합니다. 이미지 생성 AI만 읽는 글이라 body에는 옮겨 적지 않습니다. body의 사진 태그는 짧은 설명 그대로 둡니다.
 - photoDescs의 순서는 [사진1]부터 [사진${INFO_PHOTO_COUNT}]까지와 같습니다. 각 묘사는 같은 번호 태그의 장면을, 바로 앞뒤 문단의 핵심 내용과 맞게 자세히 풀어 씁니다. 다섯 장면이 서로 겹치지 않게 합니다.
 - thumbnailDesc는 주제를 한눈에 알아볼 수 있는 대표 장면 하나입니다. 제목을 얹을 배경이므로 복잡한 물건을 늘어놓지 않습니다.
 - 각각 2~3문장, 80~160자로 쓰고 다음을 모두 담습니다: ① 첫 문장에 정확한 피사체의 이름과 재질, 상태 ② 손과 도구가 나오는지, 나온다면 구체적인 동작. 나오지 않으면 "손과 사람은 보이지 않는다"라고 씁니다 ③ 주변 생활 공간 ④ 피해야 할 변형이나 글자.
 - 색감(연회색, 베이지, 우드 등), 조명과 색온도, 카메라 거리와 각도(정면, 45도, 근접, 중거리 등)는 쓰지 않습니다. 프로그램이 따로 정합니다.
-- 손과 도구는 점검 동작에 꼭 필요할 때만 넣습니다. 맨손이나 장갑 낀 손으로 부품이나 조각을 잡아 뜯거나 떼어내는 동작은 쓰지 않습니다.
+- 손과 도구는 점검 동작에 꼭 필요할 때만 넣습니다. 맨손이나 장갑 낀 손으로 부품이나 조각을 잡아 뜯거나 떼어내는 동작은 쓰지 않습니다.${
+    handSlot ? `\n- 사진${handSlot}은 손으로 점검하는 장면입니다. body의 [사진${handSlot}] 태그부터 점검 장면으로 잡고, 묘사에 한 손이 무엇을 어떻게 확인하는지 씁니다. 다른 사진과 썸네일은 되도록 손 없이 씁니다.` : ""
+  }
 - 줄자, 계측기, 디지털 화면, 번호판, 건전지, 포장재, 테이프가 나오면 "숫자, 눈금, 로고, 무늬가 보이지 않는 무지 제품"이나 "뒷면이 보이게 놓인 줄자"처럼 글자가 없다는 점을 그 묘사 안에 직접 씁니다.
 ${
   isRigid
-    ? '- 타일과 석재의 들뜸은 "불룩하게", "부풀어 오른", "솟아오른", "휘어진" 같은 말로 쓰지 않습니다. "휘거나 접히지 않은 평평하고 딱딱한 판의 한쪽 모서리 단차(3~5mm)", "어두운 틈", "직선 균열", "줄눈 탈락"으로만 씁니다. 흐름 예: 증상 부위 → 줄눈 틈과 원인 → 타진봉 점검 → 줄자로 면적 확인 → 무지 테이프를 X자로 붙인 임시 고정.'
+    ? '- 타일과 석재의 들뜸은 "불룩하게", "부풀어 오른", "솟아오른", "휘어진" 같은 말로 쓰지 않습니다. "휘거나 접히지 않은 평평하고 딱딱한 판의 한쪽 모서리 단차(3~5mm)", "어두운 틈", "직선 균열", "줄눈 탈락"으로만 씁니다. 흐름 예: ' + flow.join(" → ") + "."
     : "- 이 주제에 없는 마감재나 다른 설비의 하자를 끌어오지 않습니다."
 }
 - 업체명, 지역명, 상담·문의 문구를 쓰지 않습니다.

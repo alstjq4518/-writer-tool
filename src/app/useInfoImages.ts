@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { BrandId } from "@/config/brands";
-import { DEFAULT_IMAGE_STYLE, type ImageStyle } from "@/lib/imageStyles";
+import { DEFAULT_IMAGE_STYLES, type ImageStyle } from "@/lib/imageStyles";
 
 export type Shot = {
   /** 직접 고친 설명. 고치지 않았으면 본문 태그의 설명을 따라간다. */
@@ -14,7 +14,7 @@ export type ShotJob = { key: string; description: string };
 
 /** 본문 사진과 썸네일 배경이 함께 쓰는 AI 이미지. 어떤 경우에도 한 번에 한 장씩만 요청한다. */
 export function useInfoImages({ accessCode, brandId, topic }: { accessCode: string; brandId: BrandId; topic: string }) {
-  const [style, setStyle] = useState<ImageStyle>(DEFAULT_IMAGE_STYLE);
+  const [style, setStyle] = useState<ImageStyle>(DEFAULT_IMAGE_STYLES[brandId]);
   const [shots, setShots] = useState<Record<string, Shot>>({});
   /** 지금 만들고 있는 이미지. 없으면 빈 문자열 */
   const [loading, setLoading] = useState("");
@@ -43,7 +43,8 @@ export function useInfoImages({ accessCode, brandId, topic }: { accessCode: stri
       const res = await fetch("/api/generate-images", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ accessCode, mode: "info", brandId, topic, description, style }),
+        // 본문 사진의 key는 사진 번호이고, 썸네일의 key는 숫자가 아니다.
+        body: JSON.stringify({ accessCode, mode: "info", brandId, topic, description, style, slot: Number(key) || 0 }),
       });
       if (!res.ok || !res.headers.get("Content-Type")?.startsWith("image/")) {
         const data = await res.json().catch(() => null);

@@ -3,7 +3,7 @@ import sharp from "sharp";
 import { getBrand, getBrandByRole } from "@/config/brands";
 import { verifyAccessCode } from "@/lib/accessCode";
 import { DEFAULT_IMAGE_MODEL, classifyImageError, readImage, type ImageFailure } from "@/lib/imageApi";
-import { DEFAULT_IMAGE_STYLE, DESCRIPTION_MAX, IMAGE_OUTPUTS, buildImagePrompt, cleanImageText, isImageStyle, type ImageOutput } from "@/lib/imageStyles";
+import { DEFAULT_IMAGE_STYLES, DESCRIPTION_MAX, IMAGE_OUTPUTS, buildImagePrompt, cleanImageText, isImageStyle, type ImageOutput } from "@/lib/imageStyles";
 
 export const maxDuration = 60;
 
@@ -58,7 +58,8 @@ export async function POST(req: NextRequest) {
     brandId: brand.id,
     topic: cleanImageText(payload.topic, 200),
     description,
-    style: isImageStyle(payload.style) ? payload.style : DEFAULT_IMAGE_STYLE,
+    style: isImageStyle(payload.style) ? payload.style : DEFAULT_IMAGE_STYLES[brand.id],
+    slot: Number.isInteger(payload.slot) ? Number(payload.slot) : 0,
   });
 
   let data;
