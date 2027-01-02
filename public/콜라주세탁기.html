@@ -1,0 +1,3618 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>블로그 사진 세탁·콜라주 스튜디오</title>
+<style>
+  /* =========================
+     1. 디자인 토큰 & 기본 스타일
+     ========================= */
+  :root {
+    --brand-color: #1E3A5F;
+    --brand-soft: #EEF3F8;
+    --brand-border: #C5D4E6;
+    --bg: #F1F5F9;
+    --surface: #FFFFFF;
+    --surface-sub: #F8FAFC;
+    --text: #0F172A;
+    --text-muted: #475569;
+    --text-light: #64748B;
+    --border: #E2E8F0;
+    --border-strong: #CBD5E1;
+    --success: #0F766E;
+    --success-bg: #F0FDFA;
+    --warn: #B45309;
+    --warn-bg: #FFFBEB;
+    --danger: #BE123C;
+    --radius-sm: 8px;
+    --radius-md: 12px;
+    --radius-lg: 16px;
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+    --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.06);
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+    background-color: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    padding-bottom: 48px;
+  }
+
+  button, input, select, textarea {
+    font-family: inherit;
+    font-size: 14px;
+    color: inherit;
+  }
+
+  button {
+    cursor: pointer;
+    border: none;
+    background: none;
+    transition: all 0.15s ease;
+  }
+
+  button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .container {
+    max-width: 1420px;
+    margin: 0 auto;
+    padding: 0 16px;
+  }
+
+  /* =========================
+     2. 헤더 & 브랜드 프리셋 카드
+     ========================= */
+  .app-header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 18px 0 14px;
+    margin-bottom: 16px;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .header-top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+
+  .header-title-wrap h1 {
+    font-size: 21px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .header-badge {
+    display: inline-flex;
+    align-items: center;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: var(--brand-soft);
+    color: var(--brand-color);
+    border: 1px solid var(--brand-border);
+  }
+
+  .header-sub {
+    font-size: 13px;
+    color: var(--text-muted);
+    margin-top: 4px;
+  }
+
+  .notice-pill {
+    font-size: 12px;
+    color: var(--warn);
+    background: var(--warn-bg);
+    border: 1px solid #FDE68A;
+    padding: 7px 11px;
+    border-radius: var(--radius-sm);
+    line-height: 1.4;
+  }
+
+  .brand-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .brand-card {
+    text-align: left;
+    background: var(--surface-sub);
+    border: 1.5px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 10px 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .brand-card:hover {
+    border-color: var(--border-strong);
+    background: #FFFFFF;
+  }
+
+  .brand-card.active {
+    background: var(--brand-soft);
+    border-color: var(--brand-color);
+    box-shadow: 0 0 0 2px rgba(30, 58, 95, 0.08);
+  }
+
+  .brand-dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .brand-meta {
+    min-width: 0;
+  }
+
+  .brand-name {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .brand-desc {
+    font-size: 11px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* =========================
+     3. 메인 탭 바
+     ========================= */
+  .tab-bar {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+  }
+
+  .tab-btn {
+    padding: 10px 18px;
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    font-weight: 700;
+    font-size: 14px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .tab-btn:hover {
+    background: var(--surface-sub);
+    color: var(--text);
+  }
+
+  .tab-btn.active {
+    background: var(--brand-color);
+    border-color: var(--brand-color);
+    color: #FFFFFF;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .tab-count {
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.08);
+    color: inherit;
+  }
+
+  .tab-btn.active .tab-count {
+    background: rgba(255, 255, 255, 0.22);
+  }
+
+  .tab-panel {
+    display: none;
+  }
+
+  .tab-panel.active {
+    display: block;
+  }
+
+  /* =========================
+     4. 공통 카드 / 폼 요소
+     ========================= */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 16px;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .card-title {
+    font-size: 15px;
+    font-weight: 700;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 9px 14px;
+    border-radius: var(--radius-sm);
+    font-weight: 600;
+    font-size: 13px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--text);
+  }
+
+  .btn:hover:not(:disabled) {
+    background: var(--surface-sub);
+    border-color: #94A3B8;
+  }
+
+  .btn-primary {
+    background: var(--brand-color);
+    border-color: var(--brand-color);
+    color: #FFFFFF;
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    filter: brightness(1.08);
+    background: var(--brand-color);
+    border-color: var(--brand-color);
+  }
+
+  .btn-danger-ghost {
+    color: var(--danger);
+    border-color: #FECDD3;
+    background: #FFF1F2;
+  }
+
+  .btn-danger-ghost:hover:not(:disabled) {
+    background: #FFE4E6;
+  }
+
+  .btn-sm {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+
+  .dropzone {
+    border: 2px dashed var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface-sub);
+    padding: 20px 14px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .dropzone:hover, .dropzone.dragover {
+    border-color: var(--brand-color);
+    background: var(--brand-soft);
+  }
+
+  .dropzone strong {
+    display: block;
+    font-size: 14px;
+    color: var(--text);
+    margin-bottom: 4px;
+  }
+
+  .dropzone span {
+    font-size: 12px;
+    color: var(--text-light);
+  }
+
+  .field {
+    margin-bottom: 12px;
+  }
+
+  .field:last-child {
+    margin-bottom: 0;
+  }
+
+  .field-label {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-muted);
+    margin-bottom: 5px;
+  }
+
+  .field-val {
+    color: var(--brand-color);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .input-text, .select-box {
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong);
+    background: #FFFFFF;
+    font-size: 13px;
+  }
+
+  .input-text:focus, .select-box:focus {
+    outline: none;
+    border-color: var(--brand-color);
+    box-shadow: 0 0 0 2px rgba(30, 58, 95, 0.12);
+  }
+
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--brand-color);
+    cursor: pointer;
+  }
+
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    color: var(--text);
+    cursor: pointer;
+    user-select: none;
+    margin-top: 6px;
+  }
+
+  .toggle-row input[type="checkbox"] {
+    width: 15px;
+    height: 15px;
+    accent-color: var(--brand-color);
+    cursor: pointer;
+  }
+
+  .hint-text {
+    font-size: 11px;
+    color: var(--text-light);
+    margin-top: 3px;
+    line-height: 1.35;
+  }
+
+  .divider {
+    height: 1px;
+    background: var(--border);
+    margin: 14px 0;
+  }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .chip-btn {
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    border-radius: 999px;
+    background: var(--surface-sub);
+    border: 1px solid var(--border-strong);
+    color: var(--text-muted);
+  }
+
+  .chip-btn:hover {
+    background: var(--brand-soft);
+    border-color: var(--brand-color);
+    color: var(--brand-color);
+  }
+
+  .chip-btn.active {
+    background: var(--brand-color);
+    border-color: var(--brand-color);
+    color: #FFFFFF;
+  }
+
+  /* =========================
+     5. 탭 1: 단컷 일괄 세탁 레이아웃
+     ========================= */
+  .studio-layout {
+    display: grid;
+    grid-template-columns: 330px minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+
+  .thumb-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+    gap: 10px;
+    margin-top: 12px;
+  }
+
+  .thumb-card {
+    background: var(--surface-sub);
+    border: 2px solid var(--border);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+    cursor: pointer;
+    position: relative;
+    transition: all 0.15s ease;
+  }
+
+  .thumb-card.selected {
+    border-color: var(--brand-color);
+    box-shadow: 0 0 0 2px rgba(30, 58, 95, 0.15);
+  }
+
+  .thumb-card img {
+    width: 100%;
+    height: 86px;
+    object-fit: cover;
+    display: block;
+    background: #E2E8F0;
+  }
+
+  .thumb-info {
+    padding: 5px 6px;
+    font-size: 11px;
+  }
+
+  .thumb-name {
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .thumb-badges {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 3px;
+    gap: 4px;
+  }
+
+  .badge-exif-yes {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: #FEF3C7;
+    color: #92400E;
+  }
+
+  .badge-exif-no {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: #E0F2FE;
+    color: #075985;
+  }
+
+  .badge-clean {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--success-bg);
+    color: var(--success);
+  }
+
+  .thumb-del {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: rgba(15, 23, 42, 0.72);
+    color: #FFFFFF;
+    font-size: 12px;
+    line-height: 20px;
+    text-align: center;
+  }
+
+  .thumb-del:hover {
+    background: var(--danger);
+  }
+
+  .thumb-check {
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    width: 18px;
+    height: 18px;
+    accent-color: var(--brand-color);
+  }
+
+  .compare-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 10px;
+  }
+
+  .compare-grid.single-view {
+    grid-template-columns: 1fr;
+  }
+
+  .preview-box {
+    background: #F8FAFC;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .preview-head {
+    padding: 8px 12px;
+    font-size: 12px;
+    font-weight: 700;
+    background: #F1F5F9;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .preview-stage {
+    min-height: 280px;
+    max-height: 460px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px;
+    background-image: linear-gradient(45deg, #E2E8F0 25%, transparent 25%),
+                      linear-gradient(-45deg, #E2E8F0 25%, transparent 25%),
+                      linear-gradient(45deg, transparent 75%, #E2E8F0 75%),
+                      linear-gradient(-45deg, transparent 75%, #E2E8F0 75%);
+    background-size: 16px 16px;
+    background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+    background-color: #F8FAFC;
+  }
+
+  .preview-stage img, .preview-stage canvas {
+    max-width: 100%;
+    max-height: 420px;
+    border-radius: 6px;
+    box-shadow: var(--shadow-md);
+    display: block;
+  }
+
+  .preview-meta {
+    padding: 8px 12px;
+    font-size: 12px;
+    color: var(--text-muted);
+    background: #FFFFFF;
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+  }
+
+  .preview-meta strong {
+    color: var(--text);
+  }
+
+  .action-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+  }
+
+  .progress-wrap {
+    display: none;
+    margin-top: 10px;
+  }
+
+  .progress-wrap.show {
+    display: block;
+  }
+
+  .progress-track {
+    width: 100%;
+    height: 8px;
+    border-radius: 999px;
+    background: #E2E8F0;
+    overflow: hidden;
+  }
+
+  .progress-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--brand-color);
+    transition: width 0.15s ease;
+  }
+
+  .progress-label {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-top: 4px;
+  }
+
+  /* =========================
+     6. 탭 2: 콜라주 레이아웃
+     ========================= */
+  .collage-canvas-wrap {
+    background: #E2E8F0;
+    border-radius: var(--radius-md);
+    padding: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 380px;
+    overflow: auto;
+  }
+
+  .canvas-stage {
+    position: relative;
+  }
+
+  /* 사진 칸 안내. 캔버스 위에 얹기만 하므로 저장되는 JPG에는 들어가지 않는다. */
+  .drop-cell {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px dashed transparent;
+    border-radius: var(--radius-sm);
+  }
+
+  .drop-cell span {
+    pointer-events: none;
+    padding: 8px 12px;
+    border-radius: var(--radius-sm);
+    background: rgba(15, 23, 42, 0.62);
+    color: #FFFFFF;
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  .drop-cell.empty {
+    border-color: #94A3B8;
+  }
+
+  .drop-cell:not(.empty) span {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    padding: 4px 8px;
+    font-size: 11.5px;
+    opacity: 0;
+  }
+
+  .drop-cell:hover, .drop-cell:focus-visible, .drop-cell.dragover {
+    border-color: var(--brand-color);
+    outline: none;
+  }
+
+  .drop-cell:hover span, .drop-cell:focus-visible span, .drop-cell.dragover span {
+    opacity: 1;
+  }
+
+  .drop-cell.dragover {
+    background: rgba(255, 255, 255, 0.45);
+  }
+
+  .collage-canvas-wrap canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 6px;
+    box-shadow: var(--shadow-md);
+    background: #FFFFFF;
+  }
+
+  .studio-layout > * {
+    min-width: 0;
+  }
+
+  .shot-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+
+  .shot-tabs .tab-btn {
+    justify-content: center;
+    padding: 9px 8px;
+    font-size: 13px;
+  }
+
+  .shot-preview {
+    border: 2px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 12px;
+    margin-bottom: 14px;
+  }
+
+  .shot-preview.editing {
+    border-color: var(--brand-color);
+  }
+
+  .link-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px 12px;
+  }
+
+  .link-tools label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+
+  .shot-files {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+    margin-bottom: 8px;
+    overflow-wrap: anywhere;
+  }
+
+  .save-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  .save-row strong {
+    font-size: 13px;
+    min-width: 34px;
+  }
+
+  .slot-box {
+    border: 1.5px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 10px;
+    background: var(--surface-sub);
+  }
+
+  .slot-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12.5px;
+    font-weight: 700;
+    margin-bottom: 8px;
+  }
+
+  .slot-thumb {
+    width: 100%;
+    height: 92px;
+    border-radius: var(--radius-sm);
+    background: #E2E8F0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    font-size: 12px;
+    color: var(--text-light);
+    margin-bottom: 8px;
+    border: 1px dashed var(--border-strong);
+    cursor: pointer;
+  }
+
+  .slot-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .picker-strip {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding-bottom: 6px;
+    margin-top: 8px;
+  }
+
+  .picker-item {
+    flex: 0 0 84px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+    background: #FFFFFF;
+  }
+
+  .picker-item img {
+    width: 84px;
+    height: 56px;
+    object-fit: cover;
+    display: block;
+  }
+
+  .picker-actions {
+    display: flex;
+  }
+
+  .picker-actions button {
+    flex: 1;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 0;
+    background: var(--surface-sub);
+    border-top: 1px solid var(--border);
+  }
+
+  .picker-actions button:not(:last-child) {
+    border-right: 1px solid var(--border);
+  }
+
+  .picker-actions button:hover {
+    background: var(--brand-soft);
+    color: var(--brand-color);
+  }
+
+  .queue-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    gap: 10px;
+    margin-top: 10px;
+  }
+
+  .queue-item {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+    background: var(--surface-sub);
+    position: relative;
+  }
+
+  .queue-item img {
+    width: 100%;
+    height: 104px;
+    object-fit: cover;
+    display: block;
+  }
+
+  .queue-meta {
+    padding: 6px 8px;
+    font-size: 11px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 4px;
+  }
+
+  /* =========================
+     7. 탭 3: 체크리스트
+     ========================= */
+  .checklist-wrap {
+    max-width: 820px;
+  }
+
+  .check-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface-sub);
+    margin-bottom: 10px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .check-item.checked {
+    background: var(--success-bg);
+    border-color: #99F6E4;
+  }
+
+  .check-item input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    margin-top: 2px;
+    accent-color: var(--success);
+    flex-shrink: 0;
+  }
+
+  .check-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  .check-item.checked .check-title {
+    text-decoration: line-through;
+    color: var(--success);
+  }
+
+  .check-desc {
+    font-size: 12.5px;
+    color: var(--text-muted);
+    margin-top: 3px;
+  }
+
+  /* 토스트 알림 */
+  .toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(16px);
+    background: #0F172A;
+    color: #FFFFFF;
+    padding: 10px 18px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
+    opacity: 0;
+    pointer-events: none;
+    transition: all 0.2s ease;
+    z-index: 999;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25);
+  }
+
+  .toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  .empty-state {
+    padding: 40px 16px;
+    text-align: center;
+    color: var(--text-light);
+    font-size: 13.5px;
+  }
+
+  @media (max-width: 1080px) {
+    .studio-layout {
+      grid-template-columns: 1fr;
+    }
+    .brand-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 640px) {
+    .brand-grid {
+      grid-template-columns: 1fr;
+    }
+    .compare-grid {
+      grid-template-columns: 1fr;
+    }
+    .grid-2 {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+</head>
+<body>
+
+  <!-- =========================
+       상단 헤더 & 브랜드 선택
+       ========================= -->
+  <header class="app-header">
+    <div class="container">
+      <div class="header-top">
+        <div class="header-title-wrap">
+          <h1>
+            블로그 사진 세탁·콜라주 스튜디오
+            <span class="header-badge" style="background:var(--surface-sub); color:var(--text-muted); border-color:var(--border-strong);">v10</span>
+            <span class="header-badge" id="activeBrandBadge">단일홈솔루션</span>
+          </h1>
+          <p class="header-sub">브라우저에서만 변환 · 서버 업로드 없음 · 원본 EXIF/GPS 자동 제거</p>
+        </div>
+        <div class="notice-pill">
+          <strong>안내:</strong> 원본 메타데이터 제거 및 시각 구성 변경 도구입니다.<br />
+          공개 중인 저품질 원본 글의 비공개 정리와 병행 사용을 권장합니다.
+        </div>
+      </div>
+
+      <div class="brand-grid" id="brandGrid"></div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- 메인 탭 바 -->
+    <nav class="tab-bar" role="tablist">
+      <button type="button" class="tab-btn active" data-tab="collage">
+        2분할 · 전후 콜라주 <span class="tab-count" id="queueCountBadge">0</span>
+      </button>
+      <button type="button" class="tab-btn" data-tab="single" style="display:none;" hidden>
+        단컷 일괄 세탁 <span class="tab-count" id="singleCountBadge">0</span>
+      </button>
+      <button type="button" class="tab-btn" data-tab="checklist" style="display:none;" hidden>
+        재사용 체크리스트 <span class="tab-count" id="checkCountBadge">0/6</span>
+      </button>
+    </nav>
+
+    <!-- ===================================================
+         탭 1: 단컷 일괄 세탁
+         =================================================== -->
+    <section class="tab-panel" id="tab-single">
+      <div class="studio-layout">
+        <!-- 왼쪽: 변환 옵션 패널 -->
+        <aside class="card">
+          <div class="card-title">
+            <span>세탁 · 변환 옵션</span>
+            <button type="button" class="btn btn-sm" id="btnResetOpts">초기화</button>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="filePrefix">파일명 접두어</label>
+            <input type="text" class="input-text" id="filePrefix" value="danil_photo" placeholder="예: giheung_tile" />
+            <label class="toggle-row">
+              <input type="checkbox" id="optRandomCode" checked />
+              <span>랜덤 4자리 코드 붙이기</span>
+            </label>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="field">
+            <div class="field-label">
+              <span>확대 크롭 비율</span>
+              <span class="field-val" id="valCrop">15%</span>
+            </div>
+            <input type="range" id="optCrop" min="0" max="25" step="1" value="15" />
+            <label class="toggle-row">
+              <input type="checkbox" id="optRandomCrop" />
+              <span>사진마다 미세 랜덤 적용 (±3%)</span>
+            </label>
+          </div>
+
+          <div class="grid-2">
+            <div class="field">
+              <label class="field-label" for="optAspect">출력 비율</label>
+              <select class="select-box" id="optAspect">
+                <option value="orig">원본 유지</option>
+                <option value="4:3">4:3 (가로)</option>
+                <option value="1:1">1:1 (정방)</option>
+                <option value="16:9">16:9 (와이드)</option>
+                <option value="3:4">3:4 (세로)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="optMaxW">가로 최대 해상도</label>
+              <select class="select-box" id="optMaxW">
+                <option value="2400">2400px</option>
+                <option value="2000">2000px</option>
+                <option value="1600" selected>1600px (기본)</option>
+                <option value="1200">1200px</option>
+                <option value="1000">1000px</option>
+                <option value="900">900px</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field-label">
+              <span>미세 수평 회전 (검은 모서리 자동 보정)</span>
+              <span class="field-val" id="valRotate">0.0°</span>
+            </div>
+            <input type="range" id="optRotate" min="-2" max="2" step="0.1" value="0" />
+            <label class="toggle-row">
+              <input type="checkbox" id="optRandomRotate" />
+              <span>사진별 ±1.2° 랜덤 회전</span>
+            </label>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="card-title" style="margin-bottom:8px;">
+            <span style="font-size:13px;">미세 톤 보정</span>
+            <button type="button" class="btn btn-sm" id="btnRandomTone">자연스러운 미세 랜덤</button>
+          </div>
+
+          <div class="grid-2">
+            <div class="field">
+              <div class="field-label"><span>밝기</span><span class="field-val" id="valBright">0</span></div>
+              <input type="range" id="optBright" min="-10" max="10" step="1" value="0" />
+            </div>
+            <div class="field">
+              <div class="field-label"><span>대비</span><span class="field-val" id="valContrast">0</span></div>
+              <input type="range" id="optContrast" min="-10" max="10" step="1" value="0" />
+            </div>
+            <div class="field">
+              <div class="field-label"><span>채도</span><span class="field-val" id="valSat">0</span></div>
+              <input type="range" id="optSat" min="-15" max="15" step="1" value="0" />
+            </div>
+            <div class="field">
+              <div class="field-label"><span>색온도</span><span class="field-val" id="valTemp">0</span></div>
+              <input type="range" id="optTemp" min="-10" max="10" step="1" value="0" />
+            </div>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="field">
+            <div class="field-label">
+              <span>JPG 저장 품질</span>
+              <span class="field-val" id="valQuality">92%</span>
+            </div>
+            <input type="range" id="optQuality" min="80" max="95" step="1" value="92" />
+            <label class="toggle-row">
+              <input type="checkbox" id="optRandomQuality" />
+              <span>사진별 ±3% 랜덤</span>
+            </label>
+          </div>
+
+          <div class="field">
+            <label class="toggle-row">
+              <input type="checkbox" id="optFlipH" />
+              <span><strong>좌우 반전</strong> (기본 OFF)</span>
+            </label>
+            <p class="hint-text">※ 글자·번호판·조작부가 있는 사진은 반전하지 마세요.</p>
+          </div>
+
+          <div class="field">
+            <label class="toggle-row">
+              <input type="checkbox" id="optBorder" />
+              <span>얇은 브랜드 여백 프레임 적용</span>
+            </label>
+          </div>
+        </aside>
+
+        <!-- 오른쪽: 업로드 + 미리보기 + 액션 -->
+        <div class="card">
+          <div class="card-title">
+            <span>사진 업로드 & 실시간 비교</span>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm" id="btnToggleCompare">단일 보기 전환</button>
+              <button type="button" class="btn btn-sm btn-danger-ghost" id="btnClearAll" disabled>전체 비우기</button>
+            </div>
+          </div>
+
+          <div class="dropzone" id="singleDropzone">
+            <strong>여기에 사진을 끌어다 놓거나 클릭해 선택하세요</strong>
+            <span>JPG, PNG, WebP 여러 장 지원 · 업로드 파일은 내 PC 밖으로 전송되지 않습니다</span>
+            <input type="file" id="singleFileInput" accept="image/jpeg,image/png,image/webp" multiple hidden />
+          </div>
+
+          <div class="thumb-strip" id="thumbStrip"></div>
+
+          <div id="previewEmpty" class="empty-state">
+            사진을 올리면 원본 EXIF 포함 여부 검사와 세탁본 실시간 비교가 여기에 표시됩니다.
+          </div>
+
+          <div id="previewArea" style="display:none;">
+            <div class="compare-grid" id="compareGrid">
+              <div class="preview-box" id="origPreviewBox">
+                <div class="preview-head">
+                  <span>원본</span>
+                  <span id="origExifBadge" class="badge-exif-no">EXIF 확인 중</span>
+                </div>
+                <div class="preview-stage">
+                  <img id="origPreviewImg" alt="원본 미리보기" />
+                </div>
+                <div class="preview-meta" id="origMeta"></div>
+              </div>
+
+              <div class="preview-box">
+                <div class="preview-head">
+                  <span>세탁본 미리보기</span>
+                  <span class="badge-clean">새 Canvas JPG · EXIF 제거됨</span>
+                </div>
+                <div class="preview-stage">
+                  <canvas id="cleanPreviewCanvas"></canvas>
+                </div>
+                <div class="preview-meta" id="cleanMeta"></div>
+              </div>
+            </div>
+
+            <div class="action-bar">
+              <button type="button" class="btn btn-primary" id="btnDownloadOne">현재 사진 다운로드 (.jpg)</button>
+              <button type="button" class="btn btn-primary" id="btnDownloadZip">전체 세탁 후 ZIP으로 한 번에 받기</button>
+              <button type="button" class="btn" id="btnQuickCollage">선택 2장으로 콜라주 만들기</button>
+            </div>
+
+            <div class="progress-wrap" id="zipProgressWrap">
+              <div class="progress-track"><div class="progress-fill" id="zipProgressFill"></div></div>
+              <div class="progress-label" id="zipProgressLabel">처리 준비 중...</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================
+         탭 2: 2분할 · 전후 콜라주
+         =================================================== -->
+    <section class="tab-panel active" id="tab-collage">
+      <div class="studio-layout">
+        <!-- 왼쪽: 콜라주 설정 패널 -->
+        <aside class="card">
+          <div class="shot-tabs">
+            <button type="button" class="tab-btn active" data-shot="early" aria-pressed="true">초반 설정 (A·B)</button>
+            <button type="button" class="tab-btn" data-shot="late" aria-pressed="false">후반 설정 (C·D)</button>
+          </div>
+
+          <div class="card-title">
+            <span id="shotPanelTitle">초반 레이아웃 · 스타일</span>
+            <button type="button" class="btn btn-sm" id="btnSwapSlots">A ↔ B 자리 바꾸기</button>
+          </div>
+
+          <div class="grid-2">
+            <div class="field">
+              <label class="field-label" for="colLayout">레이아웃</label>
+              <select class="select-box" id="colLayout">
+                <option value="lr">좌우 2분할</option>
+                <option value="tb">상하 2분할</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="colSize">출력 기준 크기</label>
+              <select class="select-box" id="colSize">
+                <option value="1200">1200px</option>
+                <option value="1600" selected>1600px (기본)</option>
+                <option value="2000">2000px</option>
+                <option value="2400">2400px</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="field">
+              <label class="field-label" for="colRatio">출력 비율</label>
+              <select class="select-box" id="colRatio"></select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="colBgPreset">배경색</label>
+              <select class="select-box" id="colBgPreset">
+                <option value="white">화이트 (#FFFFFF)</option>
+                <option value="gray">연회색 (#F1F5F9)</option>
+                <option value="stone">스톤 (#E7E5E4)</option>
+                <option value="dark">다크슬레이트 (#1E293B)</option>
+                <option value="brand">브랜드 톤</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="colFit">맞춤 방식</label>
+            <select class="select-box" id="colFit">
+              <option value="cover">칸 꽉 채우기 (가장자리 잘림)</option>
+              <option value="contain">전체 다 보이기 (잘림 방지)</option>
+            </select>
+          </div>
+
+          <div class="grid-2">
+            <div class="field">
+              <div class="field-label"><span>바깥 여백</span><span class="field-val" id="valColPad">14px</span></div>
+              <input type="range" id="colPad" min="0" max="32" value="14" />
+            </div>
+            <div class="field">
+              <div class="field-label"><span>사진 간 간격</span><span class="field-val" id="valColGap">10px</span></div>
+              <input type="range" id="colGap" min="0" max="24" value="10" />
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field-label"><span>모서리 둥글기</span><span class="field-val" id="valColRadius">10px</span></div>
+            <input type="range" id="colRadius" min="0" max="20" value="10" />
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="card-title" style="margin-bottom:8px;">
+            <span style="font-size:13px;">라벨 · 규격 메모 바</span>
+          </div>
+
+          <div class="chip-row" style="margin-bottom:10px;">
+            <button type="button" class="chip-btn" data-preset="beforeafter">전후 비교</button>
+            <button type="button" class="chip-btn" data-preset="tilebase">바탕 공정</button>
+            <button type="button" class="chip-btn" data-preset="doorlock">도어락 공정</button>
+            <button type="button" class="chip-btn" data-preset="clear">라벨 지우기</button>
+          </div>
+
+          <div class="grid-2">
+            <div class="field">
+              <label class="field-label" for="colLabelA"><span id="labelNameA">사진 A 라벨</span></label>
+              <input type="text" class="input-text" id="colLabelA" value="시공 전" placeholder="비우면 숨김" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="colLabelB"><span id="labelNameB">사진 B 라벨</span></label>
+              <input type="text" class="input-text" id="colLabelB" value="시공 후" placeholder="비우면 숨김" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="colLabelPos">라벨 위치</label>
+            <select class="select-box" id="colLabelPos">
+              <option value="bottom-capsule">사진 하단 캡슐</option>
+              <option value="top-left">사진 위 좌상단</option>
+              <option value="below">사진 아래 별도 영역</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label class="toggle-row">
+              <input type="checkbox" id="colShowMemo" checked />
+              <span>하단 규격·수량 메모 바 표시 (비우면 숨김)</span>
+            </label>
+            <input type="text" class="input-text" id="colMemoText" style="margin-top:6px;" placeholder="예: 600각 폴리싱 타일 부분 교체" />
+          </div>
+
+          <div class="divider"></div>
+
+          <!-- 슬롯 A / B 개별 미세 보정 -->
+          <div class="slot-box" style="margin-bottom:10px;">
+            <div class="slot-head">
+              <span id="slotName0">사진 A (좌측 / 상단)</span>
+              <button type="button" class="btn btn-sm" id="btnPickFileA">파일 선택</button>
+              <input type="file" id="colFileA" accept="image/jpeg,image/png,image/webp" hidden />
+            </div>
+            <div class="slot-thumb" id="slotThumbA">클릭 또는 드래그하여 사진 A 지정</div>
+            <div class="grid-2">
+              <div class="field">
+                <div class="field-label"><span>확대</span><span class="field-val" id="valAZoom">100%</span></div>
+                <input type="range" id="aZoom" min="100" max="150" value="100" />
+              </div>
+              <div class="field">
+                <div class="field-label"><span>밝기</span><span class="field-val" id="valABright">0</span></div>
+                <input type="range" id="aBright" min="-15" max="15" value="0" />
+              </div>
+              <div class="field">
+                <div class="field-label"><span>X 이동</span><span class="field-val" id="valAX">0%</span></div>
+                <input type="range" id="aX" min="-50" max="50" value="0" />
+              </div>
+              <div class="field">
+                <div class="field-label"><span>Y 이동</span><span class="field-val" id="valAY">0%</span></div>
+                <input type="range" id="aY" min="-50" max="50" value="0" />
+              </div>
+            </div>
+            <div class="field">
+              <div class="field-label"><span>미세 회전</span><span class="field-val" id="valARot">0.0°</span></div>
+              <input type="range" id="aRot" min="-2" max="2" step="0.1" value="0" />
+            </div>
+          </div>
+
+          <div class="slot-box">
+            <div class="slot-head">
+              <span id="slotName1">사진 B (우측 / 하단)</span>
+              <button type="button" class="btn btn-sm" id="btnPickFileB">파일 선택</button>
+              <input type="file" id="colFileB" accept="image/jpeg,image/png,image/webp" hidden />
+            </div>
+            <div class="slot-thumb" id="slotThumbB">클릭 또는 드래그하여 사진 B 지정</div>
+            <div class="grid-2">
+              <div class="field">
+                <div class="field-label"><span>확대</span><span class="field-val" id="valBZoom">100%</span></div>
+                <input type="range" id="bZoom" min="100" max="150" value="100" />
+              </div>
+              <div class="field">
+                <div class="field-label"><span>밝기</span><span class="field-val" id="valBBright">0</span></div>
+                <input type="range" id="bBright" min="-15" max="15" value="0" />
+              </div>
+              <div class="field">
+                <div class="field-label"><span>X 이동</span><span class="field-val" id="valBX">0%</span></div>
+                <input type="range" id="bX" min="-50" max="50" value="0" />
+              </div>
+              <div class="field">
+                <div class="field-label"><span>Y 이동</span><span class="field-val" id="valBY">0%</span></div>
+                <input type="range" id="bY" min="-50" max="50" value="0" />
+              </div>
+            </div>
+            <div class="field">
+              <div class="field-label"><span>미세 회전</span><span class="field-val" id="valBRot">0.0°</span></div>
+              <input type="range" id="bRot" min="-2" max="2" step="0.1" value="0" />
+            </div>
+          </div>
+        </aside>
+
+        <!-- 오른쪽: 콜라주 실시간 미리보기 & 대기열 -->
+        <div class="card">
+          <div style="margin-bottom:14px;">
+            <div class="card-title" style="margin-bottom:8px; flex-wrap:wrap;">
+              <span>현장 원본 사진·동영상 올리기 (사진 <span id="collageUploadCount">0</span>장<span id="collageVideoCountWrap" style="display:none;"> · 동영상 <span id="collageVideoCount">0</span>개</span>)</span>
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <label style="font-size:12px; font-weight:600; color:var(--text-muted); display:inline-flex; align-items:center; gap:4px;">
+                  원본 저장 화질
+                  <select class="select-box" id="cleanOrigQuality" style="width:auto; padding:4px 8px; font-size:12px;">
+                    <option value="98">98% (최고)</option>
+                    <option value="96" selected>96% (권장)</option>
+                    <option value="95">95%</option>
+                    <option value="92">92%</option>
+                  </select>
+                </label>
+                <button type="button" class="btn btn-sm" id="btnPickFolder">폴더 선택</button>
+                <input type="file" id="collageFolderInput" webkitdirectory directory multiple hidden />
+                <button type="button" class="btn btn-sm" id="btnCleanOnlyZip" disabled>원본만 EXIF 제거 ZIP</button>
+                <button type="button" class="btn btn-sm btn-danger-ghost" id="btnClearOrigs" disabled>목록 비우기</button>
+              </div>
+            </div>
+            <div class="dropzone" id="collageDropzone" style="padding:14px 12px;">
+              <strong>원본 사진·동영상 또는 폴더를 여기에 끌어다 놓거나 클릭해 올리세요</strong>
+              <span>폴더째 드래그/선택 가능 · 사진: EXIF 제거(원본 해상도) · 동영상(.mp4, .mov 등): 원본 그대로 ZIP 포함</span>
+              <input type="file" id="collageFileInput" accept="image/jpeg,image/png,image/webp,video/*,.mp4,.mov,.webm,.m4v,.avi,.mkv" multiple hidden />
+            </div>
+            <div id="pickerArea" style="display:none; margin-top:10px;">
+              <div style="font-size:12px; font-weight:700; color:var(--text-muted); margin-bottom:4px;">
+                올린 사진 목록 · A 누르면 C 자동, B 누르면 D 자동 지정됩니다 (× 삭제)
+              </div>
+              <div class="picker-strip" id="pickerStrip"></div>
+            </div>
+            <div id="videoListArea" style="display:none; margin-top:10px; padding:8px 10px; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--surface-sub);">
+              <div style="font-size:12px; font-weight:700; color:var(--text-muted); margin-bottom:6px;">
+                함께 압축될 원본 동영상 목록 (메타데이터 제거 안 함 · 원본 그대로 ZIP 포함)
+              </div>
+              <div id="videoListStrip" style="display:flex; flex-wrap:wrap; gap:6px;"></div>
+            </div>
+          </div>
+
+          <div class="shot-preview editing" id="shotPreviewEarly">
+            <div class="card-title" style="margin-bottom:4px;">
+              <span>초반 전후사진 - 1번째</span>
+              <span class="badge-clean" id="collageDimBadge">EXIF 제거됨</span>
+            </div>
+            <div class="shot-files" id="shotFilesEarly"></div>
+            <div class="collage-canvas-wrap">
+              <div class="canvas-stage">
+                <canvas id="collageCanvas"></canvas>
+                <button type="button" class="drop-cell empty" data-cell="early" data-index="0" aria-label="초반 사진 A 넣기 또는 교체"><span></span></button>
+                <button type="button" class="drop-cell empty" data-cell="early" data-index="1" aria-label="초반 사진 B 넣기 또는 교체"><span></span></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="shot-preview" id="shotPreviewLate">
+            <div class="card-title" style="margin-bottom:4px; flex-wrap:wrap;">
+              <span>후반 전후사진 - 2번째</span>
+              <div class="link-tools">
+                <label><input type="checkbox" id="linkEarly" autocomplete="off" checked /> 초반 사진(A·B) 같이 쓰기</label>
+                <label title="초반 사진을 가져올 때 후반 확대 값이 100%이면 125%로 바꿉니다."><input type="checkbox" id="linkZoom" autocomplete="off" /> 후반 기본 확대 125%</label>
+                <button type="button" class="btn btn-sm" id="btnCopyEarly" disabled>초반 사진 복사해오기</button>
+                <span class="badge-clean" id="collageDimBadgeLate">EXIF 제거됨</span>
+              </div>
+            </div>
+            <div class="shot-files" id="shotFilesLate"></div>
+            <div class="collage-canvas-wrap">
+              <div class="canvas-stage">
+                <canvas id="collageCanvasLate"></canvas>
+                <button type="button" class="drop-cell empty" data-cell="late" data-index="0" aria-label="후반 사진 C 넣기 또는 교체"><span></span></button>
+                <button type="button" class="drop-cell empty" data-cell="late" data-index="1" aria-label="후반 사진 D 넣기 또는 교체"><span></span></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="save-row">
+            <strong>초반</strong>
+            <button type="button" class="btn" data-download="early">콜라주 JPG 다운로드 (EXIF 제거됨)</button>
+            <button type="button" class="btn" data-queue="early">콜라주 대기열에 추가</button>
+          </div>
+          <div class="save-row">
+            <strong>후반</strong>
+            <button type="button" class="btn" data-download="late">콜라주 JPG 다운로드 (EXIF 제거됨)</button>
+            <button type="button" class="btn" data-queue="late">콜라주 대기열에 추가</button>
+          </div>
+          <div style="display:grid; grid-template-columns:1.35fr 1fr; gap:8px; margin-top:6px;">
+            <button type="button" class="btn btn-primary" id="btnDownloadAllZip" style="padding:12px 14px; font-size:14px;">
+              원본 EXIF 제거 + 전후 콜라주 2장 한 번에 ZIP 받기
+            </button>
+            <button type="button" class="btn" id="btnAddPair" style="padding:12px 14px;">
+              초반+후반 2장만 대기열 추가
+            </button>
+          </div>
+          <div class="progress-wrap" id="allZipProgressWrap">
+            <div class="progress-track"><div class="progress-fill" id="allZipProgressFill"></div></div>
+            <div class="progress-label" id="allZipProgressLabel">처리 준비 중...</div>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="card-title">
+            <span>저장한 콜라주 대기열 (<span id="queueCountText">0</span>장)</span>
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="btn btn-primary btn-sm" id="btnDownloadQueueZip" disabled>대기열 ZIP 한 번에 받기</button>
+              <button type="button" class="btn btn-sm btn-danger-ghost" id="btnClearQueue" disabled>비우기</button>
+            </div>
+          </div>
+          <div class="queue-grid" id="queueGrid"></div>
+          <div id="queueEmpty" class="empty-state" style="padding:18px;">
+            콜라주를 만든 뒤 [콜라주 대기열에 추가]를 누르면 여러 장을 한 번에 ZIP으로 내려받을 수 있습니다.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================
+         탭 3: 재사용 체크리스트
+         =================================================== -->
+    <section class="tab-panel" id="tab-checklist">
+      <div class="card checklist-wrap">
+        <div class="card-title">
+          <span>저품질 블로그 사진 재사용 체크리스트</span>
+          <button type="button" class="btn btn-sm" id="btnResetChecklist">체크 초기화</button>
+        </div>
+        <p style="font-size:13px; color:var(--text-muted); margin-bottom:14px;">
+          체크 상태는 현재 브라우저(localStorage)에 자동 저장됩니다. 발행 전 순서대로 확인해 보세요.
+        </p>
+        <div id="checklistContainer"></div>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* =========================================================
+     1. 브랜드 프리셋 정의 (4개 브랜드 정확 반영)
+     ========================================================= */
+  const BRANDS = {
+    danil: {
+      id: 'danil',
+      name: '단일홈솔루션',
+      desc: '집수리 교체 · 깔끔한 신뢰 톤',
+      color: '#1E3A5F',
+      afterColor: '#2563EB', // 작업 후 강조색 (선명한 블루)
+      soft: '#EEF3F8',
+      border: '#C5D4E6',
+      prefix: 'danil_photo',
+      layout: 'lr',
+      bgPreset: 'gray',
+      labelPos: 'bottom-capsule',
+      radius: 14,
+      pad: 16,
+      gap: 12,
+      dividerStyle: 'none',
+      late: { bgPreset: 'white', labelPos: 'top-left', radius: 4, pad: 8, gap: 6 }, // 후반 컷: 같은 좌우 2분할, 다른 스타일
+      memoSample: '주방 바닥 타일 부분 교체' // 입력칸 예시로만 표시
+    },
+    chaeum: {
+      id: 'chaeum',
+      name: '채움홈픽스',
+      desc: '집수리 교체 · 실측/규격 강조형',
+      color: '#0F766E',
+      afterColor: '#0D9488', // 작업 후 강조색 (선명한 틸)
+      soft: '#F0FDFA',
+      border: '#99F6E4',
+      prefix: 'chaeum_photo',
+      layout: 'lr',
+      bgPreset: 'white',
+      labelPos: 'below',
+      radius: 4,
+      pad: 14,
+      gap: 10,
+      dividerStyle: 'grid',
+      late: { bgPreset: 'brand', labelPos: 'bottom-capsule', radius: 12, pad: 22, gap: 16 }, // 후반 컷: 같은 좌우 2분할, 다른 스타일
+      memoSample: '600각 폴리싱 타일 부분 교체' // 입력칸 예시로만 표시
+    },
+    kevin: {
+      id: 'kevin',
+      name: '케빈홈픽스',
+      desc: '집수리 교체 · 담백한 점검형',
+      color: '#3F3F46',
+      afterColor: '#4F46E5', // 작업 후 강조색 (선명한 인디고)
+      soft: '#F4F4F5',
+      border: '#D4D4D8',
+      prefix: 'kevin_photo',
+      layout: 'lr',
+      bgPreset: 'stone',
+      labelPos: 'top-left',
+      radius: 6,
+      pad: 18,
+      gap: 10,
+      dividerStyle: 'none',
+      late: { bgPreset: 'brand', labelPos: 'below', radius: 0, pad: 10, gap: 4 }, // 후반 컷: 같은 좌우 2분할, 다른 스타일
+      memoSample: '바닥 들뜸 타진 점검 및 교체' // 입력칸 예시로만 표시
+    },
+    doorlock: {
+      id: 'doorlock',
+      name: '도어락히어로',
+      desc: '디지털 도어락 전용',
+      color: '#1D4ED8',
+      afterColor: '#EA580C', // 작업 후 강조색 (선명한 오렌지)
+      soft: '#EFF6FF',
+      border: '#BFDBFE',
+      prefix: 'doorlock_photo',
+      layout: 'lr',
+      bgPreset: 'white',
+      labelPos: 'bottom-capsule',
+      radius: 8,
+      pad: 12,
+      gap: 8,
+      dividerStyle: 'line',
+      late: { bgPreset: 'brand', labelPos: 'top-left', radius: 2, pad: 20, gap: 14 }, // 후반 컷: 같은 좌우 2분할, 다른 스타일
+      memoSample: '디지털 도어락 설치 및 교체' // 입력칸 예시로만 표시
+    }
+  };
+
+  const CHECKLIST_ITEMS = [
+    {
+      id: 'chk_private',
+      title: '기존 저품질 블로그의 겹치는 글 비공개 처리 및 1~2주 간격 확보 여부',
+      desc: '똑같은 사진이 기존 계정에 공개 상태로 남아 있으면 중복 신호가 겹칠 수 있습니다.'
+    },
+    {
+      id: 'chk_bcut',
+      title: '원본 폴더의 미사용 B컷(다른 각도 사진) 포함 여부',
+      desc: '당시 현장에서 찍어 두고 쓰지 않은 다른 각도 사진이 가장 안전한 새 이미지입니다.'
+    },
+    {
+      id: 'chk_collage',
+      title: '중간 공정 위주 2분할 콜라주 적용 및 최종 마감 컷 단컷 혼합 여부',
+      desc: '모든 사진을 콜라주로 묶기보다, 중간 공정은 2분할로 묶고 마감 사진은 단컷으로 섞으세요.'
+    },
+    {
+      id: 'chk_flip',
+      title: '글자·조작부·도어락 번호판 사진 좌우 반전 해제 확인',
+      desc: '숫자나 브랜드 로고, 버튼 위치가 거꾸로 보이지 않도록 반전은 OFF를 기본으로 유지합니다.'
+    },
+    {
+      id: 'chk_exclusive',
+      title: '현장 1건 = 브랜드 1곳 선점 원칙 준수 여부',
+      desc: '동일 현장 사진 세트를 여러 브랜드 블로그에 동시에 나눠 올리지 마세요.'
+    },
+    {
+      id: 'chk_test',
+      title: '먼저 1개 블로그에 테스트 글 1~2편 발행 후 따옴표 검색 노출 확인 여부',
+      desc: '며칠 뒤 제목 따옴표 검색("제목")과 일반 키워드 노출을 확인한 뒤 다음 글을 이어가세요.'
+    }
+  ];
+
+  const COLLAGE_RATIOS = {
+    lr: [
+      { value: '16:9', label: '16:9 (와이드)', w: 16, h: 9 },
+      { value: '3:2', label: '3:2 (표준)', w: 3, h: 2 },
+      { value: '4:3', label: '4:3 (기본형)', w: 4, h: 3 },
+      { value: '2:1', label: '2:1 (가로 롱)', w: 2, h: 1 }
+    ],
+    tb: [
+      { value: '4:5', label: '4:5 (세로형)', w: 4, h: 5 },
+      { value: '1:1', label: '1:1 (정방형)', w: 1, h: 1 },
+      { value: '3:4', label: '3:4 (모바일형)', w: 3, h: 4 }
+    ]
+  };
+
+  /* =========================================================
+     2. 전역 상태
+     ========================================================= */
+  const state = {
+    brandId: 'danil',
+    photos: [],          // { id, file, name, size, width, height, hasExif, thumbUrl, bitmap, seed }
+    selectedId: null,
+    compareMode: 'dual', // 'dual' | 'single'
+    activeShot: 'early', // 왼쪽 패널에서 편집 중인 콜라주
+    shots: {             // values: 입력칸 id별 값, photos: [왼쪽/위, 오른쪽/아래] { name, bitmap, thumbUrl }
+      early: { values: {}, photos: [null, null] },
+      late: { values: {}, photos: [null, null] }
+    },
+    link: { on: true, swapped: false }, // 기본 ON: 초반 전/후를 넣으면 후반에도 자동 반영
+    collageQueue: [],    // { id, name, blob, url, width, height }
+    sessionCode: randomCode4(),
+    folderName: '',
+    videos: []           // { id, file, name, size }
+  };
+
+  /* =========================================================
+     3. 유틸리티 함수
+     ========================================================= */
+  function $(id) { return document.getElementById(id); }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+  }
+
+  function randomCode4() {
+    const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+    let out = '';
+    for (let i = 0; i < 4; i++) out += chars[Math.floor(Math.random() * chars.length)];
+    return out;
+  }
+
+  function sanitizePrefix(raw) {
+    const clean = (raw || 'photo')
+      .trim()
+      .replace(/[\\/:*?"<>|]+/g, '_')
+      .replace(/\s+/g, '_')
+      .replace(/[^a-zA-Z0-9가-힣_-]/g, '');
+    return clean || 'photo';
+  }
+
+  function formatBytesKB(bytes) {
+    if (!bytes && bytes !== 0) return '-';
+    if (bytes < 1024) return `${bytes} B`;
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+
+  function seededRand(seed, salt = 1) {
+    const x = Math.sin(seed * 9301 + salt * 49297) * 233280;
+    return x - Math.floor(x);
+  }
+
+  function clamp(v, min, max) {
+    return Math.min(max, Math.max(min, v));
+  }
+
+  /* JPEG 바이너리 APP1(0xFFE1 Exif) 마커 간이 검사 */
+  async function detectJpegExif(file) {
+    try {
+      if (!file.type.includes('jpeg') && !/\.jpe?g$/i.test(file.name)) {
+        return false;
+      }
+      const slice = file.slice(0, 65536);
+      const buf = await slice.arrayBuffer();
+      const view = new DataView(buf);
+      if (view.byteLength < 4 || view.getUint16(0) !== 0xFFD8) return false;
+      let offset = 2;
+      while (offset + 4 <= view.byteLength) {
+        const marker = view.getUint16(offset);
+        offset += 2;
+        if (marker === 0xFFDA || marker === 0xFFD9) break;
+        const len = view.getUint16(offset);
+        if (marker === 0xFFE1 && offset + 8 <= view.byteLength) {
+          const e = view.getUint8(offset + 2);
+          const x = view.getUint8(offset + 3);
+          const i = view.getUint8(offset + 4);
+          const f = view.getUint8(offset + 5);
+          if (e === 0x45 && x === 0x78 && i === 0x69 && f === 0x66) {
+            return true;
+          }
+        }
+        if (len < 2) break;
+        offset += len;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
+  /* 이미지 디코딩 (EXIF 회전 방향 반영) */
+  async function decodeImageFile(file) {
+    if (typeof createImageBitmap === 'function') {
+      try {
+        return await createImageBitmap(file, { imageOrientation: 'from-image' });
+      } catch {
+        // 폴백으로 Image 객체 사용
+      }
+    }
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        resolve(img);
+      };
+      img.onerror = (err) => {
+        URL.revokeObjectURL(url);
+        reject(err);
+      };
+      img.src = url;
+    });
+  }
+
+  function makeThumbUrl(file) {
+    return URL.createObjectURL(file);
+  }
+
+  /* 순수 JS CRC32 + STORE 방식 ZIP 빌더 (외부 CDN 없음) */
+  const CRC_TABLE = (() => {
+    const table = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) {
+        c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      }
+      table[n] = c >>> 0;
+    }
+    return table;
+  })();
+
+  function crc32(bytes) {
+    let crc = 0xFFFFFFFF;
+    for (let i = 0; i < bytes.length; i++) {
+      crc = CRC_TABLE[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+    }
+    return (crc ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  function buildZipBlob(entries) {
+    // entries: [{ name: string, data: Uint8Array }]
+    const encoder = new TextEncoder();
+    const localParts = [];
+    const centralParts = [];
+    let offset = 0;
+
+    const now = new Date();
+    const dosTime = ((now.getHours() << 11) | (now.getMinutes() << 5) | (Math.floor(now.getSeconds() / 2))) & 0xFFFF;
+    const dosDate = (((Math.max(1980, now.getFullYear()) - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate()) & 0xFFFF;
+
+    for (const entry of entries) {
+      const nameBytes = encoder.encode(entry.name);
+      const data = entry.data;
+      const crc = crc32(data);
+      const size = data.length;
+
+      // Local File Header (30 bytes + name)
+      const localHeader = new Uint8Array(30 + nameBytes.length);
+      const lv = new DataView(localHeader.buffer);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(6, 0x0800, true); // UTF-8 flag
+      lv.setUint16(8, 0, true);      // STORE (무압축 - JPG에 최적)
+      lv.setUint16(10, dosTime, true);
+      lv.setUint16(12, dosDate, true);
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, size, true);
+      lv.setUint32(22, size, true);
+      lv.setUint16(26, nameBytes.length, true);
+      lv.setUint16(28, 0, true);
+      localHeader.set(nameBytes, 30);
+
+      localParts.push(localHeader, data);
+
+      // Central Directory Header (46 bytes + name)
+      const centralHeader = new Uint8Array(46 + nameBytes.length);
+      const cv = new DataView(centralHeader.buffer);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(8, 0x0800, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint16(12, dosTime, true);
+      cv.setUint16(14, dosDate, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, size, true);
+      cv.setUint32(24, size, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint16(30, 0, true);
+      cv.setUint16(32, 0, true);
+      cv.setUint16(34, 0, true);
+      cv.setUint16(36, 0, true);
+      cv.setUint32(38, 0, true);
+      cv.setUint32(42, offset, true);
+      centralHeader.set(nameBytes, 46);
+
+      centralParts.push(centralHeader);
+      offset += localHeader.length + size;
+    }
+
+    const centralSize = centralParts.reduce((acc, arr) => acc + arr.length, 0);
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(4, 0, true);
+    ev.setUint16(6, 0, true);
+    ev.setUint16(8, entries.length, true);
+    ev.setUint16(10, entries.length, true);
+    ev.setUint32(12, centralSize, true);
+    ev.setUint32(16, offset, true);
+    ev.setUint16(20, 0, true);
+
+    return new Blob([...localParts, ...centralParts, eocd], { type: 'application/zip' });
+  }
+
+  function triggerDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  const MAX_JPG_BYTES = 3 * 1024 * 1024;
+  const MIN_SAFE_QUALITY = 80;
+
+  // 3MB를 넘으면 품질을 조금씩 낮춰 다시 저장한다. 실제로 쓴 품질도 함께 돌려준다.
+  async function encodeJpg(canvas, qualityPct) {
+    let quality = qualityPct;
+    for (;;) {
+      const blob = await new Promise((resolve) => {
+        canvas.toBlob(resolve, 'image/jpeg', clamp(quality / 100, 0.5, 0.99));
+      });
+      if (!blob || blob.size <= MAX_JPG_BYTES || quality <= MIN_SAFE_QUALITY) return { blob, quality };
+      quality = Math.max(MIN_SAFE_QUALITY, quality - 3);
+    }
+  }
+
+  async function canvasToJpgBlob(canvas, qualityPct) {
+    return (await encodeJpg(canvas, qualityPct)).blob;
+  }
+
+  /* =========================================================
+     4. 브랜드 프리셋 UI & 적용
+     ========================================================= */
+  function renderBrandCards() {
+    const grid = $('brandGrid');
+    grid.innerHTML = '';
+    Object.values(BRANDS).forEach((b) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'brand-card' + (state.brandId === b.id ? ' active' : '');
+      btn.innerHTML = `
+        <span class="brand-dot" style="background:${b.color};"></span>
+        <div class="brand-meta">
+          <div class="brand-name">${b.name}</div>
+          <div class="brand-desc">${b.desc}</div>
+        </div>
+      `;
+      btn.addEventListener('click', () => applyBrand(b.id));
+      grid.appendChild(btn);
+    });
+  }
+
+  function applyBrand(brandId) {
+    const b = BRANDS[brandId];
+    if (!b) return;
+    state.brandId = brandId;
+    document.documentElement.style.setProperty('--brand-color', b.color);
+    document.documentElement.style.setProperty('--brand-soft', b.soft);
+    document.documentElement.style.setProperty('--brand-border', b.border);
+    $('activeBrandBadge').textContent = b.name;
+    $('filePrefix').value = b.prefix;
+
+    // 콜라주 기본 프리셋 반영 (초반·후반 모두)
+    applyCollagePreset(b);
+
+    renderBrandCards();
+    renderSinglePreview();
+    renderAllCollages();
+    showToast(`${b.name} 프리셋이 적용되었습니다.`);
+  }
+
+  /* =========================================================
+     5. 탭 전환
+     ========================================================= */
+  function switchTab(tabName) {
+    document.querySelectorAll('.tab-btn[data-tab]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.tab === tabName);
+    });
+    document.querySelectorAll('.tab-panel').forEach((panel) => {
+      panel.classList.toggle('active', panel.id === `tab-${tabName}`);
+    });
+    if (tabName === 'collage') {
+      renderCollagePicker();
+      renderAllCollages();
+    }
+  }
+
+  document.querySelectorAll('.tab-btn[data-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  });
+
+  /* =========================================================
+     6. 탭 1: 단컷 세탁 처리 로직
+     ========================================================= */
+  function syncRangeLabels() {
+    $('valCrop').textContent = `${$('optCrop').value}%`;
+    $('valRotate').textContent = `${Number($('optRotate').value).toFixed(1)}°`;
+    $('valBright').textContent = $('optBright').value;
+    $('valContrast').textContent = $('optContrast').value;
+    $('valSat').textContent = $('optSat').value;
+    $('valTemp').textContent = $('optTemp').value;
+    $('valQuality').textContent = `${$('optQuality').value}%`;
+
+    $('valColPad').textContent = `${$('colPad').value}px`;
+    $('valColGap').textContent = `${$('colGap').value}px`;
+    $('valColRadius').textContent = `${$('colRadius').value}px`;
+
+    $('valAZoom').textContent = `${$('aZoom').value}%`;
+    $('valABright').textContent = $('aBright').value;
+    $('valAX').textContent = `${$('aX').value}%`;
+    $('valAY').textContent = `${$('aY').value}%`;
+    $('valARot').textContent = `${Number($('aRot').value).toFixed(1)}°`;
+
+    $('valBZoom').textContent = `${$('bZoom').value}%`;
+    $('valBBright').textContent = $('bBright').value;
+    $('valBX').textContent = `${$('bX').value}%`;
+    $('valBY').textContent = `${$('bY').value}%`;
+    $('valBRot').textContent = `${Number($('bRot').value).toFixed(1)}°`;
+  }
+
+  function buildOutputFilename(index, photo) {
+    const prefix = sanitizePrefix($('filePrefix').value);
+    const num = String(index + 1).padStart(2, '0');
+    const codePart = $('optRandomCode').checked ? `_${state.sessionCode}` : '';
+    return `${prefix}${codePart}_${num}.jpg`;
+  }
+
+  function getSingleOptionsForPhoto(photo) {
+    const baseCrop = Number($('optCrop').value);
+    const cropPct = $('optRandomCrop').checked
+      ? clamp(baseCrop + (seededRand(photo.seed, 1) * 6 - 3), 0, 28)
+      : baseCrop;
+
+    const baseRot = Number($('optRotate').value);
+    const rotDeg = $('optRandomRotate').checked
+      ? (seededRand(photo.seed, 2) * 2.4 - 1.2)
+      : baseRot;
+
+    const baseQ = Number($('optQuality').value);
+    const qualityPct = $('optRandomQuality').checked
+      ? clamp(Math.round(baseQ + (seededRand(photo.seed, 3) * 6 - 3)), 78, 96)
+      : baseQ;
+
+    return {
+      cropPct,
+      rotDeg,
+      qualityPct,
+      aspect: $('optAspect').value,
+      maxW: Number($('optMaxW').value),
+      bright: Number($('optBright').value),
+      contrast: Number($('optContrast').value),
+      sat: Number($('optSat').value),
+      temp: Number($('optTemp').value),
+      flipH: $('optFlipH').checked,
+      border: $('optBorder').checked
+    };
+  }
+
+  // 큰 사진을 절반씩 줄인 단계별 사본. 사진마다 한 번만 만들어 다시 쓴다.
+  const halfSteps = new WeakMap();
+  function stepDownFor(bitmap, targetW, targetH) {
+    if (!halfSteps.has(bitmap)) halfSteps.set(bitmap, []);
+    const steps = halfSteps.get(bitmap);
+    let src = bitmap;
+    for (let i = 0; src.width / 2 >= targetW && src.height / 2 >= targetH; i++) {
+      if (!steps[i]) {
+        const half = document.createElement('canvas');
+        half.width = Math.ceil(src.width / 2);
+        half.height = Math.ceil(src.height / 2);
+        const hctx = half.getContext('2d');
+        hctx.imageSmoothingEnabled = true;
+        hctx.imageSmoothingQuality = 'high';
+        hctx.drawImage(src, 0, 0, half.width, half.height);
+        steps[i] = half;
+      }
+      src = steps[i];
+    }
+    return src;
+  }
+
+  // 사진을 선명하게 줄여 그린다. 필요한 크기의 2배로 먼저 그린 뒤 정확히 절반으로 줄이면
+  // 한 번에 줄일 때보다 줄눈·글자 같은 세부가 덜 뭉개진다. (단컷·콜라주 공용)
+  // box: 사진이 들어갈 자리, view: 중심(cx, cy)·그릴 크기(w, h)·회전(rad)·좌우 반전(flipH)·filter
+  const photoLayer = document.createElement('canvas');
+  function paintPhoto(ctx, bitmap, box, view) {
+    const scale = ctx.getTransform().a; // 배치 단위 1이 실제 몇 px인지
+    const left = Math.floor(box.x * scale);
+    const top = Math.floor(box.y * scale);
+    const width = Math.ceil((box.x + box.w) * scale) - left;
+    const height = Math.ceil((box.y + box.h) * scale) - top;
+    const k = scale * 2;
+
+    photoLayer.width = width * 2;
+    photoLayer.height = height * 2;
+    const layer = photoLayer.getContext('2d');
+    layer.imageSmoothingEnabled = true;
+    layer.imageSmoothingQuality = 'high';
+    layer.setTransform(k, 0, 0, k, -left * 2, -top * 2);
+    layer.translate(view.cx, view.cy);
+    layer.rotate(view.rad);
+    if (view.flipH) layer.scale(-1, 1);
+    layer.filter = view.filter;
+    layer.drawImage(stepDownFor(bitmap, view.w * k, view.h * k), -view.w / 2, -view.h / 2, view.w, view.h);
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(photoLayer, left, top, width, height);
+    ctx.restore();
+  }
+
+  function drawCleanedPhotoToCanvas(canvas, bitmap, opts) {
+    const sw = bitmap.width;
+    const sh = bitmap.height;
+
+    // 목표 출력 비율 계산
+    let targetRatio = sw / sh;
+    if (opts.aspect === '4:3') targetRatio = 4 / 3;
+    else if (opts.aspect === '1:1') targetRatio = 1;
+    else if (opts.aspect === '16:9') targetRatio = 16 / 9;
+    else if (opts.aspect === '3:4') targetRatio = 3 / 4;
+
+    // 확대 크롭을 반영한 소스 영역 산정
+    let baseCropW = sw;
+    let baseCropH = sh;
+    if (sw / sh > targetRatio) {
+      baseCropW = sh * targetRatio;
+    } else {
+      baseCropH = sw / targetRatio;
+    }
+    const zoomFactor = 1 / (1 - clamp(opts.cropPct, 0, 30) / 100);
+    const drawBaseW = Math.min(opts.maxW, Math.round(baseCropW));
+    const drawBaseH = Math.max(100, Math.round(drawBaseW / targetRatio));
+
+    const pad = opts.border ? Math.round(drawBaseW * 0.022) : 0;
+    canvas.width = drawBaseW;
+    canvas.height = drawBaseH;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = opts.border ? BRANDS[state.brandId].soft : '#FFFFFF';
+    ctx.fillRect(0, 0, drawBaseW, drawBaseH);
+
+    const innerW = drawBaseW - pad * 2;
+    const innerH = drawBaseH - pad * 2;
+
+    ctx.save();
+    if (opts.border) {
+      roundRectPath(ctx, pad, pad, innerW, innerH, Math.round(drawBaseW * 0.012));
+      ctx.clip();
+    }
+
+    // 회전 시 검은 모서리가 생기지 않도록 자동 스케일 업 보정
+    const rad = (opts.rotDeg * Math.PI) / 180;
+    const absCos = Math.abs(Math.cos(rad));
+    const absSin = Math.abs(Math.sin(rad));
+    const rotScale = Math.max(
+      (innerW * absCos + innerH * absSin) / innerW,
+      (innerW * absSin + innerH * absCos) / innerH
+    );
+
+    const totalScale = rotScale * zoomFactor;
+    const fitScale = Math.max(innerW / sw, innerH / sh);
+    const finalW = sw * fitScale * totalScale;
+    const finalH = sh * fitScale * totalScale;
+
+    // 톤 보정 필터
+    const bVal = 1 + opts.bright / 100;
+    const cVal = 1 + opts.contrast / 100;
+    const sVal = 1 + opts.sat / 100;
+    paintPhoto(ctx, bitmap, { x: pad, y: pad, w: innerW, h: innerH }, {
+      cx: drawBaseW / 2,
+      cy: drawBaseH / 2,
+      w: finalW,
+      h: finalH,
+      rad,
+      flipH: opts.flipH,
+      filter: `brightness(${bVal.toFixed(3)}) contrast(${cVal.toFixed(3)}) saturate(${sVal.toFixed(3)})`
+    });
+
+    // 색온도 오버레이(부드러운 따뜻한/차가운 톤)
+    if (opts.temp !== 0) {
+      const alpha = Math.abs(opts.temp) * 0.008;
+      ctx.fillStyle = opts.temp > 0 ? `rgba(255, 160, 60, ${alpha})` : `rgba(80, 150, 255, ${alpha})`;
+      ctx.fillRect(0, 0, drawBaseW, drawBaseH);
+    }
+
+    ctx.restore();
+
+    if (opts.border) {
+      ctx.strokeStyle = BRANDS[state.brandId].border;
+      ctx.lineWidth = Math.max(2, Math.round(drawBaseW * 0.003));
+      roundRectPath(ctx, pad, pad, innerW, innerH, Math.round(drawBaseW * 0.012));
+      ctx.stroke();
+    }
+  }
+
+  function roundRectPath(ctx, x, y, w, h, r) {
+    const rad = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
+  }
+
+  function pickImageFiles(fileList) {
+    return Array.from(fileList).filter((f) => /^image\/(jpeg|png|webp)$/i.test(f.type) || /\.(jpe?g|png|webp)$/i.test(f.name));
+  }
+
+  function pickVideoFiles(fileList) {
+    return Array.from(fileList).filter((f) => /^video\//i.test(f.type) || /\.(mp4|mov|webm|m4v|avi|mkv)$/i.test(f.name));
+  }
+
+  async function addFiles(fileList) {
+    const valid = pickImageFiles(fileList);
+    const videos = pickVideoFiles(fileList);
+    if (!valid.length && !videos.length) {
+      showToast('JPG, PNG, WebP 이미지 또는 동영상(.mp4, .mov 등) 파일만 올릴 수 있습니다.');
+      return;
+    }
+
+    let addedVideoCount = 0;
+    for (const vfile of videos) {
+      const dup = state.videos.some((v) => v.name === vfile.name && v.size === vfile.size);
+      if (dup) continue;
+      state.videos.push({
+        id: `v_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        file: vfile,
+        name: vfile.name,
+        size: vfile.size
+      });
+      addedVideoCount++;
+    }
+
+    for (const file of valid) {
+      try {
+        const [bitmap, hasExif] = await Promise.all([
+          decodeImageFile(file),
+          detectJpegExif(file)
+        ]);
+        const id = `p_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const thumbUrl = makeThumbUrl(file);
+        state.photos.push({
+          id,
+          file,
+          name: file.name,
+          size: file.size,
+          width: bitmap.width,
+          height: bitmap.height,
+          hasExif,
+          thumbUrl,
+          bitmap,
+          seed: Math.random() * 1000
+        });
+        if (!state.selectedId) state.selectedId = id;
+      } catch (err) {
+        console.error(err);
+        showToast(`${file.name} 파일을 읽지 못했습니다.`);
+      }
+    }
+
+    renderThumbStrip();
+    renderSinglePreview();
+    renderCollagePicker();
+    renderVideoList();
+    if (valid.length && addedVideoCount) {
+      showToast(`사진 ${valid.length}장, 동영상 ${addedVideoCount}개를 불러왔습니다.`);
+    } else if (addedVideoCount) {
+      showToast(`동영상 ${addedVideoCount}개를 불러왔습니다. (ZIP에 원본 그대로 포함)`);
+    } else {
+      showToast(`${valid.length}장의 사진을 불러왔습니다.`);
+    }
+  }
+
+  function removePhoto(id) {
+    const idx = state.photos.findIndex((p) => p.id === id);
+    if (idx === -1) return;
+    URL.revokeObjectURL(state.photos[idx].thumbUrl);
+    state.photos.splice(idx, 1);
+    if (state.selectedId === id) {
+      state.selectedId = state.photos[0]?.id || null;
+    }
+    renderThumbStrip();
+    renderSinglePreview();
+    renderCollagePicker();
+  }
+
+  function clearAllPhotos() {
+    state.photos.forEach((p) => URL.revokeObjectURL(p.thumbUrl));
+    state.photos = [];
+    state.selectedId = null;
+    state.folderName = '';
+    state.videos = [];
+    renderVideoList();
+    renderThumbStrip();
+    renderSinglePreview();
+    renderCollagePicker();
+    showToast('업로드 목록을 비웠습니다.');
+  }
+
+  function renderThumbStrip() {
+    const strip = $('thumbStrip');
+    strip.innerHTML = '';
+    $('singleCountBadge').textContent = state.photos.length;
+    $('btnClearAll').disabled = state.photos.length === 0;
+
+    state.photos.forEach((p, idx) => {
+      const card = document.createElement('div');
+      card.className = 'thumb-card' + (p.id === state.selectedId ? ' selected' : '');
+      card.innerHTML = `
+        <img src="${p.thumbUrl}" alt="${p.name}" />
+        <button type="button" class="thumb-del" title="삭제">×</button>
+        <div class="thumb-info">
+          <div class="thumb-name" title="${p.name}">${idx + 1}. ${p.name}</div>
+          <div class="thumb-badges">
+            <span class="${p.hasExif ? 'badge-exif-yes' : 'badge-exif-no'}">${p.hasExif ? 'EXIF 포함' : 'EXIF 없음'}</span>
+            <span style="color:var(--text-light);">${p.width}×${p.height}</span>
+          </div>
+        </div>
+      `;
+      card.addEventListener('click', (e) => {
+        if (e.target.classList.contains('thumb-del')) {
+          removePhoto(p.id);
+          return;
+        }
+        state.selectedId = p.id;
+        renderThumbStrip();
+        renderSinglePreview();
+      });
+      strip.appendChild(card);
+    });
+  }
+
+  let previewRenderSeq = 0;
+  async function renderSinglePreview() {
+    const photo = state.photos.find((p) => p.id === state.selectedId);
+    if (!photo) {
+      $('previewEmpty').style.display = 'block';
+      $('previewArea').style.display = 'none';
+      return;
+    }
+
+    $('previewEmpty').style.display = 'none';
+    $('previewArea').style.display = 'block';
+
+    const idx = state.photos.findIndex((p) => p.id === photo.id);
+    const opts = getSingleOptionsForPhoto(photo);
+    const canvas = $('cleanPreviewCanvas');
+
+    $('origPreviewImg').src = photo.thumbUrl;
+    const badge = $('origExifBadge');
+    badge.className = photo.hasExif ? 'badge-exif-yes' : 'badge-exif-no';
+    badge.textContent = photo.hasExif ? 'EXIF 포함 추정' : 'EXIF 없음 추정';
+
+    $('origMeta').innerHTML = `
+      <span>파일: <strong>${photo.name}</strong></span>
+      <span>크기: <strong>${photo.width}×${photo.height}px</strong></span>
+      <span>용량: <strong>${formatBytesKB(photo.size)}</strong></span>
+    `;
+
+    drawCleanedPhotoToCanvas(canvas, photo.bitmap, opts);
+
+    const seq = ++previewRenderSeq;
+    const outName = buildOutputFilename(idx, photo);
+    const { blob, quality } = await encodeJpg(canvas, opts.qualityPct);
+    if (seq !== previewRenderSeq) return;
+
+    $('cleanMeta').innerHTML = `
+      <span>새 파일: <strong>${outName}</strong></span>
+      <span>크기: <strong>${canvas.width}×${canvas.height}px</strong></span>
+      <span>예상 용량: <strong>${blob ? formatBytesKB(blob.size) : '-'}</strong></span>
+      <span>품질: <strong>${quality}%${quality < opts.qualityPct ? ' (3MB 이하로 조정)' : ''}</strong></span>
+    `;
+  }
+
+  /* 단컷 이벤트 연결 */
+  const singleDz = $('singleDropzone');
+  singleDz.addEventListener('click', () => $('singleFileInput').click());
+  $('singleFileInput').addEventListener('change', (e) => {
+    addFiles(e.target.files);
+    e.target.value = '';
+  });
+  singleDz.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    singleDz.classList.add('dragover');
+  });
+  singleDz.addEventListener('dragleave', () => singleDz.classList.remove('dragover'));
+  singleDz.addEventListener('drop', (e) => {
+    e.preventDefault();
+    singleDz.classList.remove('dragover');
+    addFiles(e.dataTransfer.files);
+  });
+
+  [
+    'filePrefix', 'optRandomCode', 'optCrop', 'optRandomCrop',
+    'optAspect', 'optMaxW', 'optRotate', 'optRandomRotate',
+    'optBright', 'optContrast', 'optSat', 'optTemp',
+    'optQuality', 'optRandomQuality', 'optFlipH', 'optBorder'
+  ].forEach((id) => {
+    $(id).addEventListener('input', () => {
+      syncRangeLabels();
+      renderSinglePreview();
+    });
+    $(id).addEventListener('change', () => {
+      syncRangeLabels();
+      renderSinglePreview();
+    });
+  });
+
+  $('btnRandomTone').addEventListener('click', () => {
+    $('optBright').value = Math.floor(Math.random() * 7) - 3;
+    $('optContrast').value = Math.floor(Math.random() * 7) - 2;
+    $('optSat').value = Math.floor(Math.random() * 9) - 4;
+    $('optTemp').value = Math.floor(Math.random() * 7) - 3;
+    syncRangeLabels();
+    renderSinglePreview();
+    showToast('자연스러운 미세 톤을 랜덤 적용했습니다.');
+  });
+
+  $('btnResetOpts').addEventListener('click', () => {
+    $('optCrop').value = 15;
+    $('optRandomCrop').checked = false;
+    $('optAspect').value = 'orig';
+    $('optMaxW').value = '1600';
+    $('optRotate').value = 0;
+    $('optRandomRotate').checked = false;
+    $('optBright').value = 0;
+    $('optContrast').value = 0;
+    $('optSat').value = 0;
+    $('optTemp').value = 0;
+    $('optQuality').value = 92;
+    $('optRandomQuality').checked = false;
+    $('optFlipH').checked = false;
+    $('optBorder').checked = false;
+    syncRangeLabels();
+    renderSinglePreview();
+    showToast('변환 옵션을 기본값으로 초기화했습니다.');
+  });
+
+  $('btnToggleCompare').addEventListener('click', () => {
+    state.compareMode = state.compareMode === 'dual' ? 'single' : 'dual';
+    $('compareGrid').classList.toggle('single-view', state.compareMode === 'single');
+    $('origPreviewBox').style.display = state.compareMode === 'single' ? 'none' : 'flex';
+    $('btnToggleCompare').textContent = state.compareMode === 'dual' ? '단일 보기 전환' : '나란히 비교 보기';
+  });
+
+  $('btnClearAll').addEventListener('click', clearAllPhotos);
+
+  $('btnDownloadOne').addEventListener('click', async () => {
+    const photo = state.photos.find((p) => p.id === state.selectedId);
+    if (!photo) return;
+    const idx = state.photos.findIndex((p) => p.id === photo.id);
+    const opts = getSingleOptionsForPhoto(photo);
+    const tempCanvas = document.createElement('canvas');
+    drawCleanedPhotoToCanvas(tempCanvas, photo.bitmap, opts);
+    const blob = await canvasToJpgBlob(tempCanvas, opts.qualityPct);
+    const filename = buildOutputFilename(idx, photo);
+    triggerDownload(blob, filename);
+    showToast(`${filename} 다운로드 시작`);
+  });
+
+  $('btnDownloadZip').addEventListener('click', async () => {
+    if (!state.photos.length) return;
+    const wrap = $('zipProgressWrap');
+    const fill = $('zipProgressFill');
+    const label = $('zipProgressLabel');
+    wrap.classList.add('show');
+    $('btnDownloadZip').disabled = true;
+
+    try {
+      const entries = [];
+      const tempCanvas = document.createElement('canvas');
+      for (let i = 0; i < state.photos.length; i++) {
+        const photo = state.photos[i];
+        label.textContent = `세탁 및 변환 중... (${i + 1} / ${state.photos.length})`;
+        fill.style.width = `${Math.round((i / state.photos.length) * 90)}%`;
+        const opts = getSingleOptionsForPhoto(photo);
+        drawCleanedPhotoToCanvas(tempCanvas, photo.bitmap, opts);
+        const blob = await canvasToJpgBlob(tempCanvas, opts.qualityPct);
+        const buf = new Uint8Array(await blob.arrayBuffer());
+        entries.push({ name: buildOutputFilename(i, photo), data: buf });
+      }
+      label.textContent = 'ZIP 파일 생성 중...';
+      fill.style.width = '96%';
+      const zipBlob = buildZipBlob(entries);
+      const zipName = `${sanitizePrefix($('filePrefix').value)}_cleaned_${state.photos.length}ea.zip`;
+      triggerDownload(zipBlob, zipName);
+      fill.style.width = '100%';
+      label.textContent = `완료! ${zipName} 다운로드됨`;
+      showToast(`${state.photos.length}장을 ZIP으로 내려받았습니다.`);
+    } catch (err) {
+      console.error(err);
+      label.textContent = 'ZIP 생성 중 오류가 발생했습니다.';
+      showToast('ZIP 생성에 실패했습니다.');
+    } finally {
+      $('btnDownloadZip').disabled = false;
+      setTimeout(() => wrap.classList.remove('show'), 2500);
+    }
+  });
+
+  $('btnQuickCollage').addEventListener('click', () => {
+    if (state.photos.length === 0) {
+      showToast('먼저 사진을 올려 주세요.');
+      return;
+    }
+    const selIdx = Math.max(0, state.photos.findIndex((p) => p.id === state.selectedId));
+    const pA = state.photos[selIdx];
+    const pB = state.photos[selIdx + 1] || state.photos[0];
+    setShotPhoto('early', 0, slotPhotoFrom(pA));
+    setShotPhoto('early', 1, slotPhotoFrom(pB));
+    selectShot('early');
+    switchTab('collage');
+    showToast('선택한 사진으로 초반 콜라주(A·B)를 채웠습니다.');
+  });
+
+  /* =========================================================
+     7. 탭 2: 2분할 · 전후 콜라주 로직
+     ========================================================= */
+  const SHOTS = {
+    early: { title: '초반', slots: ['A', 'B'], labels: ['시공 전', '시공 후'], canvas: 'collageCanvas', badge: 'collageDimBadge', files: 'shotFilesEarly', preview: 'shotPreviewEarly' },
+    late: { title: '후반', slots: ['C', 'D'], labels: ['작업 전', '작업 후'], canvas: 'collageCanvasLate', badge: 'collageDimBadgeLate', files: 'shotFilesLate', preview: 'shotPreviewLate' }
+  };
+
+  // 사진마다 맞추는 값의 처음 상태
+  const PHOTO_DEFAULTS = {
+    aZoom: 100, aBright: 0, aX: 0, aY: 0, aRot: 0,
+    bZoom: 100, bBright: 0, bX: 0, bY: 0, bRot: 0
+  };
+
+  const SHOT_FIELDS = [
+    'colLayout', 'colSize', 'colRatio', 'colFit', 'colBgPreset',
+    'colPad', 'colGap', 'colRadius', 'colLabelA', 'colLabelB',
+    'colLabelPos', 'colShowMemo', 'colMemoText',
+    ...Object.keys(PHOTO_DEFAULTS)
+  ];
+
+  // 브랜드 기본 스타일을 두 콜라주에 넣는다. 라벨·메모·사진별 값은 건드리지 않는다.
+  function applyCollagePreset(b) {
+    const styles = { early: b, late: { ...b, ...b.late } };
+    Object.entries(styles).forEach(([key, s]) => {
+      Object.assign(state.shots[key].values, {
+        colLayout: s.layout,
+        colRatio: COLLAGE_RATIOS[s.layout][0].value,
+        colBgPreset: s.bgPreset,
+        colLabelPos: s.labelPos,
+        colRadius: s.radius,
+        colPad: s.pad,
+        colGap: s.gap
+      });
+    });
+    $('colMemoText').placeholder = `예: ${b.memoSample}`;
+    loadShotIntoForm();
+  }
+
+  function initShots() {
+    Object.entries(SHOTS).forEach(([key, info]) => {
+      Object.assign(state.shots[key].values, PHOTO_DEFAULTS, {
+        colSize: '1600',
+        colFit: 'cover',
+        colLabelA: info.labels[0],
+        colLabelB: info.labels[1],
+        colShowMemo: true,
+        colMemoText: ''
+      });
+    });
+    applyCollagePreset(BRANDS[state.brandId]);
+  }
+
+  function updateCollageRatioOptions() {
+    const list = COLLAGE_RATIOS[$('colLayout').value];
+    $('colRatio').innerHTML = list.map((r) => `<option value="${r.value}">${r.label}</option>`).join('');
+  }
+
+  // 편집 중인 콜라주의 값을 왼쪽 패널에 보여 준다.
+  function loadShotIntoForm() {
+    const { values } = state.shots[state.activeShot];
+    const info = SHOTS[state.activeShot];
+    const [first, second] = info.slots;
+    $('colLayout').value = values.colLayout;
+    updateCollageRatioOptions();
+    SHOT_FIELDS.forEach((id) => {
+      if ($(id).type === 'checkbox') $(id).checked = values[id];
+      else $(id).value = values[id];
+    });
+    $('shotPanelTitle').textContent = `${info.title} 레이아웃 · 스타일`;
+    $('btnSwapSlots').textContent = `${first} ↔ ${second} 자리 바꾸기`;
+    $('labelNameA').textContent = `사진 ${first} 라벨`;
+    $('labelNameB').textContent = `사진 ${second} 라벨`;
+    $('slotName0').textContent = `사진 ${first} (좌측 / 상단)`;
+    $('slotName1').textContent = `사진 ${second} (우측 / 하단)`;
+    syncRangeLabels();
+    updateSlotThumbUI();
+  }
+
+  function selectShot(key) {
+    state.activeShot = key;
+    document.querySelectorAll('[data-shot]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.shot === key);
+      btn.setAttribute('aria-pressed', String(btn.dataset.shot === key));
+    });
+    Object.entries(SHOTS).forEach(([k, info]) => $(info.preview).classList.toggle('editing', k === key));
+    loadShotIntoForm();
+  }
+
+  document.querySelectorAll('[data-shot]').forEach((btn) => {
+    btn.addEventListener('click', () => selectShot(btn.dataset.shot));
+  });
+
+  // 탭 1에서 사진을 지워도 콜라주 썸네일이 깨지지 않게 주소를 따로 만든다.
+  function slotPhotoFrom({ name, bitmap, file }) {
+    return { name, bitmap, file, thumbUrl: makeThumbUrl(file) };
+  }
+
+  function replacePhoto(key, index, photo) {
+    const { photos } = state.shots[key];
+    if (photos[index]) URL.revokeObjectURL(photos[index].thumbUrl);
+    photos[index] = photo;
+  }
+
+  // 사용자가 사진을 넣을 때 쓴다. 초반이면 연동된 후반도 따라 바꾸고, 후반이면 연동을 푼다.
+  function setShotPhoto(key, index, photo) {
+    replacePhoto(key, index, photo);
+    if (key === 'early') syncLateFromEarly();
+    else setLink(false);
+  }
+
+  // 연동 중이면 후반 사진을 초반에 맞춘다. 사진만 옮기고 후반의 확대·라벨 등은 그대로 둔다.
+  function syncLateFromEarly() {
+    if (!state.link.on) return;
+    [0, 1].forEach((i) => {
+      const source = state.shots.early.photos[state.link.swapped ? 1 - i : i];
+      const current = state.shots.late.photos[i];
+      if (source) {
+        if (current?.bitmap !== source.bitmap) replacePhoto('late', i, slotPhotoFrom(source));
+        state.shots.late.photos[i].linked = true;
+      } else if (current?.linked) {
+        replacePhoto('late', i, null); // 초반의 빈칸을 따라간다. 직접 넣어 둔 후반 사진은 지우지 않는다.
+      }
+    });
+    refreshLate();
+  }
+
+  function refreshLate() {
+    if (state.activeShot === 'late') loadShotIntoForm();
+    renderCollageCanvas('late');
+  }
+
+  // 연동을 꺼도 후반에 들어 있던 사진은 그대로 남는다.
+  function setLink(on) {
+    state.link = { on, swapped: false };
+    state.shots.late.photos.forEach((photo) => { if (photo) photo.linked = false; });
+    $('linkEarly').checked = on;
+    $('btnCopyEarly').disabled = on;
+  }
+
+  const LINK_ZOOM = 125;
+  function changeLateZoom(from, to) {
+    const { values } = state.shots.late;
+    ['aZoom', 'bZoom'].forEach((id) => {
+      if (Number(values[id]) === from) values[id] = to;
+    });
+  }
+
+  $('linkEarly').addEventListener('change', (e) => {
+    setLink(e.target.checked);
+    if (state.link.on) {
+      if ($('linkZoom').checked) changeLateZoom(100, LINK_ZOOM);
+      syncLateFromEarly();
+      showToast(state.shots.early.photos.some(Boolean) ? '초반 사진을 후반에도 같이 씁니다.' : '초반 사진을 넣으면 후반에도 함께 들어갑니다.');
+    } else {
+      refreshLate();
+      showToast('연동을 껐습니다. 후반 사진은 그대로 둡니다.');
+    }
+  });
+
+  $('linkZoom').addEventListener('change', (e) => {
+    if (!state.link.on) return;
+    if (e.target.checked) changeLateZoom(100, LINK_ZOOM);
+    else changeLateZoom(LINK_ZOOM, 100);
+    refreshLate();
+  });
+
+  $('btnCopyEarly').addEventListener('click', () => {
+    const { photos } = state.shots.early;
+    if (!photos.some(Boolean)) {
+      showToast('초반 사진 A·B를 먼저 넣어 주세요.');
+      return;
+    }
+    photos.forEach((photo, i) => { if (photo) replacePhoto('late', i, slotPhotoFrom(photo)); });
+    if ($('linkZoom').checked) changeLateZoom(100, LINK_ZOOM);
+    refreshLate();
+    showToast('초반 사진을 후반에 한 번 복사했습니다.');
+  });
+
+  function updateSlotThumbUI() {
+    const { photos } = state.shots[state.activeShot];
+    ['slotThumbA', 'slotThumbB'].forEach((id, i) => {
+      const name = SHOTS[state.activeShot].slots[i];
+      $(id).innerHTML = photos[i] ? `<img src="${photos[i].thumbUrl}" alt="${name}" />` : `클릭 또는 드래그하여 사진 ${name} 지정`;
+    });
+  }
+
+  function formatBytesMB(bytes) {
+    if (!bytes && bytes !== 0) return '-';
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function renderVideoList() {
+    const area = $('videoListArea');
+    const strip = $('videoListStrip');
+    const wrap = $('collageVideoCountWrap');
+    const countEl = $('collageVideoCount');
+    if (!area || !strip) return;
+
+    const cnt = state.videos.length;
+    if (countEl) countEl.textContent = cnt;
+    if (wrap) wrap.style.display = cnt > 0 ? 'inline' : 'none';
+    if ($('btnCleanOnlyZip')) $('btnCleanOnlyZip').disabled = (state.photos.length === 0 && cnt === 0);
+    if ($('btnClearOrigs')) $('btnClearOrigs').disabled = (state.photos.length === 0 && cnt === 0);
+
+    if (!cnt) {
+      area.style.display = 'none';
+      strip.innerHTML = '';
+      return;
+    }
+
+    area.style.display = 'block';
+    strip.innerHTML = '';
+    state.videos.forEach((v) => {
+      const chip = document.createElement('div');
+      chip.style.cssText = 'display:inline-flex; align-items:center; gap:6px; padding:4px 8px; border-radius:6px; background:#FFFFFF; border:1px solid var(--border-strong); font-size:12px;';
+      chip.innerHTML = `
+        <span style="font-weight:600; color:var(--text);">🎬 ${v.name}</span>
+        <span style="color:var(--text-light);">${formatBytesMB(v.size)}</span>
+        <button type="button" data-vdel="${v.id}" title="목록에서 삭제" style="color:var(--danger); font-weight:700; padding:0 2px; line-height:1;">×</button>
+      `;
+      chip.querySelector('[data-vdel]').addEventListener('click', () => {
+        state.videos = state.videos.filter((item) => item.id !== v.id);
+        renderVideoList();
+      });
+      strip.appendChild(chip);
+    });
+  }
+
+  function renderCollagePicker() {
+    const area = $('pickerArea');
+    const strip = $('pickerStrip');
+    const countEl = $('collageUploadCount');
+    if (countEl) countEl.textContent = state.photos.length;
+    if ($('btnCleanOnlyZip')) $('btnCleanOnlyZip').disabled = (state.photos.length === 0 && state.videos.length === 0);
+    if ($('btnClearOrigs')) $('btnClearOrigs').disabled = (state.photos.length === 0 && state.videos.length === 0);
+    if (!state.photos.length) {
+      area.style.display = 'none';
+      return;
+    }
+    area.style.display = 'block';
+    strip.innerHTML = '';
+    state.photos.forEach((p, idx) => {
+      const item = document.createElement('div');
+      item.className = 'picker-item';
+      item.style.position = 'relative';
+      item.innerHTML = `
+        <img src="${p.thumbUrl}" alt="${p.name}" title="${idx + 1}. ${p.name} (${p.width}×${p.height})" />
+        <button type="button" class="thumb-del" data-del="${p.id}" title="목록에서 삭제" style="width:18px;height:18px;line-height:18px;font-size:11px;top:3px;right:3px;">×</button>
+        <div class="picker-actions">
+          <button type="button" data-slot="A" title="시공 전 (A·C 자동 지정)">A (전)</button>
+          <button type="button" data-slot="B" title="시공 후 (B·D 자동 지정)">B (후)</button>
+        </div>
+      `;
+      item.querySelector('[data-del]').addEventListener('click', () => removePhoto(p.id));
+      item.querySelector('[data-slot="A"]').addEventListener('click', () => {
+        if (!state.link.on) setLink(true);
+        setShotPhoto('early', 0, slotPhotoFrom(p));
+        selectShot('early');
+        renderAllCollages();
+      });
+      item.querySelector('[data-slot="B"]').addEventListener('click', () => {
+        if (!state.link.on) setLink(true);
+        setShotPhoto('early', 1, slotPhotoFrom(p));
+        selectShot('early');
+        renderAllCollages();
+      });
+      strip.appendChild(item);
+    });
+  }
+
+  const slotTurns = {};
+  async function assignCollageSlotFromFile(index, file) {
+    if (!file) return;
+    const key = state.activeShot; // 읽는 동안 탭을 바꿔도 처음 고른 쪽에 넣는다.
+    const turn = slotTurns[key + index] = (slotTurns[key + index] || 0) + 1;
+    try {
+      const bitmap = await decodeImageFile(file);
+      if (turn !== slotTurns[key + index]) return; // 같은 칸에 더 늦게 넣은 사진이 있으면 그쪽을 쓴다.
+      setShotPhoto(key, index, slotPhotoFrom({ name: file.name, bitmap, file }));
+      updateSlotThumbUI();
+      renderCollageCanvas(key);
+      showToast(`사진 ${SHOTS[key].slots[index]}가 지정되었습니다.`);
+    } catch {
+      showToast('이미지를 불러오지 못했습니다.');
+    }
+  }
+
+  function bindSlotUpload(slot, index) {
+    const thumb = $(`slotThumb${slot}`);
+    const input = $(`colFile${slot}`);
+    $(`btnPickFile${slot}`).addEventListener('click', () => input.click());
+    thumb.addEventListener('click', () => input.click());
+    input.addEventListener('change', (e) => {
+      assignCollageSlotFromFile(index, e.target.files[0]);
+      e.target.value = '';
+    });
+    thumb.addEventListener('dragover', (e) => { e.preventDefault(); thumb.style.borderColor = 'var(--brand-color)'; });
+    thumb.addEventListener('dragleave', () => { thumb.style.borderColor = ''; });
+    thumb.addEventListener('drop', (e) => {
+      e.preventDefault();
+      thumb.style.borderColor = '';
+      assignCollageSlotFromFile(index, e.dataTransfer.files[0]);
+    });
+  }
+  bindSlotUpload('A', 0);
+  bindSlotUpload('B', 1);
+
+  // 미리보기 4칸: 클릭하면 파일 선택, 끌어다 놓으면 바로 넣기. 왼쪽 패널도 그 칸의 설정으로 바뀐다.
+  document.querySelectorAll('[data-cell]').forEach((cell) => {
+    const key = cell.dataset.cell;
+    const index = Number(cell.dataset.index);
+    cell.addEventListener('click', () => {
+      selectShot(key);
+      $(index === 0 ? 'colFileA' : 'colFileB').click();
+    });
+    cell.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+      cell.classList.add('dragover');
+    });
+    cell.addEventListener('dragleave', () => cell.classList.remove('dragover'));
+    cell.addEventListener('drop', (e) => {
+      e.preventDefault();
+      cell.classList.remove('dragover');
+      selectShot(key);
+      const [file] = pickImageFiles(e.dataTransfer.files);
+      if (file) assignCollageSlotFromFile(index, file);
+      else showToast('JPG, PNG, WebP 이미지 파일만 넣을 수 있습니다.');
+    });
+  });
+
+  // 칸을 벗어나 놓아도 사진이 브라우저에서 열리지 않게 한다.
+  ['dragover', 'drop'].forEach((type) => {
+    window.addEventListener(type, (e) => {
+      if (e.defaultPrevented || !$('tab-collage').classList.contains('active')) return;
+      if (!Array.from(e.dataTransfer.types).includes('Files')) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'none';
+    });
+  });
+
+  $('btnSwapSlots').addEventListener('click', () => {
+    state.shots[state.activeShot].photos.reverse();
+    if (state.activeShot === 'early') syncLateFromEarly();
+    else if (state.link.on) state.link.swapped = !state.link.swapped;
+    updateSlotThumbUI();
+    renderCollageCanvas();
+    showToast(`사진 ${SHOTS[state.activeShot].slots.join('·')}의 자리를 바꿨습니다.`);
+  });
+
+  document.querySelectorAll('[data-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.preset;
+      if (key === 'beforeafter') {
+        [$('colLabelA').value, $('colLabelB').value] = SHOTS[state.activeShot].labels;
+      } else if (key === 'tilebase') {
+        $('colLabelA').value = '기존 접착제 제거';
+        $('colLabelB').value = '바탕 평탄화';
+      } else if (key === 'doorlock') {
+        $('colLabelA').value = '기존 도어락 분리';
+        $('colLabelB').value = '새 도어락 설치';
+      } else {
+        $('colLabelA').value = '';
+        $('colLabelB').value = '';
+      }
+      saveFormToShot();
+      renderCollageCanvas();
+    });
+  });
+
+  function getCollageBgColor(brand, preset) {
+    if (preset === 'white') return '#FFFFFF';
+    if (preset === 'gray') return '#F1F5F9';
+    if (preset === 'stone') return '#E7E5E4';
+    if (preset === 'dark') return '#1E293B';
+    return brand.soft;
+  }
+
+  // fit이 contain이면 사진 전체를 칸 안에 넣고 남는 자리는 배경색(bg)으로 채운다.
+  function drawSlotImage(ctx, slotObj, rect, cfg, radius, fit, bg) {
+    const { x, y, w, h } = rect;
+    const isContain = fit === 'contain' && Boolean(slotObj?.bitmap);
+    ctx.save();
+    // 전체 보기에서는 사진 모서리도 깎지 않는다.
+    roundRectPath(ctx, x, y, w, h, isContain ? 0 : radius);
+    ctx.clip();
+
+    ctx.fillStyle = isContain ? bg : '#E2E8F0';
+    ctx.fillRect(x, y, w, h);
+
+    if (!slotObj || !slotObj.bitmap) {
+      ctx.restore();
+      return;
+    }
+
+    const bmp = slotObj.bitmap;
+    const rad = (cfg.rot * Math.PI) / 180;
+    const absCos = Math.abs(Math.cos(rad));
+    const absSin = Math.abs(Math.sin(rad));
+    const zoom = cfg.zoom / 100;
+    let drawScale, spareW, spareH; // spare: 이동에 쓸 수 있는 여유
+    if (isContain) {
+      // 기울인 사진의 바깥 테두리까지 칸 안에 들어오게 맞춘다.
+      const boundW = bmp.width * absCos + bmp.height * absSin;
+      const boundH = bmp.width * absSin + bmp.height * absCos;
+      drawScale = Math.min(w / boundW, h / boundH) * zoom;
+      spareW = Math.abs(boundW * drawScale - w);
+      spareH = Math.abs(boundH * drawScale - h);
+    } else {
+      const rotScale = Math.max((w * absCos + h * absSin) / w, (w * absSin + h * absCos) / h);
+      const fitScale = Math.max(w / bmp.width, h / bmp.height);
+      drawScale = fitScale * rotScale * zoom;
+      spareW = bmp.width * drawScale - w;
+      spareH = bmp.height * drawScale - h;
+    }
+
+    const drawW = bmp.width * drawScale;
+    const drawH = bmp.height * drawScale;
+    const offsetX = (cfg.px / 100) * spareW * 0.5;
+    const offsetY = (cfg.py / 100) * spareH * 0.5;
+
+    paintPhoto(ctx, bmp, rect, {
+      cx: x + w / 2 + offsetX,
+      cy: y + h / 2 + offsetY,
+      w: drawW,
+      h: drawH,
+      rad,
+      filter: `brightness(${(1 + cfg.bright / 100).toFixed(3)})`
+    });
+    ctx.restore();
+  }
+
+  function drawLabelPill(ctx, text, rect, pos, brand, isDarkBg, isAfter = false) {
+    if (!text) return;
+    const fontSize = Math.max(15, Math.round(rect.w * 0.034));
+    ctx.save();
+    ctx.font = `700 ${fontSize}px -apple-system, "Pretendard", "Malgun Gothic", sans-serif`;
+    const metrics = ctx.measureText(text);
+    const padX = Math.round(fontSize * 0.85);
+    const pillH = Math.round(fontSize * 1.85);
+    const pillW = Math.min(rect.w - 20, Math.round(metrics.width + padX * 2));
+
+    let px = rect.x + (rect.w - pillW) / 2;
+    let py = rect.y + rect.h - pillH - 14;
+
+    if (pos === 'top-left') {
+      px = rect.x + 14;
+      py = rect.y + 14;
+    }
+
+    // 작업 전/시공 전은 차분한 회색, 작업 후/시공 후는 브랜드별 강조색
+    const fillHex = isAfter ? (brand.afterColor || brand.color) : '#64748B';
+    ctx.fillStyle = hexToRgba(fillHex, isAfter ? 0.94 : 0.82);
+
+    if (brand.id === 'danil' && pos === 'bottom-capsule') {
+      roundRectPath(ctx, px, py, pillW, pillH, pillH / 2);
+    } else if (brand.id === 'doorlock') {
+      roundRectPath(ctx, px, py, pillW, pillH, 8);
+    } else {
+      roundRectPath(ctx, px, py, pillW, pillH, 6);
+    }
+    ctx.fill();
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, px + pillW / 2, py + pillH / 2 + 1);
+    ctx.restore();
+  }
+
+  function hexToRgba(hex, alpha) {
+    const clean = hex.replace('#', '');
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+
+  // 왼쪽 패널의 값을 편집 중인 콜라주에 저장한다.
+  function saveFormToShot() {
+    const { values } = state.shots[state.activeShot];
+    SHOT_FIELDS.forEach((id) => {
+      values[id] = $(id).type === 'checkbox' ? $(id).checked : $(id).value;
+    });
+  }
+
+  // 슬롯 하나의 확대·밝기·이동·회전 값
+  function readSlotConfig(v, prefix) {
+    return {
+      zoom: Number(v[`${prefix}Zoom`]),
+      bright: Number(v[`${prefix}Bright`]),
+      px: Number(v[`${prefix}X`]),
+      py: Number(v[`${prefix}Y`]),
+      rot: Number(v[`${prefix}Rot`])
+    };
+  }
+
+  function readCollageConfig(key) {
+    const { values: v, photos } = state.shots[key];
+    return {
+      brand: BRANDS[state.brandId],
+      photoA: photos[0],
+      photoB: photos[1],
+      layout: v.colLayout,
+      baseSize: Number(v.colSize),
+      ratio: v.colRatio,
+      fit: v.colFit,
+      bgPreset: v.colBgPreset,
+      pad: Number(v.colPad),
+      gap: Number(v.colGap),
+      radius: Number(v.colRadius),
+      labelA: v.colLabelA.trim(),
+      labelB: v.colLabelB.trim(),
+      labelPos: v.colLabelPos,
+      showMemo: v.colShowMemo,
+      memoText: v.colMemoText.trim(),
+      slotA: readSlotConfig(v, 'a'),
+      slotB: readSlotConfig(v, 'b')
+    };
+  }
+
+  // 여백·글자는 가로 1200 기준으로 배치하고, 출력 크기에 맞춰 통째로 키운다.
+  const LAYOUT_WIDTH = 1200;
+
+  function drawCollage(canvas, cfg) {
+    const { brand, layout } = cfg;
+    const baseSize = LAYOUT_WIDTH;
+    const outScale = cfg.baseSize / LAYOUT_WIDTH;
+    const ratioObj = COLLAGE_RATIOS[layout].find((r) => r.value === cfg.ratio) || COLLAGE_RATIOS[layout][0];
+
+    let cw = baseSize;
+    let ch = Math.round(baseSize * (ratioObj.h / ratioObj.w));
+    if (layout === 'tb' && ratioObj.h > ratioObj.w) {
+      ch = Math.round(baseSize * (ratioObj.h / ratioObj.w));
+    }
+
+    const { pad, gap, radius, labelA, labelB, labelPos, showMemo, memoText } = cfg;
+
+    const belowBarH = (labelPos === 'below' && (labelA || labelB)) ? Math.round(baseSize * 0.045) : 0;
+    const memoBarH = (showMemo && memoText) ? Math.round(baseSize * 0.056) : 0;
+
+    const totalH = ch + memoBarH + (layout === 'tb' ? belowBarH * 2 : belowBarH);
+    canvas.width = cfg.baseSize;
+    canvas.height = Math.round(totalH * outScale);
+    const ctx = canvas.getContext('2d');
+
+    const bgHex = getCollageBgColor(brand, cfg.bgPreset);
+    const isDarkBg = cfg.bgPreset === 'dark';
+    ctx.fillStyle = bgHex;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.scale(outScale, outScale);
+
+    // 브랜드별 보더 프레임(채움홈픽스: 얇은 그리드 보더)
+    if (brand.dividerStyle === 'grid') {
+      ctx.strokeStyle = brand.border;
+      ctx.lineWidth = 4;
+      ctx.strokeRect(2, 2, cw - 4, totalH - 4);
+    }
+
+    let rectA, rectB;
+    if (layout === 'lr') {
+      const innerW = cw - pad * 2 - gap;
+      const w = innerW / 2;
+      const h = ch - pad * 2;
+      rectA = { x: pad, y: pad, w, h };
+      rectB = { x: pad + w + gap, y: pad, w, h };
+    } else {
+      const innerH = ch - pad * 2 - gap;
+      const w = cw - pad * 2;
+      const h = innerH / 2;
+      rectA = { x: pad, y: pad, w, h };
+      rectB = { x: pad, y: pad + h + gap + belowBarH, w, h };
+    }
+
+    drawSlotImage(ctx, cfg.photoA, rectA, cfg.slotA, radius, cfg.fit, bgHex);
+
+    drawSlotImage(ctx, cfg.photoB, rectB, cfg.slotB, radius, cfg.fit, bgHex);
+
+    // 도어락히어로: 깔끔한 수직 구분선
+    if (brand.dividerStyle === 'line' && layout === 'lr') {
+      ctx.fillStyle = brand.color;
+      ctx.fillRect(rectA.x + rectA.w + gap / 2 - 1.5, rectA.y + 8, 3, rectA.h - 16);
+    }
+
+    // 라벨 그리기 (전: 차분한 회색 / 후: 브랜드별 강조색)
+    if (labelPos === 'below' && belowBarH > 0) {
+      ctx.save();
+      const fs = Math.max(15, Math.round(baseSize * 0.019));
+      ctx.font = `700 ${fs}px -apple-system, "Pretendard", "Malgun Gothic", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      if (labelA) {
+        ctx.fillStyle = isDarkBg ? '#94A3B8' : '#64748B';
+        ctx.fillText(labelA, rectA.x + rectA.w / 2, rectA.y + rectA.h + belowBarH / 2);
+      }
+      if (labelB) {
+        ctx.fillStyle = isDarkBg ? '#F8FAFC' : (brand.afterColor || brand.color);
+        ctx.fillText(labelB, rectB.x + rectB.w / 2, rectB.y + rectB.h + belowBarH / 2);
+      }
+      ctx.restore();
+    } else {
+      drawLabelPill(ctx, labelA, rectA, labelPos, brand, isDarkBg, false);
+      drawLabelPill(ctx, labelB, rectB, labelPos, brand, isDarkBg, true);
+    }
+
+    // 하단 규격·수량 메모 바 (채움홈픽스 특화)
+    if (memoBarH > 0) {
+      const my = totalH - memoBarH;
+      ctx.fillStyle = brand.color;
+      ctx.fillRect(0, my, cw, memoBarH + 1); // 반올림으로 끝줄이 비지 않게 1 더
+      ctx.fillStyle = '#FFFFFF';
+      const mfs = Math.max(16, Math.round(baseSize * 0.02));
+      ctx.font = `700 ${mfs}px -apple-system, "Pretendard", "Malgun Gothic", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(memoText, cw / 2, my + memoBarH / 2 + 1);
+    }
+    return { totalH, rects: [rectA, rectB] };
+  }
+
+  const PREVIEW_MAX_H = 620;
+
+  // 안내 칸을 미리보기 속 사진 자리에 맞춘다.
+  function placeDropCells(key, rects, totalH) {
+    document.querySelectorAll(`[data-cell="${key}"]`).forEach((cell) => {
+      const i = Number(cell.dataset.index);
+      const { x, y, w, h } = rects[i];
+      cell.style.left = `${x / LAYOUT_WIDTH * 100}%`;
+      cell.style.top = `${y / totalH * 100}%`;
+      cell.style.width = `${w / LAYOUT_WIDTH * 100}%`;
+      cell.style.height = `${h / totalH * 100}%`;
+      const filled = Boolean(state.shots[key].photos[i]);
+      cell.classList.toggle('empty', !filled);
+      cell.firstElementChild.textContent = filled ? '교체 · 드래그' : '클릭 또는 드래그해 사진 넣기';
+    });
+  }
+
+  function renderCollageCanvas(key = state.activeShot) {
+    const info = SHOTS[key];
+    const canvas = $(info.canvas);
+    const cfg = readCollageConfig(key);
+    // 고배율 화면에서 늘어나 흐려지지 않게, 화면에 필요한 픽셀이 더 많으면 미리보기만 크게 그린다.
+    const screenPx = Math.ceil(canvas.closest('.collage-canvas-wrap').clientWidth * (window.devicePixelRatio || 1));
+    const { totalH, rects } = drawCollage(canvas, { ...cfg, baseSize: clamp(screenPx, cfg.baseSize, 2400) });
+    $(info.badge).textContent = `${cfg.baseSize}×${Math.round(totalH * cfg.baseSize / LAYOUT_WIDTH)}px · EXIF 제거됨`;
+    canvas.parentElement.style.width = `min(100%, ${Math.round(PREVIEW_MAX_H * LAYOUT_WIDTH / totalH)}px)`;
+    placeDropCells(key, rects, totalH);
+    const names = state.shots[key].photos.map((p, i) => p ? p.name : `사진 ${info.slots[i]} 없음`);
+    const linked = key === 'late' && state.link.on && state.shots.late.photos.some((p) => p?.linked);
+    $(info.files).textContent = `${info.title}: ${names.join(' / ')}${linked ? ' (초반 연동)' : ''}`;
+  }
+
+  function renderAllCollages() {
+    Object.keys(SHOTS).forEach((key) => renderCollageCanvas(key));
+  }
+
+  SHOT_FIELDS.forEach((id) => {
+    const onEdit = () => {
+      if (id === 'colLayout') updateCollageRatioOptions();
+      saveFormToShot();
+      syncRangeLabels();
+      renderCollageCanvas();
+    };
+    $(id).addEventListener('input', onEdit);
+    $(id).addEventListener('change', onEdit);
+  });
+
+  // 빈 자리가 있는 콜라주는 저장하지 않는다.
+  function hasAllPhotos(keys) {
+    const missing = keys.flatMap((key) => SHOTS[key].slots.filter((_, i) => !state.shots[key].photos[i]));
+    if (missing.length) showToast(`사진 ${missing.join('·')}를 먼저 지정해 주세요.`);
+    return missing.length === 0;
+  }
+
+  async function makeCollage(key) {
+    const canvas = document.createElement('canvas');
+    drawCollage(canvas, readCollageConfig(key));
+    const blob = await canvasToJpgBlob(canvas, 92);
+    if (!blob) throw new Error('JPG 변환 실패');
+    return { blob, canvas };
+  }
+
+  document.querySelectorAll('[data-download]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const key = btn.dataset.download;
+      if (!hasAllPhotos([key])) return;
+      try {
+        const { blob } = await makeCollage(key);
+        const filename = `${sanitizePrefix($('filePrefix').value)}_collage_${state.sessionCode}_${String(Date.now()).slice(-4)}.jpg`;
+        triggerDownload(blob, filename);
+        showToast(`${filename} 다운로드 시작`);
+      } catch {
+        showToast('콜라주를 만들지 못했습니다. 다시 시도해 주세요.');
+      }
+    });
+  });
+
+  function renderQueueUI() {
+    const grid = $('queueGrid');
+    const empty = $('queueEmpty');
+    $('queueCountBadge').textContent = state.collageQueue.length;
+    $('queueCountText').textContent = state.collageQueue.length;
+    $('btnDownloadQueueZip').disabled = state.collageQueue.length === 0;
+    $('btnClearQueue').disabled = state.collageQueue.length === 0;
+
+    grid.innerHTML = '';
+    empty.style.display = state.collageQueue.length ? 'none' : 'block';
+
+    state.collageQueue.forEach((item) => {
+      const card = document.createElement('div');
+      card.className = 'queue-item';
+      card.innerHTML = `
+        <img src="${item.url}" alt="${item.name}" />
+        <button type="button" class="thumb-del" title="삭제">×</button>
+        <div class="queue-meta">
+          <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${item.name}</span>
+          <span style="color:var(--text-light); flex-shrink:0;">${item.width}×${item.height}</span>
+        </div>
+      `;
+      card.querySelector('.thumb-del').addEventListener('click', () => {
+        URL.revokeObjectURL(item.url);
+        state.collageQueue = state.collageQueue.filter((q) => q.id !== item.id);
+        renderQueueUI();
+      });
+      grid.appendChild(card);
+    });
+  }
+
+  function pushToQueue(blob, canvas) {
+    const base = `${sanitizePrefix($('filePrefix').value)}_collage_${state.sessionCode}`;
+    const nameOf = (n) => `${base}_${String(n).padStart(2, '0')}.jpg`;
+    // 중간에 한 장을 지운 뒤 추가해도 ZIP 안에서 이름이 겹치지 않게 한다.
+    let n = state.collageQueue.length + 1;
+    while (state.collageQueue.some((q) => q.name === nameOf(n))) n += 1;
+    state.collageQueue.push({
+      id: `q_${Date.now()}_${n}`,
+      name: nameOf(n),
+      blob,
+      url: URL.createObjectURL(blob),
+      width: canvas.width,
+      height: canvas.height
+    });
+  }
+
+  async function addToQueue(btn, keys) {
+    if (!hasAllPhotos(keys)) return;
+    btn.disabled = true;
+    try {
+      // 한 장만 들어가는 일이 없도록 모두 만든 뒤에 담는다.
+      const made = await Promise.all(keys.map(makeCollage));
+      made.forEach(({ blob, canvas }) => pushToQueue(blob, canvas));
+      renderQueueUI();
+      showToast(`${keys.map((key) => SHOTS[key].title).join('+')} 콜라주 ${made.length}장을 대기열에 담았습니다.`);
+    } catch {
+      showToast('콜라주를 만들지 못했습니다. 다시 시도해 주세요.');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  document.querySelectorAll('[data-queue]').forEach((btn) => {
+    btn.addEventListener('click', () => addToQueue(btn, [btn.dataset.queue]));
+  });
+  $('btnAddPair').addEventListener('click', () => addToQueue($('btnAddPair'), ['early', 'late']));
+
+  $('btnClearQueue').addEventListener('click', () => {
+    state.collageQueue.forEach((q) => URL.revokeObjectURL(q.url));
+    state.collageQueue = [];
+    renderQueueUI();
+    showToast('콜라주 대기열을 비웠습니다.');
+  });
+
+  $('btnDownloadQueueZip').addEventListener('click', async () => {
+    if (!state.collageQueue.length) return;
+    const entries = [];
+    for (const q of state.collageQueue) {
+      const data = new Uint8Array(await q.blob.arrayBuffer());
+      entries.push({ name: q.name, data });
+    }
+    const zipBlob = buildZipBlob(entries);
+    const zipName = `${sanitizePrefix($('filePrefix').value)}_collages_${state.collageQueue.length}ea.zip`;
+    triggerDownload(zipBlob, zipName);
+    showToast(`콜라주 ${state.collageQueue.length}장을 ZIP으로 내려받았습니다.`);
+  });
+
+  /* =========================================================
+     8. 탭 3: 재사용 체크리스트 (localStorage 연동)
+     ========================================================= */
+  const CHECK_KEY = 'blog_photo_washer_checklist_v1';
+
+  function loadChecklistState() {
+    try {
+      return JSON.parse(localStorage.getItem(CHECK_KEY) || '{}');
+    } catch {
+      return {};
+    }
+  }
+
+  function saveChecklistState(map) {
+    try {
+      localStorage.setItem(CHECK_KEY, JSON.stringify(map));
+    } catch {
+      // localStorage 비활성 환경 무시
+    }
+  }
+
+  function renderChecklist() {
+    const container = $('checklistContainer');
+    const saved = loadChecklistState();
+    let doneCount = 0;
+    container.innerHTML = '';
+
+    CHECKLIST_ITEMS.forEach((item) => {
+      const isChecked = !!saved[item.id];
+      if (isChecked) doneCount++;
+      const label = document.createElement('label');
+      label.className = 'check-item' + (isChecked ? ' checked' : '');
+      label.innerHTML = `
+        <input type="checkbox" ${isChecked ? 'checked' : ''} />
+        <div>
+          <div class="check-title">${item.title}</div>
+          <div class="check-desc">${item.desc}</div>
+        </div>
+      `;
+      label.querySelector('input').addEventListener('change', (e) => {
+        const cur = loadChecklistState();
+        cur[item.id] = e.target.checked;
+        saveChecklistState(cur);
+        renderChecklist();
+      });
+      container.appendChild(label);
+    });
+
+    $('checkCountBadge').textContent = `${doneCount}/${CHECKLIST_ITEMS.length}`;
+  }
+
+  $('btnResetChecklist').addEventListener('click', () => {
+    saveChecklistState({});
+    renderChecklist();
+    showToast('체크리스트를 초기화했습니다.');
+  });
+
+  /* 원본 해상도·크롭 0%·고화질로 새 Canvas에 다시 그려 EXIF/GPS만 제거 */
+  async function stripMetadataOriginal(bitmap, qualityPct) {
+    const c = document.createElement('canvas');
+    c.width = bitmap.width;
+    c.height = bitmap.height;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(bitmap, 0, 0, bitmap.width, bitmap.height);
+    const blob = await new Promise((resolve) => {
+      c.toBlob(resolve, 'image/jpeg', clamp(qualityPct / 100, 0.85, 0.99));
+    });
+    if (!blob) throw new Error('원본 메타데이터 제거 변환 실패');
+    return blob;
+  }
+
+  function cleanBaseName(filename, idx) {
+    const noExt = (filename || `photo_${idx + 1}`).replace(/\.[^.]+$/, '');
+    const safe = noExt.replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, '_').trim();
+    return safe || `photo_${idx + 1}`;
+  }
+
+  // 폴더째 드래그했을 때 하위 폴더 안의 이미지 파일까지 모두 꺼내기
+  function readEntryFiles(entry) {
+    return new Promise((resolve) => {
+      if (entry.isFile) {
+        entry.file((file) => resolve([file]), () => resolve([]));
+      } else if (entry.isDirectory) {
+        const reader = entry.createReader();
+        const collected = [];
+        const readBatch = () => {
+          reader.readEntries(async (entries) => {
+            if (!entries.length) {
+              const nested = await Promise.all(collected.map(readEntryFiles));
+              resolve(nested.flat());
+              return;
+            }
+            collected.push(...entries);
+            readBatch();
+          }, () => resolve([]));
+        };
+        readBatch();
+      } else {
+        resolve([]);
+      }
+    });
+  }
+
+  async function extractDroppedFiles(dataTransfer) {
+    const items = dataTransfer.items ? Array.from(dataTransfer.items) : [];
+    const entries = items
+      .map((item) => (typeof item.webkitGetAsEntry === 'function' ? item.webkitGetAsEntry() : null))
+      .filter(Boolean);
+
+    if (entries.length) {
+      const firstDir = entries.find((e) => e.isDirectory);
+      if (firstDir && firstDir.name) {
+        state.folderName = sanitizeFolderName(firstDir.name);
+      }
+      const nested = await Promise.all(entries.map(readEntryFiles));
+      const files = nested.flat();
+      files.sort((a, b) => a.name.localeCompare(b.name, 'ko', { numeric: true }));
+      return files;
+    }
+    const files = Array.from(dataTransfer.files || []);
+    files.sort((a, b) => a.name.localeCompare(b.name, 'ko', { numeric: true }));
+    return files;
+  }
+
+  const colDz = $('collageDropzone');
+  colDz.addEventListener('click', () => $('collageFileInput').click());
+  $('collageFileInput').addEventListener('change', (e) => {
+    const files = Array.from(e.target.files || []).sort((a, b) => a.name.localeCompare(b.name, 'ko', { numeric: true }));
+    addFiles(files);
+    e.target.value = '';
+  });
+  $('btnPickFolder').addEventListener('click', () => $('collageFolderInput').click());
+  function sanitizeFolderName(raw) {
+    return (raw || '')
+      .replace(/[\\/:*?"<>|]+/g, '_')
+      .trim()
+      .replace(/\.+$/, '')
+      .trim();
+  }
+
+  $('collageFolderInput').addEventListener('change', (e) => {
+    const files = Array.from(e.target.files || []).sort((a, b) => a.name.localeCompare(b.name, 'ko', { numeric: true }));
+    const rel = files[0]?.webkitRelativePath || '';
+    if (rel.includes('/')) {
+      state.folderName = sanitizeFolderName(rel.split('/')[0]);
+    }
+    addFiles(files);
+    e.target.value = '';
+  });
+  colDz.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    colDz.classList.add('dragover');
+  });
+  colDz.addEventListener('dragleave', () => colDz.classList.remove('dragover'));
+  colDz.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    colDz.classList.remove('dragover');
+    const files = await extractDroppedFiles(e.dataTransfer);
+    addFiles(files);
+  });
+
+  $('btnClearOrigs').addEventListener('click', clearAllPhotos);
+
+  async function exportBatchZip({ includeCollages, includeOriginals, btn }) {
+    const hasEarly = Boolean(state.shots.early.photos[0] && state.shots.early.photos[1]);
+    const hasLate = Boolean(state.shots.late.photos[0] && state.shots.late.photos[1]);
+    const hasOrigs = state.photos.length > 0;
+    const hasVideos = state.videos.length > 0;
+
+    if (includeCollages && !hasEarly && !hasLate && !includeOriginals) {
+      showToast('전후 콜라주 사진을 먼저 넣어 주세요.');
+      return;
+    }
+    if (!hasEarly && !hasLate && !hasOrigs && !hasVideos) {
+      showToast('원본 사진·동영상이나 전후 콜라주 사진을 먼저 넣어 주세요.');
+      return;
+    }
+
+    const wrap = $('allZipProgressWrap');
+    const fill = $('allZipProgressFill');
+    const label = $('allZipProgressLabel');
+    wrap.classList.add('show');
+    if (btn) btn.disabled = true;
+
+    try {
+      const entries = [];
+      const prefix = sanitizePrefix($('filePrefix').value);
+      const qPct = Number($('cleanOrigQuality')?.value || 96);
+      const totalSteps = (includeCollages ? ((hasEarly ? 1 : 0) + (hasLate ? 1 : 0)) : 0) + (includeOriginals ? (state.photos.length + state.videos.length) : 0);
+      let doneSteps = 0;
+
+      if (includeCollages) {
+        if (hasEarly) {
+          label.textContent = '초반 전후 콜라주 생성 중...';
+          const { blob } = await makeCollage('early');
+          entries.push({ name: `00_전후콜라주_초반_1.jpg`, data: new Uint8Array(await blob.arrayBuffer()) });
+          doneSteps++;
+          fill.style.width = `${Math.round((doneSteps / Math.max(1, totalSteps)) * 90)}%`;
+        }
+        if (hasLate) {
+          label.textContent = '후반 전후 콜라주 생성 중...';
+          const { blob } = await makeCollage('late');
+          entries.push({ name: `00_전후콜라주_후반_2.jpg`, data: new Uint8Array(await blob.arrayBuffer()) });
+          doneSteps++;
+          fill.style.width = `${Math.round((doneSteps / Math.max(1, totalSteps)) * 90)}%`;
+        }
+      }
+
+      if (includeOriginals && hasOrigs) {
+        const usedNames = new Set();
+        for (let i = 0; i < state.photos.length; i++) {
+          const p = state.photos[i];
+          label.textContent = `원본 EXIF 제거 중... (${i + 1} / ${state.photos.length})`;
+          const blob = await stripMetadataOriginal(p.bitmap, qPct);
+          let name = `${String(i + 1).padStart(2, '0')}_${cleanBaseName(p.name, i)}.jpg`;
+          let dup = 2;
+          while (usedNames.has(name)) {
+            name = `${String(i + 1).padStart(2, '0')}_${cleanBaseName(p.name, i)}_${dup++}.jpg`;
+          }
+          usedNames.add(name);
+          entries.push({ name, data: new Uint8Array(await blob.arrayBuffer()) });
+          doneSteps++;
+          fill.style.width = `${Math.round((doneSteps / Math.max(1, totalSteps)) * 90)}%`;
+        }
+      }
+
+      if (includeOriginals && hasVideos) {
+        const usedVNames = new Set(entries.map((e) => e.name));
+        for (let i = 0; i < state.videos.length; i++) {
+          const v = state.videos[i];
+          label.textContent = `원본 동영상 추가 중... (${i + 1} / ${state.videos.length})`;
+          const buf = new Uint8Array(await v.file.arrayBuffer());
+          let vname = v.name;
+          let dup = 2;
+          while (usedVNames.has(vname)) {
+            const dot = v.name.lastIndexOf('.');
+            vname = dot > 0 ? `${v.name.slice(0, dot)}_${dup++}${v.name.slice(dot)}` : `${v.name}_${dup++}`;
+          }
+          usedVNames.add(vname);
+          entries.push({ name: vname, data: buf });
+          doneSteps++;
+          fill.style.width = `${Math.round((doneSteps / Math.max(1, totalSteps)) * 90)}%`;
+        }
+      }
+
+      label.textContent = 'ZIP 파일 묶는 중...';
+      fill.style.width = '96%';
+      const zipBlob = buildZipBlob(entries);
+      const tag = includeCollages && includeOriginals ? 'all_in_one' : 'exif_removed';
+      const zipName = state.folderName ? `${state.folderName}.zip` : `${prefix}_${tag}_${state.sessionCode}_${entries.length}ea.zip`;
+      triggerDownload(zipBlob, zipName);
+      fill.style.width = '100%';
+      label.textContent = `완료! 총 ${entries.length}장 ZIP 저장됨 (${zipName})`;
+      showToast(`총 ${entries.length}장을 한 번에 ZIP으로 내려받았습니다.`);
+    } catch (err) {
+      console.error(err);
+      label.textContent = 'ZIP 생성 중 오류가 발생했습니다.';
+      showToast('ZIP 생성에 실패했습니다.');
+    } finally {
+      if (btn) btn.disabled = false;
+      setTimeout(() => wrap.classList.remove('show'), 3500);
+    }
+  }
+
+  $('btnDownloadAllZip').addEventListener('click', () => {
+    exportBatchZip({ includeCollages: true, includeOriginals: true, btn: $('btnDownloadAllZip') });
+  });
+
+  $('btnCleanOnlyZip').addEventListener('click', () => {
+    exportBatchZip({ includeCollages: false, includeOriginals: true, btn: $('btnCleanOnlyZip') });
+  });
+
+  /* =========================================================
+     9. 초기화 실행
+     ========================================================= */
+  renderBrandCards();
+  initShots();
+  renderChecklist();
+  renderAllCollages();
+  renderQueueUI();
+})();
+</script>
+</body>
+</html>
