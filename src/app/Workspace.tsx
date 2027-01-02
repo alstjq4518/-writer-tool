@@ -163,6 +163,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
   const [facts, setFacts] = useState<Facts>(EMPTY_FACTS);
   /** 직접 고른 사진 수. 고르지 않았으면 null */
   const [photoPick, setPhotoPick] = useState<number | null>(null);
+  const [videoSlots, setVideoSlots] = useState(true);
 
   const [topic, setTopic] = useState("");
   const [infoItemId, setInfoItemId] = useState("");
@@ -324,7 +325,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
         mode, brandId: brand.id, memo: withChips(resolved.memo, activeChips), itemId: resolved.item?.id ?? "",
         title: resolved.title, keyword: resolved.keyword, region: resolved.region, location: resolved.location, area: resolved.area,
         facts: Object.fromEntries(FACT_FIELDS.map((f) => [f.key, sanitizeText(facts[f.key])])) as Facts,
-        photoCount, slots: isStale ? nextSlots(logs, records, brand.id) : slots, style: pickStyle(records, brand.id),
+        photoCount, videoSlots, slots: isStale ? nextSlots(logs, records, brand.id) : slots, style: pickStyle(records, brand.id),
         // 직접 고른 현장 상황이 있으면 그 사실을 쓰고, 없으면 일반 실무 포인트를 넣는다.
         tipId: activeChips.length ? "" : pickTip(records, { brandId: brand.id, itemId: resolved.item?.id ?? "", text: `${resolved.title}\n${resolved.memo}` }),
         warmup,
@@ -760,6 +761,16 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                   >
                     {PHOTO_OPTIONS.map((n) => <option key={n} value={n}>{n}장</option>)}
                   </select>
+                </label>
+
+                <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={videoSlots}
+                    onChange={(e) => setVideoSlots(e.target.checked)}
+                    className="accent-slate-900"
+                  />
+                  전후 동영상 위치 포함
                 </label>
 
                 {parsedMemo.cleaned && (

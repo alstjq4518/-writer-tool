@@ -25,7 +25,7 @@ import { imageDescRules } from "./imageDescs";
 import { INFO_PHOTO_COUNT } from "./slotTags";
 import { hideNames, thumbnailRules } from "./thumbnail";
 import { copiedPhrase, farewell, formalRuns, hasGrinding, isTileContext, monotonousEndings, orderedPhotos, photoPhases, titleSpaces } from "./bodyRules";
-import { BACK_POSITION, FRONT_POSITION, fieldTagsIn, withoutProgramTags } from "./fieldTags";
+import { BACK_POSITION, FRONT_POSITION, VIDEO_AFTER_POSITION, VIDEO_BEFORE_POSITION, fieldTagsIn, withoutProgramTags } from "./fieldTags";
 import { findTip } from "../config/extraTips";
 import { brandKeyOf, omitsCta } from "./dynamicCombo";
 import { COMMON_BANNED_PHRASES, buildDynamicPrompt } from "./dynamicPrompts";
@@ -72,7 +72,7 @@ const tagRule = (input: GenerateInput) =>
     : "태그 하나는 실제로 검색할 법한 2~3단어입니다. 예: #언남동타일교체, #기흥구타일시공, #600각타일교체. #언남동타일교체방문점검, #600각타일교체업체, #용인언남바닥타일처럼 네 단어 이상을 이어 붙이지 않습니다.";
 
 const countBasis = (input: GenerateInput) =>
-  input.mode === "field" ? "공백을 포함하고 [사진N] 태그와 해시태그를 뺀 기준으로" : "공백과 [사진1: 설명] 같은 위치 태그를 뺀 기준으로";
+  input.mode === "field" ? "공백을 포함하고 [사진N]·[동영상] 같은 위치 태그와 해시태그를 뺀 기준으로" : "공백과 [사진1: 설명] 같은 위치 태그를 뺀 기준으로";
 
 /** 코드가 정한 이번 글의 조합. 초안, 검수, 재보완에 똑같이 넘겨 단계마다 틀이 바뀌지 않게 한다. */
 function fixedCombo(input: FieldInput): string {
@@ -108,6 +108,16 @@ const tileRules = (input: FieldInput) => `
 - 줄눈은 오염과 물기가 스며드는 것을 막고 틈새를 마감하는 역할로만 설명합니다. "줄눈재로 결속력을 높였다"처럼 타일을 붙잡아 주는 재료로 쓰지 않습니다. "주입"이 아니라 "채움", "시공"으로 쓰고, 닦아 낸 것은 "줄눈 가루"가 아니라 "줄눈 잔여물"입니다.
 - "굳힘 시간"이 아니라 "굳는 시간"이나 "양생 시간"으로 씁니다. 본드나 접착제 주입은 입력에 있을 때만 언급합니다.`;
 
+/** 전후 동영상 자리. 켠 글에만 넣는다. */
+const videoRule = (input: FieldInput) =>
+  input.videoSlots
+    ? `
+- 동영상 자리를 단독 줄로 정확히 2곳, 아래에 한 번씩만 넣습니다. [사진N] 개수에 넣지 않고 번호를 붙이지 않습니다.
+  · [동영상: 시공 전 - (설명)]: ${VIDEO_BEFORE_POSITION}.
+  · [동영상: 시공 후 - (설명)]: ${VIDEO_AFTER_POSITION}.
+- 동영상의 (설명) 자리에는 괄호 없이 영상에 담을 장면을 입력에 있는 증상과 작업 안에서 짧은 명사구로 적습니다. 완료 테스트가 입력에 없으면 테스트를 했다고 지어내지 말고 마감된 모습을 적습니다.`
+    : "";
+
 /** 초안과 교정에 똑같이 적용하는 현장 글의 분량·표현·구조 규칙 */
 function siteRules(input: FieldInput): string {
   const phases = photoPhases(input);
@@ -135,7 +145,7 @@ function siteRules(input: FieldInput): string {
       ? `\n- 소제목 바로 아래, 그 단계의 첫 사진 앞에 메모의 현장 조건과 판단 기준을 ${perStage}자 정도 먼저 적습니다.`
       : ""
   }
-- 사진 설명에는 그 장면에서 한 작업과 확인한 상태만 씁니다. 양생 시간, 보행 주의, 가벼운 당부를 사진마다 붙이지 않습니다. 주의사항은 종류마다 본문에서 가장 알맞은 한 곳(보통 마감 단계)에 딱 1회만 쓰고, 마무리의 체크리스트나 관리 팁에서도 이미 쓴 것은 되풀이하지 않습니다.
+- 사진 설명에는 그 장면에서 한 작업과 확인한 상태만 씁니다. 양생 시간, 보행 주의, 가벼운 당부를 사진마다 붙이지 않습니다. 주의사항은 종류마다 본문에서 가장 알맞은 한 곳(보통 마감 단계)에 딱 1회만 쓰고, 마무리의 체크리스트나 관리 팁에서도 이미 쓴 것은 되풀이하지 않습니다.${videoRule(input)}
 - 같은 뜻을 말만 바꿔 다시 쓰지 않습니다.${isTile ? " 바탕 정리와 접착의 관계, 줄눈이 물기를 막는 역할, 단차 없이 평평하다는 설명은 글 전체에서 각각 한 번이면 충분합니다." : ""}
 
 [표현]

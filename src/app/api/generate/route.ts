@@ -24,7 +24,7 @@ import { keepSlots, normalizeSlots, photoSlots } from "@/lib/slotTags";
 import { IMAGE_DESC_SCHEMA, resolveImageDescs } from "@/lib/imageDescs";
 import { resolveThumbnail, thumbnailSchema } from "@/lib/thumbnail";
 import { TYPOS, farewell, fixTileTerms, replaceRepairTags, stripTail } from "@/lib/bodyRules";
-import { fieldTagsIn, newFieldTags, placeFieldTags } from "@/lib/fieldTags";
+import { fieldTagsIn, newFieldTags, placeFieldTags, withoutVideoTags } from "@/lib/fieldTags";
 import { findRegression, fixableIssues, redactPhoneNumbers, validateDraft } from "@/lib/validator";
 
 export const maxDuration = 60;
@@ -212,6 +212,7 @@ function parseInput(raw: unknown): GenerateInput | string {
     area: resolveServiceArea(title, location, memo),
     facts,
     photoCount,
+    videoSlots: v.videoSlots === true,
     slots: { a: slots.a, b: slots.b, c: slots.c },
     style: toStyle(v.style, brand.id, `${title}\n${memo}`),
     // 문구가 아니라 id만 받아, 정해 둔 포인트 밖의 내용이 지시문에 들어가지 않게 한다.
@@ -472,7 +473,8 @@ export async function POST(req: NextRequest) {
     if (omitsCta(input)) draft.ctaLine = "";
     // AI가 태그를 빠뜨리거나 다른 곳에 두어도 [썸네일], [전후 비교 사진] 2개, [문의 링크]를 정해진 자리에 둔다.
     if (input.mode === "field") {
-      draft.body = placeFieldTags(fixTileTerms(draft.body, input), input, newFieldTags(input));
+      const body = input.videoSlots ? draft.body : withoutVideoTags(draft.body);
+      draft.body = placeFieldTags(fixTileTerms(body, input), input, newFieldTags(input));
       draft.ctaLine = fixTileTerms(draft.ctaLine, input);
     }
     if (input.mode === "info") draft.hashtags = draft.hashtags.filter((t) => !isPromoTag(t)).map((t) => fixInfoTerms(t, input));

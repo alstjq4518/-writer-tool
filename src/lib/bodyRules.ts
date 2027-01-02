@@ -1,5 +1,5 @@
 import { BRANDS, FACT_FIELDS, LIMITS, STIFF_PHRASES, getBrand, type FieldInput, type GenerateInput } from "../config/brands";
-import { ITEM_START, splitSentences, unwrapMobile } from "./mobileFormat";
+import { ITEM_START, VIDEO_TAG, splitSentences, unwrapMobile } from "./mobileFormat";
 import { headingSet } from "./variation";
 
 /** 사진 1장 아래에 쓸 수 있는 최대 문장 수 */
@@ -491,6 +491,8 @@ export function photoLayout(body: string): { sections: PhotoSection[]; headings:
       sections.push(current);
       continue;
     }
+    // 동영상 자리는 소제목도 설명 문장도 아니다.
+    if (block.search(VIDEO_TAG) === 0) continue;
     if (/^\[전후 비교 사진/.test(block)) {
       current = null;
       continue;

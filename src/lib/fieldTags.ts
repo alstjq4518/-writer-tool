@@ -1,10 +1,11 @@
 import { getBrand, type FieldInput, type GenerateInput } from "../config/brands";
 import { photoPhases } from "./bodyRules";
-import { ITEM_START, formatForMobile } from "./mobileFormat";
+import { ITEM_START, VIDEO_TAG, formatForMobile } from "./mobileFormat";
 
 /**
  * 현장 글의 위치 태그. 정보성 글에는 쓰지 않는다.
  * 순서: [썸네일] → 도입 → [전후 비교 사진] → [사진1: 장면]~[사진N: 장면] → [전후 비교 사진] → 마무리 → [문의 링크]
+ * 동영상 자리를 켠 글에는 [동영상: 시공 전 - 설명]과 [동영상: 시공 후 - 설명]이 AI가 둔 자리에 하나씩 더 있다.
  */
 const THUMBNAIL = "[썸네일]";
 const COMPARE = "[전후 비교 사진]";
@@ -25,6 +26,19 @@ export const newFieldTags = (input: FieldInput): FieldTags => ({ thumbnail: true
 export const FRONT_POSITION = "도입 두 번째 문단 바로 뒤, 세 번째 문단과 첫 소제목과 [사진1]보다 앞(도입이 한 문단뿐이면 그 문단 바로 뒤)";
 export const BACK_POSITION = "마지막 사진의 설명이 끝난 바로 뒤, 체크리스트·관리 팁·방문 안내 같은 마무리보다 앞";
 
+export const VIDEO_BEFORE_POSITION = "도입이 아니라 첫 소제목 아래에서 시공 전 증상을 설명한 문단 바로 뒤, 둘째 소제목보다 앞";
+export const VIDEO_AFTER_POSITION = "마지막 소제목 아래에서 작업 완료 테스트나 마감 확인을 설명한 문단 바로 뒤, 마무리보다 앞";
+
+/** 본문에 있는 시공 전·후 동영상 자리의 수 */
+export function countVideoTags(body: string): { before: number; after: number } {
+  const tags = body.match(VIDEO_TAG) ?? [];
+  const count = (stage: RegExp) => tags.filter((t) => stage.test(t)).length;
+  return { before: count(/동영상\s*:\s*시공\s*전/), after: count(/동영상\s*:\s*시공\s*후/) };
+}
+
+/** 동영상 자리를 끈 글에 AI가 넣은 동영상 태그를 뺀다. */
+export const withoutVideoTags = (body: string) => body.replace(VIDEO_TAG, "\n\n").replace(/\n{3,}/g, "\n\n").trim();
+
 /** 태그 안쪽 띄어쓰기를 통일하고 한 줄에 하나씩 떼어 놓는다. */
 const tidy = (body: string) =>
   body
@@ -40,6 +54,7 @@ export const withoutProgramTags = (body: string) =>
 export const hasLinkTag = (body: string) => body.search(ANY_LINK) >= 0;
 
 const isPhoto = (block: string) => /^\[사진\d/.test(block);
+const isVideo = (block: string) => block.search(VIDEO_TAG) === 0;
 
 /** 본문에 지금 있는 태그. 손으로 지운 태그를 검수에서 다시 넣지 않으려고 쓴다. */
 export function fieldTagsIn(body: string): FieldTags {
@@ -55,12 +70,12 @@ export function fieldTagsIn(body: string): FieldTags {
   };
 }
 
-/** 도입 두 번째 문단 바로 뒤. blocks에는 사진 말고 다른 태그가 없어야 한다. */
+/** 도입 두 번째 문단 바로 뒤. blocks에는 사진과 동영상 말고 다른 태그가 없어야 한다. */
 function frontIndex(blocks: string[], input: FieldInput): number {
   const headings = photoPhases(input).map((p) => p.heading);
   // 정해진 소제목과 다른 소제목을 썼어도 도입이 끝난 것으로 본다.
   const isHeading = (b: string) => headings.includes(b) || (!b.includes("\n") && b.length <= 30 && !ITEM_START.test(b) && !/[.!?…~]["'”’)]*$/.test(b));
-  const introEnd = blocks.findIndex((b) => isPhoto(b) || isHeading(b));
+  const introEnd = blocks.findIndex((b) => isPhoto(b) || isVideo(b) || isHeading(b));
   return Math.min(introEnd < 0 ? blocks.length : introEnd, 2);
 }
 

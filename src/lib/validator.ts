@@ -12,7 +12,7 @@ import {
   type GenerateInput,
 } from "../config/brands";
 import { isRegionWord, mentionedAreas, regionTags } from "./serviceArea";
-import { splitSentences, unwrapMobile } from "./mobileFormat";
+import { VIDEO_TAG, splitSentences, unwrapMobile } from "./mobileFormat";
 import {
   AWKWARD,
   checkTags,
@@ -61,7 +61,7 @@ import { INFO_PHOTO_COUNT, SLOT_TAG } from "./slotTags";
 import { brandKeyOf } from "./dynamicCombo";
 import { BRAND_CONFIGS, COMMON_BANNED_PHRASES, checkBrandOutputRules } from "./dynamicPrompts";
 import { infoTermIssues, hasCompanyName, isPromoTag, promoSentences, siteShots, unmarkedQuestions } from "./infoRules";
-import { BACK_POSITION, FRONT_POSITION, LINK_TAG, hasLinkTag, isTagMisplaced, withoutProgramTags } from "./fieldTags";
+import { BACK_POSITION, FRONT_POSITION, LINK_TAG, VIDEO_AFTER_POSITION, VIDEO_BEFORE_POSITION, countVideoTags, hasLinkTag, isTagMisplaced, withoutProgramTags } from "./fieldTags";
 import { openingIssues } from "./infoOpening";
 import { UNIT_PATTERN, publicLocation, stripRegionSuffix } from "./location";
 
@@ -129,7 +129,7 @@ const PHOTO_REFERENCE =
   /(?<![가-힣])(?:아래|위의?|다음|옆|첨부(?:한|된)?)\s*사진[가-힣]*|사진\s*속[가-힣]*|사진(?:에서|처럼|과\s*같이)|사진을\s*보시?면/g;
 
 export function stripPhotoTags(text: string): string {
-  return text.replace(PHOTO_TAG, "").replace(COMPARE_TAG, "").replace(SLOT_TAG, "");
+  return text.replace(PHOTO_TAG, "").replace(COMPARE_TAG, "").replace(VIDEO_TAG, "").replace(SLOT_TAG, "");
 }
 
 /** [사진N], [썸네일], [설명 카드 N] 같은 위치 태그를 뺀 글자 수. 현장 글은 공백을 포함하고(줄바꿈은 공백 1자), 정보성 글은 뺀다. */
@@ -410,6 +410,17 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
   const photos = Array.from(draft.body.matchAll(PHOTO_TAG));
   if (ctx.mode === "field" && photos.length !== ctx.photoCount) {
     add("WARNING", "body", `사진 태그 ${photos.length}개 (요청 ${ctx.photoCount}장)`, `[사진N: 장면] 태그를 정확히 ${ctx.photoCount}개로 맞추기`);
+  }
+  if (ctx.mode === "field" && ctx.videoSlots) {
+    const videos = countVideoTags(draft.body);
+    if (videos.before !== 1 || videos.after !== 1) {
+      add(
+        "WARNING",
+        "body",
+        `동영상 자리: 시공 전 ${videos.before}곳, 시공 후 ${videos.after}곳 (기준 각 1곳)`,
+        `[동영상: 시공 전 - 설명]은 ${VIDEO_BEFORE_POSITION}에, [동영상: 시공 후 - 설명]은 ${VIDEO_AFTER_POSITION}에 단독 줄로 하나씩만 두기`
+      );
+    }
   }
   if (ctx.mode === "info") {
     if (photos.length !== INFO_PHOTO_COUNT) {
