@@ -26,6 +26,7 @@ import { INFO_PHOTO_COUNT } from "./slotTags";
 import { hideNames, thumbnailRules } from "./thumbnail";
 import { copiedPhrase, farewell, formalRuns, hasGrinding, isTileContext, monotonousEndings, orderedPhotos, photoPhases, titleSpaces } from "./bodyRules";
 import { BACK_POSITION, FRONT_POSITION, VIDEO_AFTER_POSITION, VIDEO_BEFORE_POSITION, fieldTagsIn, withoutProgramTags } from "./fieldTags";
+import { EMPHASES, HOOKS, LEADS, emphasisGuide } from "../config/postFocus";
 import { findTip } from "../config/extraTips";
 import { brandKeyOf, omitsCta } from "./dynamicCombo";
 import { COMMON_BANNED_PHRASES, buildDynamicPrompt } from "./dynamicPrompts";
@@ -74,13 +75,34 @@ const tagRule = (input: GenerateInput) =>
 const countBasis = (input: GenerateInput) =>
   input.mode === "field" ? "공백을 포함하고 [사진N]·[동영상] 같은 위치 태그와 해시태그를 뺀 기준으로" : "공백과 [사진1: 설명] 같은 위치 태그를 뺀 기준으로";
 
+/** 도입 후킹과 핵심 강조 포인트. 기존 도입 방식과 강조 관점은 그대로 두고, 겹칠 때 무엇을 먼저 따를지만 정한다. */
+function focusRules(input: FieldInput): string {
+  if (!input.focus) return "";
+  const { hook, emphasis, lead } = input.focus;
+  const isFaq = hook === "faq";
+  return `[도입 후킹과 핵심 강조 포인트] 아래 확정된 조합과 겹치면 이 항목을 먼저 따릅니다. 유형과 포인트의 이름은 글에 적지 않습니다.
+- 도입 첫 1~2문장의 후킹 유형: ${HOOKS[hook].label}. ${HOOKS[hook].guide}.
+- 첫 문장 패턴: ${LEADS[lead]}.${isFaq ? "" : " 첫 문장은 질문으로 쓰지 않습니다."}
+- 확정된 조합의 "도입 시작 방식"은 후킹 문장 바로 뒤부터 적용합니다. ${
+    isFaq
+      ? "후킹에서 이미 질문을 했으므로 도입에서 질문을 또 던지지 않고, 본문의 Q&A에도 같은 질문을 쓰지 않습니다."
+      : "후킹에서 말한 내용을 되풀이하지 않고 이어 갑니다."
+  } 현장 위치와 업체 소개는 후킹 문장 뒤에 적습니다.
+- 핵심 강조 포인트: ${EMPHASES[emphasis].label}. ${emphasisGuide(input.brandId, emphasis)}를 글의 초점으로 삼습니다. 본문 설명의 절반쯤을 여기에 쓰고, 소제목 구간마다 이 초점을 다룬 문단을 하나 이상 둡니다.
+- 메모의 사실은 빠짐없이 쓰되, 이 초점과 먼 사실은 한 문장으로 짧게 적습니다. 업체 관점과 강조 관점은 이 초점을 어떤 말투와 순서로 풀지 정하는 데 씁니다. 같은 메모로 쓴 다른 글과 견줘 첫 문단의 화제와 가장 길게 설명한 대목이 달라야 합니다.
+- 이 초점에 맞는 사실이 메모에 적으면 일반 기준으로 보태고, 이 현장에서 있었던 일이나 확인한 결과처럼 쓰지 않습니다. 가짜 후기, 고객의 말, 부풀린 피해 사례를 지어내지 않습니다.
+- "필독", "충격", "무조건", "100%", "최저가" 같은 광고 문구로 시선을 끌지 않습니다.
+
+`;
+}
+
 /** 코드가 정한 이번 글의 조합. 초안, 검수, 재보완에 똑같이 넘겨 단계마다 틀이 바뀌지 않게 한다. */
 function fixedCombo(input: FieldInput): string {
   const brand = requireBrand(input);
   const opening = SLOTS.A[input.slots.a];
   const angle = focusAngle(input);
   const tip = findTip(input.brandId, input.itemId, input.tipId);
-  return `[이번 글에 확정된 조합] 스스로 고르거나 다른 틀로 바꾸지 않습니다.
+  return `${focusRules(input)}[이번 글에 확정된 조합] 스스로 고르거나 다른 틀로 바꾸지 않습니다.
 - 소제목 3개: ${photoPhases(input).map((p) => `"${p.heading}"(사진${p.from}~${p.to})`).join(" → ")}. 글자 그대로 씁니다.
 - 도입 시작 방식: ${opening.label}. ${opening.guide}.
 - 업체 관점: ${brand.fieldFocus}.
@@ -533,7 +555,7 @@ export function buildReviewPrompt(input: GenerateInput, draft: Draft, issues: Is
 4. 구어, 방어적 표현, 과장. 예: "대충 덮지 않고", "마음 놓이고 편안한", "~실 때, 편하실 때"처럼 겹친 말, "확실하게 방지", "전혀 생기지 않도록".
 5. 입력에 없는 도구, 장비, 공법, 수치, 고객 대화, 후기. 있으면 지웁니다.
 6. 양생 시간, 보행 주의, 가벼운 당부가 여러 번 나오면 가장 알맞은 한 곳만 남기고 지웁니다.${input.mode === "field" ? " 사진 설명이 모두 같은 길이면 1~3문장으로 섞습니다." : ""} 같은 뜻을 되풀이한 문장과 어느 글에나 쓸 수 있는 추상적인 문장. 되풀이한 말은 처음 한 번만 남기고, 추상적인 말은 입력의 규격·조건으로 바꿉니다.
-7. ${input.mode === "field" ? "소제목, 도입 시작 방식, 지역 안내, [전후 비교 사진] 위치가 확정된 조합과 같은지. 사진 장면이 실제 시공 순서와 뒤바뀌지 않았는지, 마무리 순서와 해시태그가 아래 규칙과 맞는지." : dynamic ? "소제목 수와 마무리가 이번 글 자동 조합과 같은지. 첫 문단이 아래 [첫 문단과 메모 배치]대로 답부터 시작하는지." : "소제목 순서가 자연스러운지. 첫 문단이 아래 [첫 문단과 메모 배치]대로 답부터 시작하는지."}
+7. ${input.mode === "field" ? `${input.focus ? "첫 1~2문장이 후킹 유형과 첫 문장 패턴을 지키는지, 핵심 강조 포인트가 본문에서 가장 비중 있게 설명됐는지. " : ""}소제목, 도입 시작 방식, 지역 안내, [전후 비교 사진] 위치가 확정된 조합과 같은지. 사진 장면이 실제 시공 순서와 뒤바뀌지 않았는지, 마무리 순서와 해시태그가 아래 규칙과 맞는지.` : dynamic ? "소제목 수와 마무리가 이번 글 자동 조합과 같은지. 첫 문단이 아래 [첫 문단과 메모 배치]대로 답부터 시작하는지." : "소제목 순서가 자연스러운지. 첫 문단이 아래 [첫 문단과 메모 배치]대로 답부터 시작하는지."}
 8. 첫 문장, 마무리 문장${omitsCta(input) ? "" : ", ctaLine"}이 아래 [반복 금지]의 최근 글 문장과 닮았으면 그 문장만 새로 씁니다.
 9. 아래 "걸린 항목"을 모두 해결했는지.`
       : `[보완 범위] 이미 검수를 마친 원고입니다. 아래 "걸린 항목"만 고치고 나머지 문장은 그대로 둡니다.`;

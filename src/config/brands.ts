@@ -1,3 +1,4 @@
+import type { PostFocus } from "./postFocus";
 import type { ServiceArea } from "./serviceAreas";
 
 export type BrandId = "danil" | "chaeum" | "kevin" | "doorlockhero";
@@ -496,6 +497,8 @@ export type FieldInput = {
   photoCount: number;
   /** 시공 전·후 동영상 자리를 본문에 넣을지 */
   videoSlots: boolean;
+  /** 도입 후킹 유형, 핵심 강조 포인트, 첫 문장 패턴. 배포 전에 열어 둔 화면이 보낸 요청에는 없다. */
+  focus: PostFocus | null;
   slots: SlotCombo;
   style: Style;
   /** 글에 녹여 쓸 일반 실무 포인트의 id. 현장 상황 칩을 골랐거나 품목을 모르면 빈 문자열 */

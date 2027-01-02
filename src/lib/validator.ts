@@ -664,6 +664,9 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
         add("WARNING", field, `마무리에 이번 작업과 무관한 공간: ${spacesOut.join(", ")}`, "그 공간을 빼고 이번 작업 공간이나 품목 이름만 쓰기");
       }
     }
+    if (ctx.focus?.hook === "faq" && !sentences.slice(0, 2).some((s) => /\?["'”’)]*$/.test(s.trim()))) {
+      add("WARNING", "body", "도입 첫 문장에 질문이 없음 (현장 자주 묻는 질문형)", "첫 문장을 이번 증상·규격·작업 범위에서 나온 질문으로 바꾸고 다음 문장에서 바로 답하기. 실제 고객이 한 말처럼 쓰지 않기");
+    }
     const tip = findTip(ctx.brandId, ctx.itemId, ctx.tipId);
     if (tip && !tip.mention.test(plainBody)) {
       add("WARNING", "body", `실무 포인트가 본문에 없음: ${tip.label}`, `참고 내용(${tip.text})을 그대로 옮기지 말고 업체 말투로 새로 풀어 일반 안내로 1~2문장만 넣기. 이 현장에서 있었던 일처럼 쓰지 않기`);

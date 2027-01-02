@@ -11,6 +11,7 @@ import {
   type GenerateInput,
 } from "@/config/brands";
 import { findTip } from "@/config/extraTips";
+import { toPostFocus } from "@/config/postFocus";
 import { verifyAccessCode } from "@/lib/accessCode";
 import { MEMO_SENT_MAX, sanitizeText } from "@/lib/memoParser";
 import { RECENT_MAX } from "@/lib/recentPhrases";
@@ -217,6 +218,7 @@ function parseInput(raw: unknown): GenerateInput | string {
     facts,
     photoCount,
     videoSlots: v.videoSlots === true,
+    focus: toPostFocus(v.focus),
     slots: { a: slots.a, b: slots.b, c: slots.c },
     style: toStyle(v.style, brand.id, `${title}\n${memo}`),
     // 문구가 아니라 id만 받아, 정해 둔 포인트 밖의 내용이 지시문에 들어가지 않게 한다.

@@ -17,6 +17,7 @@ import {
   type InfoInput,
   type SlotCombo,
 } from "@/config/brands";
+import { AUTO_FOCUS, EMPHASES, HOOKS, type FocusPick } from "@/config/postFocus";
 import { chipsFor, findTip } from "@/config/extraTips";
 import { MEMO_MAX, parseMemo, resolveMemo, sanitizeText, withChips } from "@/lib/memoParser";
 import {
@@ -38,7 +39,7 @@ import { CARD_MAX, cardTexts, emptyCard, type InfoCard } from "@/lib/infoCards";
 import { addCardSlot, photoSlots, removeCardSlot, slotsIn, type PhotoGuide } from "@/lib/slotTags";
 import { hideThumbnailNames, hidesBrandName, infoThumbnailTexts, thumbnailTexts, type Thumbnail, type ThumbnailDesign } from "@/lib/thumbnail";
 import { farewell, memoPhotos } from "@/lib/bodyRules";
-import { recentPhrases, savePhrases } from "@/lib/recentPhrases";
+import { pickFocus, recentPhrases, savePhrases } from "@/lib/recentPhrases";
 import { toPlainText } from "@/lib/plainText";
 import { comboCode, focusAngle, loadGenerated, openingsUsedToday, pickFarewell, pickStyle, pickTip, saveGenerated, updateFarewell, visitSummary, type GeneratedRecord } from "@/lib/variation";
 import { NO_PINS, WARMUP_CLOSING, brandKeyOf, comboLabel, comboOptions, pickCombo, type ComboPins } from "@/lib/dynamicCombo";
@@ -113,6 +114,8 @@ type Result = {
   naming?: InfoNaming;
   /** 정보성 글에서 직접 고정한 유형·구조·마무리. 다시 뽑을 때도 지킨다. */
   pins: ComboPins;
+  /** 현장 글에서 직접 고른 후킹 유형·강조 포인트. 다시 뽑을 때도 지킨다. */
+  focusPick: FocusPick;
   /** 중복 비교용 단지명·건물명 */
   buildings: string[];
   /** 검수 완료 배지 문구. 아직 끝나지 않았으면 빈 문자열 */
@@ -165,6 +168,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
   /** 직접 고른 사진 수. 고르지 않았으면 null */
   const [photoPick, setPhotoPick] = useState<number | null>(null);
   const [videoSlots, setVideoSlots] = useState(true);
+  const [focusPick, setFocusPick] = useState<FocusPick>(AUTO_FOCUS);
 
   const [topic, setTopic] = useState("");
   const [infoItemId, setInfoItemId] = useState("");
@@ -326,19 +330,20 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
         mode, brandId: brand.id, memo: withChips(resolved.memo, activeChips), itemId: resolved.item?.id ?? "",
         title: resolved.title, keyword: resolved.keyword, region: resolved.region, location: resolved.location, area: resolved.area,
         facts: Object.fromEntries(FACT_FIELDS.map((f) => [f.key, sanitizeText(facts[f.key])])) as Facts,
+        focus: pickFocus(brand.id, { location: resolved.location, itemId: resolved.item?.id ?? "", memo: withChips(resolved.memo, activeChips) }, focusPick),
         photoCount, videoSlots, slots: isStale ? nextSlots(logs, records, brand.id) : slots, style: pickStyle(records, brand.id),
         // 직접 고른 현장 상황이 있으면 그 사실을 쓰고, 없으면 일반 실무 포인트를 넣는다.
         tipId: activeChips.length ? "" : pickTip(records, { brandId: brand.id, itemId: resolved.item?.id ?? "", text: `${resolved.title}\n${resolved.memo}` }),
         warmup, recent: recentPhrases(brand.id, mode),
       };
     }
-    await runPipeline(input, resolved.buildings, pins);
+    await runPipeline(input, resolved.buildings, pins, focusPick);
   };
 
   /** 화면에 있는 글과 같은 메모로, 직전 조합을 뺀 새 조합을 뽑아 처음부터 다시 만든다. */
   const handleReroll = async () => {
     if (result?.input.mode !== "field") return;
-    const { input, buildings } = result;
+    const { input, buildings, focusPick: fixed } = result;
     const records = latestRecords();
     await runPipeline(
       {
@@ -346,9 +351,12 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
         slots: nextSlots(logs, records, input.brandId),
         style: pickStyle(records, input.brandId),
         tipId: input.tipId && pickTip(records, { brandId: input.brandId, itemId: input.itemId, text: `${input.title}\n${input.memo}` }),
+        focus: pickFocus(input.brandId, input, fixed),
         recent: recentPhrases(input.brandId, input.mode),
       },
-      buildings
+      buildings,
+      NO_PINS,
+      fixed
     );
   };
 
@@ -360,7 +368,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
   };
 
   /** 초안 → 자동 검수 → 재보완. 세 단계에 같은 input을 넘겨 조합이 바뀌지 않게 한다. */
-  const runPipeline = async (input: GenerateInput, buildings: string[], usedPins: ComboPins = NO_PINS) => {
+  const runPipeline = async (input: GenerateInput, buildings: string[], usedPins: ComboPins = NO_PINS, usedFocus: FocusPick = AUTO_FOCUS) => {
     setErrorMsg("");
     setCheckNote("");
     setBusy("draft");
@@ -382,7 +390,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
     const base: Result = {
       id: newResultId(), input, draft: reply.draft, thumbnail: reply.thumbnail,
       cards: reply.infoCards ?? [], guides: reply.photoGuides ?? [], imageDescs: reply.imageDescs,
-      naming: input.mode === "info" ? createInfoNaming(input.topic, reply.draft.body) : undefined, pins: usedPins, buildings, review: "",
+      naming: input.mode === "info" ? createInfoNaming(input.topic, reply.draft.body) : undefined, pins: usedPins, focusPick: usedFocus, buildings, review: "",
     };
     setResult(base);
     setCopied(false);
@@ -766,6 +774,31 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                   </select>
                 </label>
 
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="text-sm font-semibold">
+                    <span className="mb-1 block">도입부 후킹 유형</span>
+                    <select
+                      value={focusPick.hook}
+                      onChange={(e) => setFocusPick({ ...focusPick, hook: e.target.value as FocusPick["hook"] })}
+                      className={`${inputClass} font-normal`}
+                    >
+                      <option value="">자동</option>
+                      {Object.entries(HOOKS).map(([id, { label }]) => <option key={id} value={id}>{label}</option>)}
+                    </select>
+                  </label>
+                  <label className="text-sm font-semibold">
+                    <span className="mb-1 block">핵심 강조 포인트</span>
+                    <select
+                      value={focusPick.emphasis}
+                      onChange={(e) => setFocusPick({ ...focusPick, emphasis: e.target.value as FocusPick["emphasis"] })}
+                      className={`${inputClass} font-normal`}
+                    >
+                      <option value="">자동</option>
+                      {Object.entries(EMPHASES).map(([id, { label }]) => <option key={id} value={id}>{label}</option>)}
+                    </select>
+                  </label>
+                </div>
+
                 <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold">
                   <input
                     type="checkbox"
@@ -948,6 +981,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
                       <span title={`강조 관점: ${focusAngle(result.input).label}`} className="font-semibold text-slate-700">
                         {comboCode(result.input)}
                       </span>
+                      {result.input.focus && ` / ${HOOKS[result.input.focus.hook].label} · ${EMPHASES[result.input.focus.emphasis].label}`}
                       <button
                         type="button"
                         onClick={handleReroll}
