@@ -38,6 +38,7 @@ import { CARD_MAX, cardTexts, emptyCard, type InfoCard } from "@/lib/infoCards";
 import { addCardSlot, photoSlots, removeCardSlot, slotsIn, type PhotoGuide } from "@/lib/slotTags";
 import { hideThumbnailNames, hidesBrandName, infoThumbnailTexts, thumbnailTexts, type Thumbnail, type ThumbnailDesign } from "@/lib/thumbnail";
 import { farewell, memoPhotos } from "@/lib/bodyRules";
+import { recentPhrases, savePhrases } from "@/lib/recentPhrases";
 import { toPlainText } from "@/lib/plainText";
 import { comboCode, focusAngle, loadGenerated, openingsUsedToday, pickFarewell, pickStyle, pickTip, saveGenerated, updateFarewell, visitSummary, type GeneratedRecord } from "@/lib/variation";
 import { NO_PINS, WARMUP_CLOSING, brandKeyOf, comboLabel, comboOptions, pickCombo, type ComboPins } from "@/lib/dynamicCombo";
@@ -311,7 +312,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
       input = {
         mode, brandId: brand.id, topic: topic.trim().replace(/\s+/g, " "), itemId: infoItemId,
         keyword: infoKeyword.trim(), region: warmup ? "" : infoRegion.trim(), tip: tip.trim(), cardCount,
-        siteFact: siteFact.trim(), combo: pickCombo(brand.id, pins, warmup), warmup,
+        siteFact: siteFact.trim(), combo: pickCombo(brand.id, pins, warmup), warmup, recent: recentPhrases(brand.id, mode),
       };
       if (!input.topic) {
         setErrorMsg("정보성 제목이나 주제를 붙여넣어 주세요.");
@@ -328,7 +329,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
         photoCount, videoSlots, slots: isStale ? nextSlots(logs, records, brand.id) : slots, style: pickStyle(records, brand.id),
         // 직접 고른 현장 상황이 있으면 그 사실을 쓰고, 없으면 일반 실무 포인트를 넣는다.
         tipId: activeChips.length ? "" : pickTip(records, { brandId: brand.id, itemId: resolved.item?.id ?? "", text: `${resolved.title}\n${resolved.memo}` }),
-        warmup,
+        warmup, recent: recentPhrases(brand.id, mode),
       };
     }
     await runPipeline(input, resolved.buildings, pins);
@@ -345,6 +346,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
         slots: nextSlots(logs, records, input.brandId),
         style: pickStyle(records, input.brandId),
         tipId: input.tipId && pickTip(records, { brandId: input.brandId, itemId: input.itemId, text: `${input.title}\n${input.memo}` }),
+        recent: recentPhrases(input.brandId, input.mode),
       },
       buildings
     );
@@ -354,7 +356,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
   const handleComboReroll = async () => {
     if (result?.input.mode !== "info") return;
     const { input, buildings, pins: fixed } = result;
-    await runPipeline({ ...input, combo: pickCombo(input.brandId, fixed, input.warmup) }, buildings, fixed);
+    await runPipeline({ ...input, combo: pickCombo(input.brandId, fixed, input.warmup), recent: recentPhrases(input.brandId, input.mode) }, buildings, fixed);
   };
 
   /** 초안 → 자동 검수 → 재보완. 세 단계에 같은 input을 넘겨 조합이 바뀌지 않게 한다. */
@@ -392,6 +394,7 @@ export default function Workspace({ accessCode, role, onLogout }: Props) {
       setBusy("final");
     });
     update({ draft: reviewed.draft, review: reviewed.isRejected ? REJECTED_LABEL : reviewed.ok ? `자동 검수 완료(재보완 ${reviewed.retries}회)` : "", isReviewRejected: reviewed.isRejected });
+    savePhrases(input, reviewed.draft);
     setErrorMsg([reply.notice, reviewed.message].filter(Boolean).join("\n"));
     setBusy("");
   };

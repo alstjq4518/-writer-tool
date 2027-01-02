@@ -13,6 +13,7 @@ import {
 import { findTip } from "@/config/extraTips";
 import { verifyAccessCode } from "@/lib/accessCode";
 import { MEMO_SENT_MAX, sanitizeText } from "@/lib/memoParser";
+import { RECENT_MAX } from "@/lib/recentPhrases";
 import { resolveServiceArea } from "@/lib/serviceArea";
 import { formatForMobile } from "@/lib/mobileFormat";
 import { omitsCta, toCombo } from "@/lib/dynamicCombo";
@@ -151,6 +152,8 @@ function parseInput(raw: unknown): GenerateInput | string {
   const brand = getBrand(v.brandId);
   if (!brand) return "업체를 선택하세요.";
 
+  const recent = strList(v.recent).slice(0, RECENT_MAX).map((t) => redactPhoneNumbers(t).replace(/\s+/g, " ").slice(0, 120));
+
   if (v.mode === "info") {
     const topic = str(v.topic, 200).replace(/\s+/g, " ");
     if (!topic) return "정보성 제목이나 주제를 입력하세요.";
@@ -167,6 +170,7 @@ function parseInput(raw: unknown): GenerateInput | string {
       siteFact: sanitizeText(redactPhoneNumbers(str(v.siteFact, 200))).replace(/\s+/g, " ").trim(),
       combo: toCombo(v.combo, brand.id, v.warmup === true),
       warmup: v.warmup === true,
+      recent,
     };
   }
 
@@ -218,6 +222,7 @@ function parseInput(raw: unknown): GenerateInput | string {
     // 문구가 아니라 id만 받아, 정해 둔 포인트 밖의 내용이 지시문에 들어가지 않게 한다.
     tipId: findTip(brand.id, item?.id ?? "", str(v.tipId, 50))?.id ?? "",
     warmup: v.warmup === true,
+    recent,
   };
 }
 

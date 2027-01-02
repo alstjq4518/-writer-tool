@@ -6,12 +6,14 @@ const STORAGE_KEY = "writer_style_history";
 const HISTORY_PER_BRAND = 5;
 
 /** 항목별 선택지 수 */
-const CHOICES: Record<keyof Style, number> = { heading: 8, scope: 3, area: 3, farewell: 5, angle: 4 };
+const CHOICES: Record<keyof Style, number> = {
+  heading: 8, headingWork: 8, headingDone: 8, scope: 3, area: 3, visit: 3, farewell: 8, angle: 4,
+};
 /** 직전 글 말고 더 앞까지 피하는 항목과 그 글 수 */
-const RECENT_COUNT: Partial<Record<keyof Style, number>> = { farewell: 3, heading: 5 };
+const RECENT_COUNT: Partial<Record<keyof Style, number>> = { farewell: 5, heading: 5, headingWork: 5, headingDone: 5 };
 const KEYS = Object.keys(CHOICES) as (keyof Style)[];
-/** 같은 날 다른 집수리 업체의 글과도 겹치지 않게 고르는 항목 */
-const SHARED_KEYS: (keyof Style)[] = ["angle"];
+/** 같은 날 다른 집수리 업체의 글과도 겹치지 않게 고르는 항목. */
+const SHARED_KEYS: (keyof Style)[] = ["angle", "scope", "area", "visit"];
 
 /** 조합 없이 온 요청에만 쓰는 업체별 시작 번호 */
 const OFFSET: Record<BrandId, number> = { danil: 0, chaeum: 1, kevin: 2, doorlockhero: 3 };
@@ -170,45 +172,34 @@ const SYMPTOMS: [RegExp, string][] = [
   [/깜빡|안\s*켜|점등/, "점등 이상"],
 ];
 
-type Headings = [string, string, string];
+/** 앞(확인), 가운데(작업), 뒤(완료) 소제목의 후보. 세 자리를 따로 뽑으므로 어떤 셋을 이어도 자연스러워야 한다. */
+type HeadingPool = { check: string[]; work: string[]; done: string[] };
 
-/** 집수리 3개 업체의 소제목 세트. 상태 확인 → 작업 → 마감 순서이고, 업체끼리 같은 문구를 쓰지 않는다. */
-function homeHeadings(input: FieldInput, symptom: string, text: string): Headings[] {
+/** 집수리 3개 업체의 소제목 후보. 업체의 관점이 드러나게 짓고, 업체끼리 같은 문구를 쓰지 않는다. */
+function homeHeadings(input: FieldInput, symptom: string, text: string): HeadingPool {
   const isTile = input.itemId === "tile";
+  // 규격·실측
   if (input.brandId === "chaeum") {
-    return [
-      ["규격과 상태 확인", "규격에 맞춘 교체", "마감 확인"],
-      [`${symptom} 범위 체크`, "수량에 맞춘 교체", "마지막 점검 항목"],
-      ["교체 전 체크할 점", "교체 진행 내용", "교체 후 체크"],
-      ["먼저 본 치수와 상태", isTile ? "바탕 정리와 교체" : "기존 제품 분리와 교체", "맞춤 상태 확인"],
-      ["교체 기준 세우기", "기준대로 진행한 시공", "결과 확인"],
-      ["자리와 규격 살피기", "자재 교체 순서", "마감 상태 체크"],
-      ["얼마나 바꿀지 정하기", "바꾼 과정 한눈에", "완료 상태 점검"],
-      ["현장 조건 확인", "조건에 맞춘 작업", "작업 결과 체크"],
-    ];
+    return {
+      check: ["규격과 상태 확인", "먼저 본 치수와 상태", "교체 수량 정하기", "자리와 규격 살피기", `${symptom} 범위 체크`, "얼마나 바꿀지 정하기", "맞는 규격 찾기", "치수로 본 현장 조건"],
+      work: ["규격에 맞춘 교체", "수량에 맞춘 교체", "치수대로 진행한 시공", isTile ? "높이를 맞춘 타일 시공" : "자리에 맞춘 제품 교체", "새 자재 맞춰 넣기", "조건에 맞춘 작업", "자재 교체 순서", "기존 자리에 맞춘 과정"],
+      done: ["맞춤 상태 확인", "높이와 간격 살피기", "맞물린 자리 체크", "규격대로 끝난 자리", "수량과 마감 점검", "옆면과 맞는지 보기", "완료 상태 체크", "교체 후 체크"],
+    };
   }
+  // 점검 기준·유지관리
   if (input.brandId === "kevin") {
-    return [
-      ["현장 확인", /부분|일부/.test(text) ? "부분 시공 진행" : "시공 진행", "마무리 상태"],
-      [`${symptom} 확인`, isTile ? "바탕 작업과 타일 시공" : "분리와 설치", "최종 점검"],
-      ["작업 전 상태", "작업 순서", "작업 후 상태"],
-      ["원인 파악", "교체 공정", "마감선 확인"],
-      ["문제 부위", "시공 기록", "완료 기록"],
-      ["착수 전 점검", "본 작업", "완료 점검"],
-      ["상태 진단", "단계별 시공", "마감 체크"],
-      ["작업 범위", "교체 시공", "끝난 현장"],
-    ];
+    return {
+      check: ["작업 전 점검 항목", "점검에서 나온 문제", `${symptom} 점검`, "교체 판단 기준", "상태 진단", "착수 전 점검", isTile ? "바탕 상태 점검" : "연결부 상태 점검", "기준에 못 미친 곳"],
+      work: [/부분|일부/.test(text) ? "부분 시공 진행" : "시공 진행", "교체 공정", "기준에 맞춘 시공", isTile ? "바탕 작업과 타일 시공" : "분리와 설치", "단계별 시공", "본 작업", "시공 기록", "마감까지의 공정"],
+      done: ["마감선 확인", "완료 점검", "관리할 때 볼 곳", "오래 쓰기 위한 점검", "최종 점검", "앞으로 살필 지점", "마감 기준 확인", "유지관리 기준"],
+    };
   }
-  return [
-    ["상태 점검", "교체 작업", "마감과 확인"],
-    ["어떤 점이 불편했는지", "교체를 진행한 순서", "끝난 뒤 확인한 점"],
-    ["현장에서 먼저 본 것", "차근차근 교체하기", "정돈된 모습"],
-    [`${symptom} 부위 살펴보기`, isTile ? "바탕 정리부터 새 타일까지" : "기존 제품 분리부터 설치까지", "달라진 모습"],
-    ["교체 범위를 정한 과정", "차례대로 진행한 작업", "작업 뒤 모습"],
-    ["불편 원인 살펴보기", "시공 과정 정리", "작업 완료 점검"],
-    ["방문해서 확인한 상태", isTile ? "타일 교체 과정" : "제품 교체 과정", "정리 후 확인"],
-    ["손볼 곳 가려내기", "하나씩 바꾼 과정", "마무리된 자리"],
-  ];
+  // 증상·해결 과정
+  return {
+    check: ["어떤 점이 불편했는지", `${symptom} 부위 살펴보기`, "증상이 보이던 자리", "불편 원인 살펴보기", "손볼 곳 가려내기", "교체를 결정한 이유", "눈에 띈 이상 증상", "그대로 두기 어려웠던 이유"],
+    work: ["증상에 맞춰 바꾼 과정", "차근차근 교체하기", isTile ? "바탕 정리부터 새 타일까지" : "기존 제품 분리부터 설치까지", "문제를 풀어 간 순서", "하나씩 바꾼 과정", "불편을 덜어 낸 작업", "차례대로 손본 과정", "교체로 해결한 과정"],
+    done: ["달라진 모습", "끝난 뒤 확인한 점", "바뀐 자리 살펴보기", "작업 뒤 모습", "마무리된 자리", "증상이 있던 곳의 변화", "해결된 상태 확인", "전과 달라진 점"],
+  };
 }
 
 /** 떼어 낼 기존 도어락이 없는 첫 설치인지 */
@@ -230,19 +221,15 @@ export function isNotEntranceDoor(input: FieldInput): boolean {
   return isNewInstall(input) || /목문|미닫이|유리\s*문|강화\s*(?:유리|도어)|(?:사무실|상가|매장|창고)\s*(?:출입)?문/.test(text);
 }
 
-/** 도어락히어로 전용 소제목 세트. 하지 않은 작업이 소제목에 나오지 않도록 가운데 문구는 품목에 맞춘다. */
-function doorlockHeadings(input: FieldInput, text: string): Headings[] {
+/** 도어락히어로 전용 소제목 후보. 하지 않은 작업이 소제목에 나오지 않도록 가운데 문구는 품목에 맞춘다. */
+function doorlockHeadings(input: FieldInput, text: string): HeadingPool {
+  const done = ["작동과 번호 확인", "걸쇠 물림 상태", "개폐 점검 완료", "최종 보안 점검", "잠금 작동 확인", "여닫힘 최종 확인", "설치부 작동 점검", "잠김 상태 확인"];
   if (isNewInstall(input)) {
-    return [
-      ["설치 위치 점검", /타공|구멍/.test(text) ? "타공과 본체 설치 진행" : "본체 설치 진행", "작동과 번호 확인"],
-      ["현장 확인 사항", "도어락 신규 설치 작업", "마무리 테스트"],
-      ["설치 조건 확인", "본체 시공 과정", "개폐 점검 완료"],
-      ["문 상태 살펴보기", "새 도어락 설치", "최종 보안 점검"],
-      ["설치할 문 점검", "새 본체 설치 과정", "잠금 작동 확인"],
-      ["설치 전 살핀 점", "도어락 설치 진행", "설치 후 작동 점검"],
-      ["문 구조 확인", "설치 순서 정리", "잠김 상태 확인"],
-      ["설치 자리 살피기", "도어락 다는 과정", "여닫힘 최종 확인"],
-    ];
+    return {
+      check: ["설치 위치 점검", "현장 확인 사항", "설치 조건 확인", "문 상태 살펴보기", "설치할 문 점검", "설치 전 살핀 점", "문 구조 확인", "설치 자리 살피기"],
+      work: [/타공|구멍/.test(text) ? "타공과 본체 설치 진행" : "본체 설치 진행", "도어락 신규 설치 작업", "본체 시공 과정", "새 도어락 설치", "새 본체 설치 과정", "도어락 설치 진행", "설치 순서 정리", "도어락 다는 과정"],
+      done,
+    };
   }
   const isNonDestructive = /비파괴/.test(text);
   const work =
@@ -260,24 +247,20 @@ function doorlockHeadings(input: FieldInput, text: string): Headings[] {
             "도어락 시공 내용",
             "설치 진행 기록",
           ];
-  return [
-    ["고장·잠금 상태 점검", work[0], "작동과 번호 확인"],
-    ["현장 확인 사항", work[1], "마무리 테스트"],
-    ["문제 원인 확인", work[2], "개폐 점검 완료"],
-    ["증상 살펴보기", work[3], "최종 보안 점검"],
-    ["도착 후 살핀 점", work[4], "잠금 작동 확인"],
-    ["도어락 상태 확인", work[5], "여닫힘 최종 확인"],
-    ["점검으로 찾은 문제", work[6], "작업 후 작동 점검"],
-    ["문과 본체 살피기", work[7], "잠김 상태 확인"],
-  ];
+  return {
+    check: ["고장·잠금 상태 점검", "걸쇠와 문틈 살피기", "문과 제품 조건 확인", "잠금 증상 살펴보기", "도착 후 살핀 점", "도어락 상태 확인", "점검으로 찾은 문제", "문과 본체 살피기"],
+    work,
+    done,
+  };
 }
 
 /** 이번 글에 확정된 소제목 3개 */
-export function headingSet(input: FieldInput): Headings {
+export function headingSet(input: FieldInput): [string, string, string] {
   const text = inputText(input);
-  if (input.brandId === "doorlockhero") return doorlockHeadings(input, text)[input.style.heading];
   const symptom = SYMPTOMS.find(([p]) => p.test(text))?.[1] ?? "증상";
-  return homeHeadings(input, symptom, text)[input.style.heading];
+  const pool = input.brandId === "doorlockhero" ? doorlockHeadings(input, text) : homeHeadings(input, symptom, text);
+  const { heading, headingWork, headingDone } = input.style;
+  return [pool.check[heading], pool.work[headingWork], pool.done[headingDone]];
 }
 
 /** 방문 안내에 쓰는 현장 지역. 구까지 있으면 동 이름은 뺀다. 예: 용인시 기흥구 언남동 → 용인시 기흥구 */
@@ -306,16 +289,19 @@ export function visitPlace(area: FieldInput["area"]): string {
 export const visitSummary = (area: FieldInput["area"]): string =>
   area ? `${visitPlace(area)} (한 문장으로 안내)` : `${VISIT_REGION} (제목에 지역명 없음)`;
 
-/** 이번 글의 방문 안내 예문. 지역은 고정하고 어순과 서술어만 글마다 바꾼다. */
+const AREA_ORDERS = ["지역을 먼저 꺼내고 업체명을 뒤에", "업체명을 먼저 꺼내고 지역을 뒤에", "이번에 작업한 품목을 먼저 꺼내고 지역, 업체명 순서로"];
+const VISIT_WORDS = ["'방문'을 서술어로", "'출장'을 서술어로", "날짜나 시간을 맞춘다는 말을 넣고 '방문'을 서술어로"];
+
+/** 이번 글의 방문 안내 짜임. 완성된 예문을 주면 모든 글에 같은 문장이 남으므로 지역 표현과 어순만 정한다. */
 export function areaOrder(input: FieldInput): string {
-  const place = visitPlace(input.area);
-  const name = getBrand(input.brandId)?.name ?? "";
-  const ending = ["일정에 맞춰 방문합니다", "직접 방문합니다", "출장 방문합니다"][input.style.scope];
-  const visit = [`${withJosa(place, "으로", "로")} 출장합니다`, `${withJosa(place, "을", "를")} 직접 방문합니다`, `${place} 현장을 일정에 맞춰 방문합니다`][input.style.scope];
-  const examples = [
-    `${withJosa(place, "은", "는")} ${withJosa(name, "이", "가")} ${ending}`,
-    `${withJosa(name, "은", "는")} ${visit}`,
-    `${withJosa(place, "이라면", "라면")} ${withJosa(name, "이", "가")} ${ending}`,
-  ];
-  return `"${examples[input.style.area]}" 같은 짜임의 한 문장`;
+  return `지역은 "${visitPlace(input.area)}"으로 적고, ${AREA_ORDERS[input.style.area]} 두며, ${VISIT_WORDS[input.style.visit]} 쓰는 한 문장`;
+}
+
+/** 본문 맨 끝에서 취급 품목을 말하는 정도. 품목 전체를 나열하는 문장은 어느 글에도 쓰지 않는다. */
+export function scopeRule(input: FieldInput): string {
+  return [
+    "방문 안내 문장으로 본문을 끝내고, 취급 품목은 따로 말하지 않습니다",
+    "방문 안내 문장 안에 이번에 작업한 품목만 자연스럽게 넣고 본문을 끝냅니다",
+    "방문 안내 뒤에 이번 작업과 가까운 취급 작업 한 가지만 짧은 한 문장으로 덧붙이고 본문을 끝냅니다",
+  ][input.style.scope];
 }

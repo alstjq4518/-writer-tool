@@ -56,7 +56,7 @@ import {
   nounEndings,
 } from "./bodyRules";
 import { findTip } from "../config/extraTips";
-import { areaOrder, hasVisitRegion, isNewInstall, isNotEntranceDoor, visitBase } from "./variation";
+import { areaOrder, hasVisitRegion, isNewInstall, isNotEntranceDoor, scopeRule, visitBase } from "./variation";
 import { INFO_PHOTO_COUNT, SLOT_TAG } from "./slotTags";
 import { brandKeyOf } from "./dynamicCombo";
 import { BRAND_CONFIGS, COMMON_BANNED_PHRASES, checkBrandOutputRules } from "./dynamicPrompts";
@@ -638,15 +638,17 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
     }
 
     const tail = plainBody.trim().slice(-600);
-    // 본문은 취급 범위를 포괄하는 문장으로 끝나야 한다.
     const closing = plainBody.trim().split("\n").flatMap(splitSentences).slice(-2).join(" ");
     if (brand) {
-      const covered = brand.items.filter((i) => i.hint.test(closing)).length;
-      if (!tail.includes(brand.name) || covered < Math.min(3, brand.items.length - 1)) {
-        add("WARNING", "body", "본문 끝에 업체명이 든 방문 안내와 취급 범위 문장이 없음", `본문 맨 끝을 업체명이 든 방문 지역 안내, 취급 범위 문장(${brand.scope}) 순서로 마치기`);
+      if (!tail.includes(brand.name)) {
+        add("WARNING", "body", "본문 끝에 업체명이 든 방문 안내가 없음", `본문 맨 끝에 ${areaOrder(ctx)} 넣기`);
+      }
+      // 취급 품목을 모두 늘어놓는 문장은 글마다 똑같아지기 쉽다.
+      if (brand.items.filter((i) => i.hint.test(closing)).length >= 3) {
+        add("WARNING", "body", "본문 끝에 취급 품목을 늘어놓음", `그 나열을 지우기. ${scopeRule(ctx)}`);
       }
       if ((closing.match(/도어락/g) ?? []).length > 2) {
-        add("WARNING", "body", "취급 범위 문장에 '도어락'이 되풀이됨", `'도어락'은 한두 번만 쓰고 ${brand.scope}을(를) 한 문장으로 묶기`);
+        add("WARNING", "body", "마지막 두 문장에 '도어락'이 되풀이됨", "'도어락'은 한두 번만 남기고 나머지는 빼기");
       }
     }
     const sentences = plainBody.trim().split("\n").flatMap(splitSentences);
