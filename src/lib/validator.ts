@@ -61,7 +61,7 @@ import { INFO_PHOTO_COUNT, SLOT_TAG } from "./slotTags";
 import { brandKeyOf } from "./dynamicCombo";
 import { BRAND_CONFIGS, COMMON_BANNED_PHRASES, checkBrandOutputRules } from "./dynamicPrompts";
 import { infoTermIssues, hasCompanyName, isPromoTag, promoSentences, siteShots, unmarkedQuestions } from "./infoRules";
-import { BACK_POSITION, FRONT_POSITION, LINK_TAG, VIDEO_AFTER_POSITION, VIDEO_BEFORE_POSITION, countVideoTags, hasLinkTag, isTagMisplaced, withoutProgramTags } from "./fieldTags";
+import { BACK_POSITION, FRONT_POSITION, LINK_TAG, VIDEO_AFTER_POSITION, VIDEO_BEFORE_POSITION, adjacentMedia, countVideoTags, hasLinkTag, isTagMisplaced, withoutProgramTags } from "./fieldTags";
 import { openingIssues } from "./infoOpening";
 import { UNIT_PATTERN, publicLocation, stripRegionSuffix } from "./location";
 
@@ -441,7 +441,16 @@ export function validateDraft(source: Draft, ctx: GenerateInput): Issue[] {
   if (photos.some((p) => !p[2]?.trim())) {
     add("INFO", "body", "장면 설명이 없는 사진 태그가 있음", "[사진N: 장면] 형태로 장면 채우기");
   }
-  if (/(?:\[사진[^\]]*\]\s*){3,}/.test(draft.body)) {
+  const adjacent = ctx.mode === "field" ? adjacentMedia(draft.body, ctx) : [];
+  if (adjacent.length) {
+    add(
+      "WARNING",
+      "body",
+      `본문 없이 이어진 사진·동영상 태그 ${adjacent.length}곳: ${adjacent.slice(0, 4).join(", ")}`,
+      "태그의 수와 번호는 그대로 두고, 두 태그 사이에 앞 장면의 상태나 다음 작업의 까닭을 적은 문단(40~60자)을 하나 넣기. 소제목만 있는 곳은 소제목 바로 아래에 넣기. 없던 사실을 지어내거나 이미 한 말을 되풀이하지 않기"
+    );
+  }
+  if (ctx.mode === "info" && /(?:\[사진[^\]]*\]\s*){3,}/.test(draft.body)) {
     add("INFO", "body", "설명 없이 사진이 3장 이상 이어짐", "사진마다 설명 1~2문장 넣기");
   }
 

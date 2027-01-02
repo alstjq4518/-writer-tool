@@ -491,9 +491,8 @@ export function photoLayout(body: string): { sections: PhotoSection[]; headings:
       sections.push(current);
       continue;
     }
-    // 동영상 자리는 소제목도 설명 문장도 아니다.
-    if (block.search(VIDEO_TAG) === 0) continue;
-    if (/^\[전후 비교 사진/.test(block)) {
+    // 동영상이나 비교 사진 뒤의 문단은 앞 사진의 설명으로 세지 않는다.
+    if (block.search(VIDEO_TAG) === 0 || /^\[전후 비교 사진/.test(block)) {
       current = null;
       continue;
     }

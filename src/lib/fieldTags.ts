@@ -1,6 +1,6 @@
 import { getBrand, type FieldInput, type GenerateInput } from "../config/brands";
 import { photoPhases } from "./bodyRules";
-import { ITEM_START, VIDEO_TAG, formatForMobile } from "./mobileFormat";
+import { ITEM_START, VIDEO_TAG, formatForMobile, unwrapMobile } from "./mobileFormat";
 
 /**
  * 현장 글의 위치 태그. 정보성 글에는 쓰지 않는다.
@@ -55,6 +55,24 @@ export const hasLinkTag = (body: string) => body.search(ANY_LINK) >= 0;
 
 const isPhoto = (block: string) => /^\[사진\d/.test(block);
 const isVideo = (block: string) => block.search(VIDEO_TAG) === 0;
+const isMedia = (block: string) => isPhoto(block) || isVideo(block) || block === COMPARE;
+/** 정해진 소제목과 다른 소제목을 썼어도 알아본다. */
+const isHeading = (b: string, headings: string[]) =>
+  headings.includes(b) || (!b.includes("\n") && b.length <= 30 && !ITEM_START.test(b) && !/[.!?…~]["'”’)]*$/.test(b));
+
+/** 사이에 본문 문단 없이 이어진 사진·동영상 태그의 짝. 소제목만 끼어 있는 것도 이어진 것으로 본다. */
+export function adjacentMedia(body: string, input: FieldInput): string[] {
+  const headings = photoPhases(input).map((p) => p.heading);
+  const pairs: string[] = [];
+  let last = "";
+  for (const block of unwrapMobile(tidy(withoutProgramTags(body))).split("\n\n").filter(Boolean)) {
+    if (isMedia(block)) {
+      if (last) pairs.push(`${last} → ${block}`);
+      last = block;
+    } else if (!isHeading(block, headings)) last = "";
+  }
+  return pairs;
+}
 
 /** 본문에 지금 있는 태그. 손으로 지운 태그를 검수에서 다시 넣지 않으려고 쓴다. */
 export function fieldTagsIn(body: string): FieldTags {
@@ -73,20 +91,30 @@ export function fieldTagsIn(body: string): FieldTags {
 /** 도입 두 번째 문단 바로 뒤. blocks에는 사진과 동영상 말고 다른 태그가 없어야 한다. */
 function frontIndex(blocks: string[], input: FieldInput): number {
   const headings = photoPhases(input).map((p) => p.heading);
-  // 정해진 소제목과 다른 소제목을 썼어도 도입이 끝난 것으로 본다.
-  const isHeading = (b: string) => headings.includes(b) || (!b.includes("\n") && b.length <= 30 && !ITEM_START.test(b) && !/[.!?…~]["'”’)]*$/.test(b));
-  const introEnd = blocks.findIndex((b) => isPhoto(b) || isVideo(b) || isHeading(b));
+  const introEnd = blocks.findIndex((b) => isPhoto(b) || isVideo(b) || isHeading(b, headings));
   return Math.min(introEnd < 0 ? blocks.length : introEnd, 2);
 }
 
-/** 마지막 사진의 설명 뒤, 마무리 앞. AI가 그 사이에 두었으면 그대로 두고, 아니면 첫 설명 문단 뒤로 한다. */
+/**
+ * 마지막 사진의 설명 뒤, 마무리 앞. 앞뒤가 모두 본문 문단인 자리만 골라 다른 사진·동영상 태그와 붙지 않게 한다.
+ * AI가 알맞은 자리에 두었으면 그대로 두고, 아니면 시공 후 동영상의 설명 뒤, 그다음 첫 설명 문단 뒤를 찾는다.
+ */
 function backIndex(blocks: string[], placed: number[], input: FieldInput): number {
   const start = blocks.findLastIndex(isPhoto) + 1;
   if (!start) return blocks.length;
+  const headings = photoPhases(input).map((p) => p.heading);
   const name = getBrand(input.brandId)?.name ?? "\n";
   const isClosing = (b: string) => ITEM_START.test(b) || b.replace(/\n/g, " ").includes(name);
-  const kept = placed.find((at) => at > start && at < blocks.length && !blocks.slice(start, at).some(isClosing));
-  if (kept !== undefined) return kept;
+  const isText = (b: string | undefined) => b !== undefined && !isMedia(b) && !isHeading(b, headings);
+  const isItem = (b: string) => ITEM_START.test(b);
+  const closingAt = blocks.findIndex((b, i) => i >= start && isClosing(b));
+  const end = closingAt < 0 ? blocks.length : closingAt;
+  const fits = blocks.map((_, at) => at).filter((at) => at > start && isText(blocks[at - 1]) && isText(blocks[at]) && !(isItem(blocks[at - 1]) && isItem(blocks[at])));
+  const before = fits.filter((at) => at <= end);
+  const video = blocks.findLastIndex(isVideo);
+  const best = placed.find((at) => before.includes(at)) ?? before.find((at) => at > video) ?? before[0] ?? fits[0];
+  if (best !== undefined) return best;
+  // 사이에 둘 문단이 없으면 예전 자리에 두고, 검수에서 문단을 보태게 한다.
   return start + 1 < blocks.length && !isClosing(blocks[start]) ? start + 1 : start;
 }
 
